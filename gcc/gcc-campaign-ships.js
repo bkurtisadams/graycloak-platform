@@ -52,6 +52,25 @@
     }
     return rows;
   }
+  // Voyage HP is private to this ship. A lower campaign HP always wins.
+  // Healing can be confirmed explicitly in Edit ship or on assignment.
+  function recordHealth(ship,heroes){
+    if(!ship)return;
+    for(const h of heroes||[]){
+      if(!validId(h.id)||!Number.isInteger(h.hp)||h.hp<0)continue;
+      const rows=ship.deckHealth??=[];
+      const prior=rows.findIndex(row=>row.id===h.id);
+      const item={id:h.id,name:h.name,hp:h.hp};
+      if(prior<0)rows.push(item);else rows[prior]=item;
+    }
+  }
+  function deckProfile(ship,pc){
+    const saved=ship?.deckHealth?.find(row=>row.id===pc?.charId);
+    if(!saved)return pc;
+    const sheet=pc.hp==null||pc.hp===''?NaN:Number(pc.hp);
+    return {...pc,sheetHp:pc.hp,voyageHp:saved.hp,
+      hp:Number.isFinite(sheet)?Math.max(0,Math.min(saved.hp,sheet)):saved.hp};
+  }
   function repository(db, campaign, uid, stamp, current){
     if (!validId(campaign) || !uid) throw Error('Select a campaign and sign in.');
     const ships = db.collection('campaigns').doc(campaign).collection('ships');
@@ -87,19 +106,21 @@
     async function read(id){
       const [ship,saved]=refs(id);
       check();
-      const data=await db.runTransaction(async tx=>{
-        const a=await tx.get(ship), b=await tx.get(saved);
+      // A read-only transaction still commits version preconditions. A live
+      // sidebar refresh would then race the next order. Read the pair from
+      // the server and accept only matching revisions from the atomic write.
+      for(let attempt=0;attempt<3;attempt++){
+        const [a,b]=await Promise.all([ship,saved].map(ref=>ref.get({source:'server'})));
         check();
-        if (!a.exists || !b.exists || a.data().revision !== b.data().revision) throw Error('Incomplete ship record.');
+        if (!a.exists || !b.exists || a.data().revision !== b.data().revision) continue;
         const info=a.data(), body=JSON.parse(b.data().payload);
         if (info.version!==1 || info.shipId!==id || info.campaignId!==campaign || body.asset?.id!==id ||
             body.asset.type!=='ship' || (body.voyage && body.voyage.assetId!==id)) throw Error('Ship identity mismatch.');
+        root.GCCShipEconomy?.validate(body.asset,body.economy);
+        known.set(id,JSON.stringify(body.economy?.purchases||{}));
         return { ...body, revision:info.revision, ownerIds:info.ownerIds };
-      });
-      check();
-      root.GCCShipEconomy?.validate(data.asset,data.economy);
-      known.set(id,JSON.stringify(data.economy?.purchases||{}));
-      return data;
+      }
+      throw Error('Incomplete ship record. Reload the ship.');
     }
     async function write(snapshot){
       const { ownerIds, revision, ...body }=snapshot;
@@ -209,7 +230,11 @@
     el('vs-import-row').hidden=!!active || !local;
     el('vs-start').hidden=!!active || (local && el('vs-import').checked);
     el('vs-register').textContent=local && !el('vs-import').checked?'Register fresh ship':'Register ship';
-    el('vs-save').hidden=el('vs-local').hidden=!active;
+    el('vs-local').hidden=!active;
+    const lost=!!(active?.voyage?.shipSank||active?.asset.voyageCondition?.shipSank||active?.asset.conditionPct===0);
+    el('vs-save').hidden=!active||lost;
+    const owners=el('vs-owners')?.closest('details');
+    if(owners)owners.hidden=lost;
     el('vs-retry').hidden=!queue?.failed || queue.conflict;
     el('vs-save').disabled=busy || !!queue?.failed;
     el('vs-open').disabled=!ships.length || busy;
@@ -274,6 +299,9 @@
     otherStock=stock;
     if(data) data.asset.linkedVentureId ||= 'venture_'+data.asset.id;
     const api=root.GCCVoyage;
+    if(data?.voyage&&!data.deckHealth){
+      for(const entry of data.voyage.log||[])recordHealth(data,entry.naval?.heroes);
+    }
     active=data;
     queue=data && writer(repo,data.revision,({revision,error,pending})=>{
       if (active!==data || identity()!==key) return;
@@ -471,7 +499,8 @@
       bind(clone(data),otherStock);
   }
   root.GCCFleet={economyChanged,otherPurchases:k=>otherStock[k]||0,syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
-    deckPC:id=>admin?roster.find(row=>row.charId===id):null,
+    recordHealth,deckProfile,
+    deckPC:id=>admin?deckProfile(active,roster.find(row=>row.charId===id)||{charId:id}):null,
     get active(){return active;},
     blocked:()=>busy || !!(active && (queue?.failed || identity()!==key)),
     flush:()=>queue?.flush()||Promise.resolve(true)};

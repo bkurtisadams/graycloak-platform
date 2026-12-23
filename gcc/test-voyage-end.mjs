@@ -476,11 +476,29 @@ seedRand(.97,0,0);
 await V.advanceOneDay();
 ok(storm.distanceCovered === 15 && storm.milesOnLeg === 15, 'storm setback updates route and leg together');
 fixedWeather = fair;
+section('V13 settlement and wreck restrictions');
+makeVoyage({finished:true});
+V.addPendingFinanceAction({category:'charter',direction:'income',amountGp:250});
+V.addPendingFinanceAction({category:'wages',direction:'expense',amountGp:4});
+confirmResponses=[false];confirmLog=[];
+await V.endVoyage();
+ok(confirmLog[0].msg.includes('+250 gp income · −4 gp due'), 'prizes and wages stay separate in settlement');
 const concurrent = makeVoyage();
 seedRand(0,0,.8);
 chooseResponses = [1];
 const [first,second] = await Promise.all([V.advanceOneDay(),V.advanceOneDay()]);
 ok(first && !second && concurrent.dayNumber === 5, 'double advance cannot bypass encounter dialog');
 ok(V.resolveEncounter('Ship lost') && concurrent.shipSank && !concurrent.hullCurrent, 'battle loss is terminal');
+for(const [name,attempt] of [
+  ['hold edits',()=>ctx.GCCVoyageCargo.setHoldCapacity(200)],
+  ['market purchases',()=>ctx.GCCVoyageCargo.buyCargo('consumer',1)],
+  ['new repairs',()=>ctx.GCCVoyageFinance.postVoyageTransaction({category:'repair',amountGp:20})],
+  ['new provisions',()=>ctx.GCCVoyageFinance.postVoyageTransaction({category:'resupply',amountGp:20})]
+]){
+  const before=balance();
+  let blocked=false;
+  try{attempt();}catch(e){blocked=/lost|port/i.test(e.message);}
+  ok(blocked&&balance()===before,'wreck blocks '+name+' without moving funds');
+}
 console.log(`\n${pass} passed, ${fail} failed (Voyage V2)`);
 process.exit(fail ? 1 : 0);

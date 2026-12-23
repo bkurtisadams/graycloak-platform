@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.26.0 — Voyage V12, sinking and survivor recovery
+// gcc-voyage.js v0.27.0 — Voyage V13, playthrough fixes
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.26.0 loaded');
+  LOG('gcc-voyage.js v0.27.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.26.0';
+  const VOYAGE_VERSION = '0.27.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -691,6 +691,18 @@
     } catch (err){ LOG('could not archive voyage', err); return null; }
   }
 
+  function milesText(value){
+    return Number(value||0).toLocaleString('en-US',{maximumFractionDigits:2});
+  }
+  function pendingText(items,compact=false){
+    let income=0,expense=0;
+    for(const item of items){
+      const gp=Math.max(0,Number(item.amountGp)||0);
+      if(item.direction==='income')income+=gp;else expense+=gp;
+    }
+    if(!income&&!compact)return expense+' gp';
+    return [income?'+'+income+' gp income':'',expense?'−'+expense+' gp due':''].filter(Boolean).join(' · ')||'0 gp';
+  }
   function unpostedSettlementItems(v = state.voyage){
     return (ensureSettlement(v)?.pending || []).filter(a => a.status === 'pending');
   }
@@ -790,6 +802,7 @@
     }
     saveVoyageState();
     renderVoyagePane();
+    window.GCCVoyageCargo?.render?.();
   }
   function declareCustoms(){
     const v = state.voyage, pc = v?.portCall;
@@ -879,6 +892,7 @@
 
   function normalizeVoyageState(v=state.voyage, updateLocation=true){
     if (!v) return null;
+    if(v.shipSank)retireRepairs(v);
     v.legs = Array.isArray(v.legs) ? v.legs : [];
     v.log = Array.isArray(v.log) ? v.log : [];
     v.hexTrail = Array.isArray(v.hexTrail) ? v.hexTrail : [];
@@ -906,7 +920,14 @@
     return loc?.label || voyageCurrentPort(v) || '';
   }
 
+  function retireRepairs(v){
+    for(const a of v.settlement?.pending||[]){
+      if(a.category==='repair'&&a.status==='pending')a.status='superseded';
+    }
+  }
+
   function emitVoyageChanged(reason='changed'){
+    if(state.voyage?.shipSank)retireRepairs(state.voyage);
     if (state.voyage){
       updateVoyageLocation(reason);
       if (state.voyage.assetId){
@@ -1624,6 +1645,7 @@
 
     return `
       ${window.GCCFleet?.html() || ''}
+      <div id="ve-sailing-options">
       <label class="ve-lbl">Captain Name</label>
       <input class="ve-input" id="ve-capt" type="text" value="Captain" maxlength="40">
 
@@ -1697,7 +1719,7 @@
       <label class="ve-lbl">Wind Damage Exposure</label>
       <select class="ve-select" id="ve-windexp" title="Wind Damage Table rolls per gale/storm/hurricane day">${Object.entries(WIND_EXPOSURE).map(([k,e]) => `<option value="${k}"${k==='reduced'?' selected':''}>${esc(e.label)}</option>`).join('')}</select>
 
-      <div class="ve-status">Configure captain, ship, crew, and departure date here. Plan the itinerary on the Route tab.</div>
+      <div class="ve-status">Configure captain, ship, crew, and departure date here. Plan the itinerary on the Route tab.</div></div>
     `;
   }
 
@@ -1806,8 +1828,13 @@
     return v?.shipType || 'Ship';
   }
 
+  function shipLost(){
+    const asset=window.GCCFleet?.active?.asset;
+    return !!(state.voyage?.shipSank||asset?.voyageCondition?.shipSank||asset?.conditionPct===0);
+  }
   function positionHeaderHTML(){
     const v = state.voyage;
+    if(!v&&shipLost())return '<div class="ve-position-card sunk"><b>'+esc(GCCFleet.active.asset.name)+' · Lost at sea</b></div>';
     if (!v){
       const planned = state.routeLegs?.length ? voyageRouteLabel({ legs:state.routeLegs }) : '';
       const start = state.panelEl?.querySelector('#ve-from')?.value || '';
@@ -1850,7 +1877,7 @@
       </div>
       <div class="ve-position-actions">
         <button class="ve-btn" data-ve-pos-action="center" ${pos ? '' : 'disabled'}>Center Map on Ship</button>
-        <button class="ve-btn" data-ve-pos-action="route">Show Route</button>
+        ${v.shipSank?'':'<button class="ve-btn" data-ve-pos-action="route">Show Route</button>'}
         <button class="ve-btn" data-ve-pos-action="log">Open Log</button>
       </div>
       <div class="ve-progress-track"><div class="ve-progress-fill" style="width:${pct}%"></div></div>
@@ -1860,6 +1887,10 @@
   function renderPositionHeader(){
     const dock = state.panelEl?.querySelector('#ve-position-dock');
     if (!dock) return;
+    const route=state.panelEl.querySelector('[data-tab="route"]');
+    if(route)route.disabled=shipLost();
+    const settings=state.panelEl.querySelector('#ve-sailing-options');
+    if(settings)settings.hidden=shipLost()&&!!window.GCCFleet?.active;
     dock.innerHTML = positionHeaderHTML();
   }
 
@@ -2043,6 +2074,7 @@
 
   // ── UI: TABS ──────────────────────────────────────────────────────────────
   function setActiveTab(tab){
+    if(tab==='route'&&shipLost())tab='voyage';
     state.activeTab = tab;
     renderPositionHeader();
     const p = state.panelEl;
@@ -2202,6 +2234,7 @@
   }
   // A ship link may preselect the next stop. No itinerary or clock changes until confirmed.
   function planStop(to){
+    if(shipLost())return setStatus('This vessel was lost. Select another ship.', 'warn');
     const p=state.panelEl;
     if(!p||!window.GCCFleet?.active||state.voyage)return;
     setActiveTab('route');
@@ -2213,6 +2246,7 @@
   }
 
   function addLeg(){
+    if(shipLost())return setStatus('This vessel was lost. Select another ship.', 'warn');
     const p = state.panelEl;
     // Legs always chain from the itinerary end when one exists.
     const from = state.routeLegs.length
@@ -2263,14 +2297,15 @@
 
   // ── ACTIONS: VOYAGE ──────────────────────────────────────────────────────
   async function startVoyage(){
+    if(shipLost())return setStatus('This vessel was lost. Select another ship.', 'warn');
     if (blocked()) return;
     if (window.GCCFleet?.active && state.voyage) return setStatus('End the current campaign voyage first.', 'warn');
     if (!state.routeLegs.length){ setStatus('Plan an itinerary or add at least one stop first.', 'warn'); return; }
     if (state.voyage){
       const pending = unpostedSettlementItems(state.voyage);
-      const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
+      const pendingLabel = pendingText(pending);
       const pendTxt = pending.length
-        ? ` It has ${pending.length} unposted settlement item${pending.length===1?'':'s'} (${pendGp} gp) — post them in the Voyage Ledger first, or they are archived unposted.`
+        ? ` It has ${pending.length} unposted settlement item${pending.length===1?'':'s'} (${pendingLabel}) — post them in the Voyage Ledger first, or they are archived unposted.`
         : '';
       if (!state.voyage.finished){
         if (!(await confirmDialog('Replace active voyage',
@@ -2424,7 +2459,7 @@
     if (blocked()) return;
     if (!state.voyage) return;
     const pending = unpostedSettlementItems(state.voyage);
-    const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
+    const pendingLabel = pendingText(pending);
     if (window.GCCFleet?.active && !state.voyage.shipSank && state.voyage.location?.mode==='underway'){
       setStatus('Make port before ending a campaign voyage.', 'warn');
       return;
@@ -2433,7 +2468,7 @@
     const plan=state.voyage.shipSank?'The vessel remains lost.':campaignShip?'The next route starts at the arrival port.':'The planned itinerary remains.';
     const vPayNote=state.voyage.stores?.earned && state.voyage.assetId?'Unpaid crew wages carry forward. ':'';
     const msg = pending.length
-      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
+      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendingLabel}) are still unposted — post them from the Voyage Ledger first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
       : 'The voyage log and settlement are saved to the archive. '+plan;
     if (!(await confirmDialog('End voyage', msg, { okText:'End Voyage', danger: pending.length > 0 }))) return;
     if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
@@ -2556,7 +2591,9 @@
     const v = state.voyage;
     if (!v){
       pane?.classList.remove('helm');
-      body.innerHTML = window.GCCFleet?.active
+      body.innerHTML = shipLost()
+        ? '<div class="ve-status">'+esc(GCCFleet.active.survivorReport||'Lost at sea. Review the ledger or archive.')+'</div>'
+        : window.GCCFleet?.active
         ? '<div class="ve-status">'+esc(GCCFleet.active.asset.name)+' · '+esc(GCCFleet.active.asset.location)+' · Trade here or plan a sailing on Route.</div>'
         : '<div class="ve-status">No active voyage. Build a sailing plan on the Route tab.</div>';
       state.feedKey = null;
@@ -2594,13 +2631,13 @@
       : last ? `${esc(w.force || '')} ${w.speed ?? ''} mph ${esc(w.direction || '')}` : 'Not yet underway';
     const statusLine = v.shipSank ? '<b style="color:#ff5544">☠ SHIP SANK</b>' : `Day ${v.dayNumber} · ${esc(formatDate(v.calendar))}`;
     const badges = [
-      cond.deadInWater ? '<span class="ve-badge red">DEAD IN THE WATER</span>' : '',
+      !v.shipSank&&cond.deadInWater ? '<span class="ve-badge red">DEAD IN THE WATER</span>' : '',
       v.brokenMast ? '<span class="ve-badge">MAST</span>' : '',
       v.leaking ? '<span class="ve-badge">LEAKING</span>' : '',
     ].filter(Boolean).join(' ');
     const hold = holdAppraisal();
     const pending = unpostedSettlementItems(v);
-    const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
+    const pendingLabel = pendingText(pending,true);
     let purse = '—';
     try {
       const account = window.GCCVoyageFinance?.getLink?.()?.account;
@@ -2613,10 +2650,10 @@
       <div class="ve-hud">
         <div class="tile"><div class="k">Hull</div><div class="v" style="color:${hullCol}">${v.hullCurrent}/${v.hullMax}${cond.multiplier < 1 && !cond.deadInWater ? ` <small>−${Math.round((1-cond.multiplier)*100)}% spd</small>` : ''}</div></div>
         <div class="tile"><div class="k">Hold</div><div class="v">${hold.loads}/${hold.capacity || '—'} <small>${hold.valueGp.toLocaleString()} gp</small></div></div>
-        <div class="tile"><div class="k">Purse</div><div class="v">${purse}${pending.length ? ` <small style="color:#ff9944">−${pendGp} due</small>` : ''}</div></div>
+        <div class="tile"><div class="k">Purse</div><div class="v">${purse}${pending.length ? ` <small style="color:#ff9944">${pendingLabel}</small>` : ''}</div></div>
       </div>
       <div class="ve-strip-row" style="margin-top:5px">
-        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${v.crewRequired ? v.crewAboard + "/" + v.crewRequired : (v.crewLost || 0) + " lost"} · ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : eff + ' sail rating'}</span>
+        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${v.crewRequired ? v.crewAboard + "/" + v.crewRequired : (v.crewLost || 0) + " lost"} · ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${v.shipSank?'lost':cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : eff + ' sail rating'}</span>
         <span>${badges}</span>
       </div>
       ${mmo&&!v.shipSank?'<div class="ve-help">Ship weather · '+esc(weatherLine(shipHexPosition(),v.calendar,v.minute??480))+'</div>':''}
@@ -2689,7 +2726,7 @@
     setActiveTab('voyage');
     window.GCCVoyageFinance?.render();
     window.GCCVoyageCargo?.render();
-    jumpToCard('market');
+    jumpToCard(shipLost()?'ledger':'market');
   }
   function jumpToCard(which){
     const pane = state.panelEl?.querySelector('#ve-pane-voyage');
@@ -2765,7 +2802,7 @@
     const actions = types.includes('port')
       ? `<div class="dc-actions"><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Ledger</button><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="market">Market</button></div>` : '';
     return `<div class="ve-daycard ${sev} ${isLatest?'':'old'}" data-day="${e.day}">
-      <div class="dc-hdr"><b>Day ${e.day} · ${esc(e.date)}</b><span>${e.miles} mi · ${e.distTotal} total</span></div>
+      <div class="dc-hdr"><b>Day ${e.day} · ${esc(e.date)}</b><span>${milesText(e.miles)} mi · ${milesText(e.distTotal)} total</span></div>
       <div class="dc-wx">${esc(wind.force || 'Wind')} ${wind.speed ?? 0} mph ${esc(wind.direction || '')} · ${esc(w.sky || '')} · ${esc(precip.type || '')}${e.speedInfo?.note ? ` — ${esc(e.speedInfo.note)}` : ''}</div>
       ${evts}${actions}
     </div>`;
@@ -2898,7 +2935,7 @@
       if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Setup to retry or reload.');
     };
     try{
-      const board=await import('./gcc-naval-board.js?v=f105a33d');
+      const board=await import('./gcc-naval-board.js?v=185db254');
       await requireCurrent();
       if(document.getElementById('naval'))return;
       const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
@@ -2938,6 +2975,7 @@
     if (result.repair) addPendingFinanceAction(result.repair,v,true);
     if(tactical){
       const entry=v.log.at(-1);
+      window.GCCFleet?.recordHealth?.(window.GCCFleet.active,battle.heroes);
       if(battle.deckStarted){
         for(const h of battle.heroes)if(h.hp<h.startHp)entry.events.push({
           type:'damage',text:h.name+' · boarding wounds · '+h.startHp+' → '+h.hp+' HP. Update the character sheet.'
@@ -3049,7 +3087,7 @@
       return;
     }
     const pending = unpostedSettlementItems(v);
-    const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
+    const pendingLabel = pendingText(pending,true);
     const tracking=!!stores && (!!window.GCCFleet?.active || !!v.stores);
     const short=stores?.shortage(v);
     f.innerHTML = `
@@ -3062,7 +3100,7 @@
         ${!tracking && !v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
         <button class="ve-btn danger" id="vh-end">End</button>
       </div>
-      ${pending.length ? `<span class="ve-chip" data-ve-jump="ledger">⚖ ${pending.length} pending · ${pendGp} gp</span>` : ''}
+      ${pending.length ? `<span class="ve-chip" data-ve-jump="ledger">⚖ ${pending.length} pending · ${pendingLabel}</span>` : ''}
     `;
     f.querySelector('#vh-advance')?.addEventListener('click', advanceDay);
     f.querySelector('#vh-advance7')?.addEventListener('click', () => advanceMany(7));
@@ -3093,7 +3131,7 @@
         const dest = r.endedAtPort && r.endedAtPort !== sum.destination ? `${esc(sum.origin || '')} → ${esc(r.endedAtPort)} <span style="color:#c8a96e">(diverted; planned ${esc(sum.destination || '')})</span>` : esc(sum.route || '');
         return `<div class="ve-log-day">
           <div class="ve-log-sub" style="color:#e8b840">${dest || 'Voyage'}${r.endReason === 'replaced' ? ' · <span style="color:#ff9944">replaced</span>' : ''}${sum.shipSank ? ' · <span style="color:#ff5544">sank</span>' : ''}</div>
-          <div class="ve-log-sub">${esc(r.startDate || '')} → ${esc(r.endDate || '')} · ${sum.days || 0} days · ${sum.distanceCovered || 0} mi · ${esc(r.shipType || '')} (${esc(r.captain || '')})</div>
+          <div class="ve-log-sub">${esc(r.startDate || '')} → ${esc(r.endDate || '')} · ${sum.days || 0} days · ${milesText(sum.distanceCovered)} mi · ${esc(r.shipType || '')} (${esc(r.captain || '')})</div>
           <div class="ve-log-sub">Settlement: ${(r.settlement?.posted || []).length} posted${pendingN ? ` · <span style="color:#ff9944">${pendingN} unposted</span>` : ''}</div>
         </div>`;
       }).join('')
@@ -3239,7 +3277,7 @@
     renderLegsUI();
     renderVoyagePane();
     renderLog();
-    setActiveTab(state.voyage ? 'voyage' : 'setup');
+    setActiveTab(state.voyage || shipLost() ? 'voyage' : 'setup');
     document.dispatchEvent(new CustomEvent('gcc:voyage:changed',{detail:{reason:'ship-loaded',voyage:state.voyage}}));
   }
 
@@ -3257,7 +3295,7 @@
     if (state.panelEl){ renderLegsUI(); renderVoyagePane(); }
     if (state.voyage){
       updateVoyageLocation('enter');
-      if (state.voyage.pendingEncounter||state.voyage.recovery) setActiveTab('voyage');
+      if (state.voyage.pendingEncounter||state.voyage.recovery||shipLost()) setActiveTab('voyage');
       renderShip();
       renderTrailOverlay();
     }

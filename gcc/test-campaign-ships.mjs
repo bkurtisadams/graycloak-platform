@@ -7,7 +7,8 @@ function fixture(){
   const rows=new Map();
   const ref=path=>({
     path,doc:id=>ref(path+'/'+id),collection:id=>ref(path+'/'+id),
-    get:async()=>({docs:[...rows].filter(([k])=>k.startsWith(path+'/') && !k.slice(path.length+1).includes('/'))
+    get:async()=>path.split('/').length%2===0?
+      {exists:rows.has(path),data:()=>rows.get(path)}:({docs:[...rows].filter(([k])=>k.startsWith(path+'/') && !k.slice(path.length+1).includes('/'))
       .map(([,value])=>({data:()=>value}))})
   });
   const db={collection:ref,async runTransaction(fn){
@@ -106,4 +107,39 @@ test('fresh merchant ship starts in Verbobonc without an inherited itinerary',as
   const db=fixture().repo();
   await db.write(d);
   assert.deepEqual((await db.read(d.asset.id)).ownerIds,['val','kris']);
+});
+test('private boarding HP survives archiving and cannot heal from stale roster data',async()=>{
+  const {repo}=fixture(),store=repo(),data=vessel();
+  const {recordHealth,deckProfile}=GCCFleet;
+  const roster={charId:'val',hp:22};
+  recordHealth(data,[{id:'val',name:'Val',hp:16},{id:'kris',name:'Kris',hp:48}]);
+  data.voyage=null;
+  await store.write(data);
+  const ship=await store.read('ship1');
+  assert.equal(deckProfile(ship,roster).hp,16);
+  assert.equal(deckProfile(ship,{...roster,hp:12}).hp,12);
+  assert.equal(deckProfile(ship,{charId:'kris'}).hp,48);
+  assert.equal(roster.hp,22);
+  assert.equal(deckProfile(vessel(),roster).hp,22);
+  assert.ok(!JSON.stringify(await store.list()).includes('deckHealth'));
+  recordHealth(ship,[{id:'val',name:'Val',hp:0}]);
+  assert.equal(deckProfile(ship,roster).hp,0);
+  assert.equal(ship.deckHealth.length,2);
+});
+test('mixed server revisions retry without a transaction and reject persistent mismatches',async()=>{
+  let reads=0;
+  const ref=path=>({
+    doc:id=>ref(path+'/'+id),collection:id=>ref(path+'/'+id),
+    async get(options){
+      assert.equal(options.source,'server');
+      const priv=path.endsWith('/private/current');
+      if(priv)reads++;
+      const data=priv?{revision:reads===1?1:2,payload:JSON.stringify({asset:vessel().asset})}:
+        {revision:2,version:1,shipId:'ship1',campaignId:'a',ownerIds:['val']};
+      return {exists:true,data:()=>data};
+    }
+  });
+  const store=repository({collection:ref},'a','gm',()=>1,()=>true);
+  assert.equal((await store.read('ship1')).revision,2);
+  assert.equal(reads,2);
 });

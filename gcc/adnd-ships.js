@@ -97,6 +97,10 @@
     const contact=data?.voyage?.pendingEncounter;
     const condition=data?.voyage||data?.asset.voyageCondition;
     const stores=condition?.stores;
+    const lost=c?.status==='Lost'||condition?.shipSank||data?.asset.conditionPct===0;
+    const launchLabel=lost?(data?.voyage?.recovery&&data.voyage.recovery.phase!=='closed'?'Recover survivors':
+      data?.voyage?.recovery?'Survivor report':'View loss & ledger'):
+      contact?'Resolve encounter':data?.voyage?'Resume voyage':'Open Voyage';
     const names=s.ownerIds.map(ownerName).join(', ')||'Campaign';
     show(btn('back','‹ All ships')+'<h3>'+esc(s.name)+'</h3>'+
       '<dl>'+line('Owners',names)+(c?line('Status',c.status)+line('Location',c.port)+
@@ -108,16 +112,16 @@
       (stores?line('Rations',stores.rations+' · '+(condition.crewAboard?Math.floor(stores.rations/condition.crewAboard):0)+' full days')+
         line('Pay due',Math.floor(stores.earned/30)+' gp'):'')+
       (condition?.brokenMast?line('Mast','Broken'):'')+(condition?.leaking?line('Beams','Leaking'):'')+
-      line('Sail rating',c.speed?c.speed+' mi/day':'Unknown'):'')+'</dl>'+
+      (lost?'':line('Sail rating',c.speed?c.speed+' mi/day':'Unknown')):'')+'</dl>'+
       (c&&ports().some(p=>p.name===c.port)?'<button type="button" class="ship-secondary" data-ship-action="port" data-port="'+esc(c.port)+'">View port · '+esc(c.port)+'</button>':'')+
       (data?'<dl>'+line('Treasury',books?books.treasuryGp.toLocaleString()+' gp':'Open trade to set up')+
         line('Hold',books?loads+' loads':'—')+line('Ledger',books?books.transactions.length+' entries':'—')+'</dl>'+
-        (contact?'':btn('trade','Trade &amp; ledger')):'')+
+        (contact||lost?'':btn('trade','Trade &amp; ledger')):'')+
       routePicker(data)+
       (!c?'<small>A GM can publish the ship details by saving the sheet.</small>':'')+
-      (manager?btn('launch',data.voyage?.recovery?(data.voyage.recovery.phase==='closed'?'Survivor report':'Recover survivors'):contact?'Resolve encounter':data.voyage?'Resume voyage':'Open Voyage',!!data.voyage)+btn('edit','Edit ship & owners')+
+      (manager?btn('launch',launchLabel,!!data.voyage)+(lost?'':btn('edit','Edit ship & owners'))+
         (data.voyage&&!data.voyage.shipSank&&!data.previousPassage?btn('restart','Set a new starting port'):'')+
-        (data.previousPassage&&!data.voyage?btn('undo','Restore previous voyage'):''):'')+
+        (!lost&&data.previousPassage&&!data.voyage?btn('undo','Restore previous voyage'):''):'')+
       '<small>Revision '+s.revision+'</small>');
   }
   function form(mode){
@@ -141,6 +145,9 @@
       (restart?'':'<fieldset><legend>PC owners</legend>'+ (choices||'<small>No campaign PCs found. Add PCs to this campaign, then refresh Ships.</small>')+
         '<small>Leave blank for campaign ownership.</small></fieldset>')+
       (create?'<small>Starts in port with a full hull. Any local voyage, cargo and accounts stay separate.</small>':'')+
+      (!restart&&data?.deckHealth?.length&&!data.voyage?.pendingEncounter?
+        '<fieldset><legend>Voyage HP</legend><small>Confirm healing here. Lower HP on the character sheet takes precedence.</small>'+
+        data.deckHealth.map((h,i)=>'<label>'+esc(h.name)+'<input required name="deckHp'+i+'" type="number" min="0" max="999" value="'+Number(h.hp)+'"></label>').join('')+'</fieldset>':'')+
       '<button class="ship-primary" type="submit">'+(create?'Register ship':restart?'Confirm new port':'Save ship')+'</button></form>');
   }
   function launch(id,to,trade=false){
@@ -169,6 +176,9 @@
         data.voyage=null;data.routeLegs=[];
       }else{
         data.asset.name=name;data.ownerIds=ids;
+        data.deckHealth?.forEach((h,i)=>{
+          if(f.has('deckHp'+i))h.hp=Number(f.get('deckHp'+i));
+        });
         data.setup.capt=data.asset.captain=capt;
         if(data.voyage)data.voyage.captain=capt;
         if(data.previousPassage?.voyage)data.previousPassage.voyage.captain=capt;

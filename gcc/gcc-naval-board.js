@@ -177,7 +177,7 @@ export function open({voyage,name,roster,commit,finish}){
         ${summary.captives?'<p>Prisoners · '+summary.captives+'</p>':''}
         ${summary.prizes.length?'<p>Prizes · '+esc(summary.prizes.join(', '))+'</p>':''}
         ${b.heroes.filter(h=>h.hp!=null).map(h=>'<p>'+esc(h.name)+' · '+h.startHp+' → '+h.hp+' HP'+(!h.hp?' · down':'')+'</p>').join('')}
-        ${b.heroes.length?'<small>Record wounds on character sheets manually.</small>':''}
+        ${b.heroes.length?'<small>HP carries forward on this campaign ship. Update character sheets manually.</small>':''}
         ${done==='Won'?'<label>Appraised loot or prize sale (gp)<input type="number" style="width:100%" id="nav-loot" min="0" max="1000000" step="1" value="0"></label><small>Queued for posting in Voyage Ledger.</small>':''}
         ${done==='Ship lost'?'<p>Abandon ship. Apply the result, then open survivor recovery on the Voyage tab.</p>':''}
         <p>Apply once to record this outcome and return to Voyage.</p>`:`
@@ -188,9 +188,9 @@ export function open({voyage,name,roster,commit,finish}){
         <section style="margin-top:14px"><b>Heroes aboard</b>
         ${b.heroes.map((hero,i)=>`<div>${esc(hero.name)} ${hero.hp===0?'· down':hero.used===b.round?'· acted':`<button data-hero="${i}" data-mode="shoot" ${dist(p,t)>6?'disabled':''}>Shoot</button> <button data-hero="${i}" data-mode="aid" ${p.fire||p.leak||p.disabled?'':'disabled'}>Aid</button>`}</div>`).join('')}
         ${b.round===1&&!b.deckStarted&&opts.length&&b.heroes.length<12?`<details><summary>Assign a PC on deck</summary><select aria-label="PC aboard" id="nav-pc" style="width:100%">${opts.map(pc=>'<option value="'+esc(pc.charId)+'">'+esc(pc.name)+'</option>').join('')}</select>
-          <small>Verify current stats before assigning.</small><div class="pcStats">
+          <small id="nav-hp-source"></small><div class="pcStats">
           <label>THAC0<input required id="nav-thaco" type="number" min="1" max="25"></label>
-          <label>Current HP<input required id="nav-hp" type="number" min="1" max="999"></label>
+          <label>Current HP<input required id="nav-hp" type="number" min="0" max="999"></label>
           <label>AC<input required id="nav-ac" type="number" min="-20" max="10"></label>
           <label>Melee<select id="nav-die">${[4,6,8,10,12].map(n=>'<option value="'+n+'" '+(n===8?'selected':'')+'>1d'+n+'</option>').join('')}</select></label></div> <button data-add>Assign</button></details>`:''}
         <small>Bow or damage control once per round. Character sheets stay unchanged.</small></section>
@@ -207,6 +207,9 @@ export function open({voyage,name,roster,commit,finish}){
     const field=d.querySelector('#nav-pc');
     if(!field)return;
     const pc=roster.find(x=>x.charId===field.value);
+    d.querySelector('#nav-hp-source').textContent=pc?.voyageHp!=null?
+      'Voyage '+pc.voyageHp+' HP · sheet '+(pc.sheetHp??'unknown')+'. Verify healing. Zero HP means down.':
+      'Verify current stats before assigning.';
     for(const k of ['hp','ac','thaco'])d.querySelector('#nav-'+k).value=pc?.[k]??({hp:8,ac:7,thaco:20})[k];
   }
   d.onchange=e=>{

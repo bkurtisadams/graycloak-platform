@@ -198,7 +198,12 @@
   function marketFor(port){ return knownPort(port) ? PORT_MARKETS[port] : PORT_MARKETS[DEFAULT_PORT]; }
   function knownPort(port){ return Object.hasOwn(PORT_MARKETS,port); }
 
+  function shipLost(){
+    return window.GCCVoyage?.state?.voyage?.shipSank||selectedAsset()?.voyageCondition?.shipSank||
+      window.GCCFleet?.active?.asset.conditionPct===0;
+  }
   function tradePortInfo(){
+    if(shipLost())return {port:'',label:'Lost at sea',underway:true,reason:'Ship lost.'};
     const vloc = voyageApi()?.currentLocation?.();
     if (vloc?.mode === 'underway' || vloc?.mode === 'sunk'){
       return { port:'', label:vloc.label || 'Underway', underway:true, reason:vloc.label || 'Ship is underway.' };
@@ -218,7 +223,7 @@
     return Math.max(1, Math.round(type.baseGp * mult));
   }
 
-  function customsGp(port, gross){
+  function effectiveCustoms(port){
     // v0.2.1: the voyage port-call customs step can waive per-sale customs
     // at this port (successful Smuggling check per the Seafaring rules).
     let rate = Number(marketFor(port).customsPct || 0);
@@ -227,7 +232,10 @@
       const rolled = window.GCCVoyage?.customsRatePct?.(port);
       if (rolled != null && Number.isFinite(Number(rolled))) rate = Number(rolled);
     } catch (err){ /* voyage absent */ }
-    return Math.max(0, Math.round(Number(gross || 0) * rate / 100));
+    return rate;
+  }
+  function customsGp(port,gross){
+    return Math.max(0,Math.round(Number(gross||0)*effectiveCustoms(port)/100));
   }
 
   // Keep sales separate. Selling a lot or changing the selected ship cannot
@@ -435,6 +443,7 @@
   }
 
   function setHoldCapacity(loads){
+    if(shipLost())throw Error('A lost ship has no usable hold.');
     const m = currentManifest();
     window.GCCShipEconomy?.ready();
     const next=Number(loads);
@@ -519,6 +528,11 @@
 
     const info = tradePortInfo();
     const manifest = currentManifest();
+    if(shipLost()){
+      const lots=manifest.cargo.map(l=>'<div>'+esc(l.cargoName||CARGO_TYPES[l.cargoId]?.name||l.cargoId)+' × '+esc(l.loads)+'</div>').join('');
+      return '<div class="vc-head"><b>Final cargo manifest</b>Lost at sea</div>'+
+        '<div class="vc-muted">Hold closed. Last recorded cargo before loss.</div>'+(lots||'No cargo aboard.');
+    }
     const market = info.port ? marketFor(info.port) : null;
     const values = manifestValueHtml(info, manifest);
     const holdUsed = usedLoads(manifest);
@@ -542,7 +556,7 @@
         <div><b>${holdUsed} / ${Number(manifest.holdCapacityLoads || 0)}</b><span>loads used</span></div>
         <div><b>${gp(values.netValue)}</b><span>est. net cargo</span></div>
       </div>
-      <div class="vc-muted">Venture: <b>${esc(venture?.name || '-')}</b> · Ledger: <b>${esc(accountLabel)}</b>${market ? ` · Customs on sale: <b>${pct(market.customsPct)}</b>` : ''}</div>
+      <div class="vc-muted">Venture: <b>${esc(venture?.name || '-')}</b> · Ledger: <b>${esc(accountLabel)}</b>${market ? ` · Customs on sale: <b>${pct(effectiveCustoms(info.port))}</b>` : ''}</div>
       ${window.GCCFleet?.active?`<div class="vc-muted">Treasury · ${gp(venture.treasuryGp)} · ${esc(currentGameDate())}</div>`:''}
       ${window.GCCFleet?.active?'<div class="ve-row"><button class="ve-btn" data-vf-treasury>Manage treasury</button><button class="ve-btn" data-vf-books>View ledger</button></div>':''}
       <div class="vc-warning" role="status" hidden></div>

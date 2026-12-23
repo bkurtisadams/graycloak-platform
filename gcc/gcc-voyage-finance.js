@@ -192,9 +192,15 @@
     return leg ? `${leg.from} → ${leg.to}` : '';
   }
 
+  const unavailableAfterLoss=['repair','resupply','cargo_purchase','cargo_sale'];
+  function lost(){
+    return activeVoyage()?.shipSank||selectedAsset()?.voyageCondition?.shipSank||
+      window.GCCFleet?.active?.asset?.conditionPct===0;
+  }
   function categoryOptions(selected=link.lastCategory){
     const automatic=['cargo_purchase','cargo_sale','voyage_profit','trade_profit'];
-    return Object.entries(CATEGORY_PRESETS).filter(([k])=>!window.GCCFleet?.active||!automatic.includes(k)).map(([value,p]) =>
+    return Object.entries(CATEGORY_PRESETS)
+      .filter(([k])=>(!lost()||!unavailableAfterLoss.includes(k))&&(!window.GCCFleet?.active||!automatic.includes(k))).map(([value,p]) =>
       `<option value="${esc(value)}"${value===selected?' selected':''}>${esc(p.label)}</option>`
     ).join('');
   }
@@ -252,6 +258,10 @@
     normalizeLink();
     const v = activeVoyage();
     const vf = ensureVoyageFinance(v);
+    if(lost()&&unavailableAfterLoss.includes(link.lastCategory)){
+      link.lastCategory='cargo_loss';
+      link.lastDirection='expense';
+    }
     const preset = CATEGORY_PRESETS[link.lastCategory] || CATEGORY_PRESETS.repair;
     const account = selectedAccount();
     const balance = account.type && account.id ? financeApi()?.getBalance?.(account.type, account.id) : 0;
@@ -260,7 +270,7 @@
         <div class="vf-head"><b>💰 Voyage Ledger</b><span class="vf-pill">${esc(vf?.voyageId || 'no active voyage')}</span></div>
         <div role="status" class="vf-muted"></div>
         <div class="vf-muted">Account balance: <b>${gp(balance)}</b> · Port: <b>${esc(currentPort() || '—')}</b> · Date: ${esc(currentGameDate())}</div>
-        ${window.GCCFleet?.active?`<div class="vf-muted">Use the market for cargo. Contributions and distributions record money moved at the table. PC purses stay separate.</div>
+        ${window.GCCFleet?.active?`<div class="vf-muted">${lost()?'Ship lost. Settle outstanding accounts.':'Use the market for cargo.'} Contributions and distributions record money moved at the table. PC purses stay separate.</div>
         <div class="vf-actions"><button class="ve-btn" data-vf-preset="capital">Add capital</button>
         <button class="ve-btn" data-vf-preset="distribution">Distribute</button>
         <button class="ve-btn" data-vf-books>View ledger</button></div>`:''}
@@ -272,10 +282,10 @@
           <label class="ve-lbl vf-span">Memo<textarea class="ve-input" name="memo" placeholder="${esc(preset.memo)}"></textarea></label>
         </div>
         <div class="vf-actions">
-          <button class="ve-btn" data-vf-preset="repair">Repair</button>
+          ${lost()?'':'<button class="ve-btn" data-vf-preset="repair">Repair</button>'}
           <button class="ve-btn" data-vf-preset="port_fee">Port Fee</button>
-          <button class="ve-btn" data-vf-preset="resupply">Resupply</button>
-          <button class="ve-btn" data-vf-market>Market &amp; hold</button>
+          ${lost()?'':'<button class="ve-btn" data-vf-preset="resupply">Resupply</button>'}
+          ${lost()?'':'<button class="ve-btn" data-vf-market>Market &amp; hold</button>'}
           <button class="ve-btn primary" data-vf-post${disabled}>Post to Finance</button>
         </div>`;
   }
@@ -294,7 +304,7 @@
     return `<div class="vf-pending ${posted ? 'posted' : dismissed ? 'dismissed' : ''}" data-vf-pending-row="${esc(action.id)}">
       <div class="vf-pending-top">
         <b>${esc(preset.label || action.category)}</b>
-        <span class="vf-pill">${esc(badge)}</span>
+        <span class="vf-pill">${esc(badge)} · ${action.direction==='income'?'income':'expense'}</span>
       </div>
       <div class="vf-muted">${esc(action.memo || '')}</div>
       <div class="vf-muted">${esc(action.date || '')}${action.port ? ` · ${esc(action.port)}` : ''}${action.route ? ` · ${esc(action.route)}` : ''}</div>
@@ -316,23 +326,23 @@
     const pending = pendingFinanceActions();
     const activePending = pending.filter(a => a.status === 'pending');
     const hullTxt = summary ? `${summary.hullCurrent} / ${summary.hullMax} HP` : `${v.hullCurrent || 0} / ${v.hullMax || 0} HP`;
-    const repairEstimate = Number(summary?.currentHullLoss || 0) > 0 ? Number(summary.currentHullLoss) * Number(summary.repairGpPerHull || 50) : 0;
+    const repairEstimate = !lost()&&Number(summary?.currentHullLoss || 0) > 0 ? Number(summary.currentHullLoss) * Number(summary.repairGpPerHull || 50) : 0;
     return `
       <div class="vf-head"><b>⚖ Voyage Settlement</b><span class="vf-pill">explicit posting</span></div>
       <div class="vf-settle-grid">
         <div><b>${esc(String(summary?.days ?? v.dayNumber ?? 0))}</b><span>days</span></div>
-        <div><b>${esc(String(summary?.distanceCovered ?? v.distanceCovered ?? 0))}</b><span>miles sailed</span></div>
+        <div><b>${esc(Number(summary?.distanceCovered ?? v.distanceCovered ?? 0).toLocaleString("en-US",{maximumFractionDigits:2}))}</b><span>miles sailed</span></div>
         <div><b>${esc(hullTxt)}</b><span>hull</span></div>
         <div><b>${esc(String(activePending.length))}</b><span>pending</span></div>
       </div>
       <div class="vf-muted">Route: <b>${esc(summary?.route || routeLabel() || '—')}</b> · Port: <b>${esc(summary?.currentPort || currentPort() || '—')}</b></div>
       ${summary?.stormDays ? `<div class="vf-muted">Storm/gale days logged: <b>${summary.stormDays}</b>${summary.weatherDelayDays ? ` · Delay days: <b>${summary.weatherDelayDays}</b>` : ''}</div>` : ''}
-      ${activePending.length ? `<div class="vf-pending-list">${activePending.map(pendingActionHtml).join('')}</div>` : `<div class="vf-muted">No pending repair or settlement items. Use the quick settlement buttons below for port fees, wages, resupply, cargo, or profit.</div>`}
+      ${activePending.length ? `<div class="vf-pending-list">${activePending.map(pendingActionHtml).join('')}</div>` : `<div class="vf-muted">No pending settlement items.</div>`}
       <div class="vf-actions vf-quick">
         ${repairEstimate&&!window.GCCFleet?.active ? `<button class="ve-btn" data-vf-quick="repair" data-vf-amount="${esc(repairEstimate)}" data-vf-memo="Repair ${esc(summary.currentHullLoss)} hull HP at ${esc(summary.currentPort || currentPort() || 'port')}.">Load Repair Estimate (${gp(repairEstimate)})</button>` : ''}
         <button class="ve-btn" data-vf-quick="port_fee">Port Fee</button>
         ${v.stores?'':'<button class="ve-btn" data-vf-quick="wages">Crew Wages</button>'}
-        <button class="ve-btn" data-vf-quick="resupply">Resupply</button>
+        ${lost()?'':'<button class="ve-btn" data-vf-quick="resupply">Resupply</button>'}
         <button class="ve-btn" data-vf-quick="cargo_loss">Cargo Loss</button>
         ${window.GCCFleet?.active?'':'<button class="ve-btn" data-vf-quick="voyage_profit">Profit</button>'}
       </div>
@@ -533,6 +543,12 @@
 
     const data = Object.assign({}, formData(), overrides || {});
     const category = data.category || link.lastCategory || 'repair';
+    if(lost()&&unavailableAfterLoss.includes(category)){
+      // Previously incurred provisioning bills can still be settled.
+      const bill=category==='resupply'&&data.settlementType==='pending'&&pendingFinanceActions()
+        .some(a=>a.id===data.pendingId&&a.category===category&&a.status==='pending');
+      if(!bill)throw Error('The vessel is lost. Only outstanding accounts can be settled.');
+    }
     if(window.GCCFleet?.active && ['cargo_purchase','cargo_sale'].includes(category) && data.settlementType!=='cargo_manifest')
       throw Error('Buy and sell through Market & hold.');
     const preset = CATEGORY_PRESETS[category] || CATEGORY_PRESETS.repair;
