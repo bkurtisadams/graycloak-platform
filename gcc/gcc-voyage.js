@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.22.0 — Voyage V8, campaign trade
+// gcc-voyage.js v0.23.0 — Voyage V9, persistent naval contacts
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.22.0 loaded');
+  LOG('gcc-voyage.js v0.23.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.22.0';
+  const VOYAGE_VERSION = '0.23.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -1015,7 +1015,7 @@
     const s = ensureSettlement(state.voyage);
     if (!s) return false;
     const action = s.pending.find(a => a.id === id);
-    if (action?.status!=='pending' || action.eventType==='crew_pay' || advancing) return false;
+    if (action?.status!=='pending' || action.eventType==='crew_pay' || state.voyage?.pendingEncounter || advancing) return false;
     action.status = 'dismissed';
     action.dismissedAt = new Date().toISOString();
     emitVoyageChanged('pending-finance-dismissed');
@@ -1106,7 +1106,7 @@
   function blocked(){
     if (window.GCCFleet?.blocked()) return true;
     if (!advancing && !state.voyage?.pendingEncounter) return false;
-    setStatus(advancing ? 'Day in progress.' : 'Record the battle result first.', 'warn');
+    setStatus(advancing ? 'Day in progress.' : 'Resolve the encounter first.', 'warn');
     return true;
   }
 
@@ -1168,7 +1168,7 @@
       previous: v.lastWeather || null,   // enables Dragon #68 day-to-day continuity
     });
     const result = await rules.sailDay(draft, {
-      weather, travel, chooseEncounter:promptEncounterAction,
+      weather, travel, persistent:!!window.GCCFleet?.active, chooseEncounter:promptEncounterAction,
       weatherText:travel ? weather.hex+' · '+weather.region+' · '+formatDate(v.calendar)+' · '+GHTime.format(weather.at)+' · '+weather.summary : weather.source === 'GCCWeather' ? window.GCCWeather?.describeWeather?.(weather) : '',
       riverAt:(...edge) => window.GCCPaths?.edgeRiverCurrentMph?.(...edge),
       appraisal:holdAppraisal()
@@ -1347,7 +1347,7 @@
         border:none; border-radius:10px; cursor:pointer; font-family:'Cinzel',serif;
       }
       #voyage-panel #ve-helm-footer {
-        flex-shrink:0; border-top:1px solid #8b6e45; background:rgba(26,18,8,.98); padding:8px 12px;
+        flex-shrink:0; max-height:45%; overflow:auto; border-top:1px solid #8b6e45; background:rgba(26,18,8,.98); padding:8px 12px;
       }
       #voyage-panel #ve-helm-footer .btnrow { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
       #voyage-panel #vh-result .ve-select { flex:1; min-width:120px; width:auto; }
@@ -2788,11 +2788,72 @@
     }
   }
 
+  // A contact occupies the current log entry. Save each decision before
+  // accepting the next one, including after a page reload or a GM switch.
+  async function contactAction(action,expected){
+    const v=state.voyage,c=v?.pendingEncounter;
+    if(!c?.phase || expected!==c || advancing || window.GCCFleet?.blocked())return false;
+    advancing=true;
+    const footer=state.panelEl?.querySelector('#ve-helm-footer');
+    if(footer)footer.inert=true;
+    try{
+      if(window.GCCFleet?.active && !await GCCFleet.flush())return false;
+      if(v!==state.voyage || c!==v.pendingEncounter || window.GCCFleet?.blocked())return false;
+      const entry=v.log.at(-1),leg=v.legs[v.currentLegIdx];
+      if(entry?.day!==c.day||!leg)throw Error('The saved encounter does not match the current day.');
+      const draft={...v};
+      const result=rules.respond(draft,action,{
+        travel:mmo?passage(leg,v).at(v.milesOnLeg):null,
+        riverAt:(...edge)=>window.GCCPaths?.edgeRiverCurrentMph?.(...edge),
+        appraisal:holdAppraisal()
+      });
+      if(!result)return false;
+      Object.assign(v,draft);
+      if(result.arrival){
+        if(v.returning)v.endedAtPort=leg.to;
+        ensureSettlement(v).notes.push(result.arrival);
+      }
+      updateVoyageLocation('contact');
+      const pos=shipHexPosition();
+      if(pos && result.miles)v.hexTrail.push(pos);
+      Object.assign(entry,{miles:result.miles,speedInfo:result.speedInfo,
+        distTotal:v.distanceCovered,location:v.location,hexPos:pos});
+      entry.events.push(...result.events);
+      harvestAlerts(v,result.events);
+      emitVoyageChanged('contact');
+      if(window.GCCFleet?.active && !await GCCFleet.flush())return false;
+      mirrorToTableFeed(v,result.events);
+      return true;
+    }catch(err){
+      setStatus('Encounter paused. '+err.message,'err');
+      return false;
+    }finally{
+      advancing=false;
+      if(footer)footer.inert=false;
+      if(state.voyage===v){renderVoyagePane();renderShip();renderTrailOverlay();}
+    }
+  }
+
+  function contactPanel(f,v){
+    const c=v.pendingEncounter;
+    const phase={sighted:'Sighted',pursued:'Under pursuit',chasing:'Pursuing',alongside:'Close contact',truce:'Truce'}[c.phase];
+    const details=[c.attitude,c.waterType==='openWater'?'open water':c.waterType,c.hex,rules.contactRange(c),
+      c.turn?'Chase '+c.turn+'/3':'Check '+c.watch+'/'+c.checks];
+    const last=v.log.at(-1)?.events.filter(e=>e.type==='encounter').at(-1);
+    f.innerHTML=`<b>${esc(phase)} · ${esc(c.name)}</b>
+      <div style="font:14px/1.4 Georgia,serif;margin:4px 0;color:#e6c88e">${esc(details.filter(Boolean).join(' · '))}
+      ${last && (c.turn||c.hailed||c.driven)?'<br>'+esc(last.text):''}</div>
+      <div class="btnrow">${rules.contactOptions(v).map(([key,label])=>
+        '<button class="ve-btn" data-contact="'+key+'">'+esc(label)+'</button>').join('')}</div>
+      <div style="font:12px Georgia,serif;margin-top:5px">Up to 3 chase exchanges cost 10% of today’s sailing each. A battle uses the day.</div>`;
+    f.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>contactAction(b.dataset.contact,c));
+  }
+
   // V1 keeps combat at the table. Store the original contact and require
   // a recorded result before either day control or diversion can proceed.
   function resolveEncounter(outcome, damage=0, losses=0){
     const v = state.voyage;
-    if (advancing || !v?.pendingEncounter) return false;
+    if (advancing || window.GCCFleet?.blocked() || !v?.pendingEncounter) return false;
     const result = GCCSeafaring.resolveBattle(v, outcome, damage, losses);
     if (!result) return false;
     v.log[v.log.length-1].events.push(...result.events);
@@ -2857,6 +2918,7 @@
     const onVoyageTab = state.activeTab === 'voyage';
     if (!v || !onVoyageTab){ f.style.display = 'none'; return; }
     f.style.display = 'block';
+    if (v.pendingEncounter?.phase && v.pendingEncounter.phase!=='battle')return contactPanel(f,v);
     if (v.pendingEncounter){
       f.innerHTML = `<b>Battle paused · ${esc(v.pendingEncounter.name)}</b>
         <form id="vh-result"><div class="btnrow">

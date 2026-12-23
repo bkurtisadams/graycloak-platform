@@ -300,7 +300,7 @@
   }
 
   function resolveBattle(v, outcome, damage=0, losses=0){
-    if (!v?.pendingEncounter || !['Won','Escaped','Surrendered','Ship lost'].includes(outcome)) return false;
+    if (!v?.pendingEncounter || (v.pendingEncounter.phase && v.pendingEncounter.phase!=='battle') || !['Won','Escaped','Surrendered','Ship lost'].includes(outcome)) return false;
     if (![damage,losses].every(n => Number.isSafeInteger(n) && n >= 0) ||
         (v.crewRequired && losses > v.crewAboard)) return false;
     const events = [];
@@ -435,9 +435,9 @@
     // two checks/day in coastal/shallow water, one in deep water; fresh water
     // (lake, river) gets three checks/day. Approximated as a single d20 per day against a
     // per-check-count threshold.
-    function checkEncounter(waterType, weather){
+    function checkEncounter(waterType, weather,perWatch){
       const thresholds = { coastal:2, openWater:1, lake:3, river:3 };
-      const threshold = thresholds[waterType] || 2;
+      const threshold = perWatch ?? (thresholds[waterType] || 2);
       if (rollD(20) > threshold) return null;
       const ENC = {
         coastal:[
@@ -475,7 +475,7 @@
       // range — for everything.)
       const vessel = /pirate|vessel|squadron|ship|smuggler|bandit|patrol|raft|convoy|fleet|traders|barge|ferry|fishermen/i.test(enc.n);
       let distance;
-      if (vessel){
+      if (vessel || (perWatch && /stranded|sailors|toll|hermit|wreck/i.test(enc.n))){
         const w = Number(weather?.wind?.speed || 0);
         const p = String(weather?.precipitation?.key || '');
         const maxVis = p === 'heavy-fog' ? 0.25
@@ -493,7 +493,7 @@
 
     // Seafaring evasion table (abridged): base 80%, open water −50%,
     // gale +20%, storm +30%, fog +50%; damaged ship −hull-damage%.
-    function rollEvasion(waterType, weather, v, penalty = 0){
+    function evasionChance(waterType, weather, v, penalty = 0){
       let chance = 80;
       if (waterType === 'openWater') chance -= 50;
       const w = Number(weather?.wind?.speed || 0);
@@ -504,9 +504,146 @@
       const dmgPct = v?.hullMax ? Math.round((1 - v.hullCurrent / v.hullMax) * 100) : 0;
       chance -= Math.max(0, dmgPct);
       chance -= Math.max(0, penalty);
-      chance = Math.max(5, Math.min(95, chance));
+      return Math.max(5, Math.min(95, chance));
+    }
+    function rollEvasion(waterType, weather, v, penalty = 0){
+      const chance=evasionChance(waterType,weather,v,penalty);
       const roll = rollD(100);
       return { success: roll <= chance, roll, chance };
+    }
+
+    // Campaign contacts use independent watches. Pause at the first actionable
+    // sighting. The standalone simulator keeps its original encounter dialog.
+    function watch(waterType,weather){
+      const count={lake:3,river:3,coastal:2,openWater:1}[waterType]||2;
+      for(let i=1;i<=count;i++){
+        const contact=checkEncounter(waterType,weather,1);
+        if(contact)return {...contact,watch:i,checks:count};
+      }
+      return null;
+    }
+
+    // V9 campaign conventions. A hostile table entry keeps its intent. Other
+    // parties react on 2d6. The GM handles any negotiations and actual combat.
+    function sighting(enc,v,waterType,speedInfo){
+      const obstacle=/wreck|ruins|fog bank|sunken|log jam/i.test(enc.name);
+      if(obstacle)return null;
+      const vessel=enc.vessel&&!/on shore/i.test(enc.name);
+      const people=vessel||/elves|merfolk|hermit|sailors|toll|nixies|bandits/i.test(enc.name);
+      const reaction=rollDN(2,6);
+      const hostile=enc.hostile || (reaction<=3 && !/stranded|needing aid/i.test(enc.name));
+      const attitude=hostile?'Hostile':reaction>=10?'Friendly':reaction<=6?'Wary':'Neutral';
+      const count=enc.name.includes('1d4+1')?rollD(4)+1:enc.name.includes('2d6')?rollDN(2,6):null;
+      const name=enc.name.replace(/ \(.*ships\)$/,'')+(count?' · '+count+' ships':'');
+      const range=parseFloat(enc.distance)*(enc.distance.endsWith('mi')?1760:1);
+      return {...enc,name,vessel,people,reaction,attitude,hostile,count,range,day:v.dayNumber,
+        date:v.currentDate,waterType,phase:'sighted',turn:0,speedInfo:{...speedInfo},
+        hex:v.lastWeather?.hex||'',hailed:false,driven:false};
+    }
+
+    function contactRange(c){
+      return c.range>=1760 ? Number((c.range/1760).toFixed(1))+' mi' : Math.round(c.range).toLocaleString('en-US')+' yd';
+    }
+    function contactOptions(v){
+      const c=v.pendingEncounter;
+      if(!c?.phase || c.phase==='battle'||v.shipSank)return [];
+      const actions=[];
+      if(c.people && !c.hailed)actions.push(['hail',c.range>300?'Signal':'Hail']);
+      if(c.hostile){
+        if(c.speedInfo.speed>0){
+          const odds=evasionChance(c.waterType,v.lastWeather,v,c.driven?20:0);
+          actions.push(['evade',(c.phase==='pursued'?'Keep fleeing':'Evade')+' · '+odds+'%']);
+        }
+        if(!c.driven)actions.push(['deter','Drive off · '+(c.vessel?50:75)+'%']);
+        actions.push(['fight','Stand & fight']);
+      }else{
+        if(c.phase!=='alongside')actions.push(['pass',c.phase==='chasing'?'Break off':'Pass by']);
+        if(c.phase!=='alongside' && c.speedInfo.speed>0 && c.turn<3)
+          actions.push(['pursue',c.phase==='chasing'?'Keep pursuing':'Approach']);
+        if(c.phase==='alongside')actions.push(['part','Part peacefully'],['fight','Engage']);
+      }
+      return actions;
+    }
+
+    // A chase costs one tenth of the sailing day per exchange. Sighting
+    // range grants sea room. At most three exchanges before contact or escape.
+    function respond(v,action,context={}){
+      const old=v.pendingEncounter;
+      if(!contactOptions(v).some(([id])=>id===action))return null;
+      const c={...old},events=[];
+      const note=text=>events.push({type:'encounter',text});
+      const range=()=>contactRange(c);
+      let clear=false;
+      if(action==='pass'||action==='part'){
+        clear=true;
+        note(action==='part'?'Talks concluded. Both parties depart.':c.phase==='chasing'?'Pursuit abandoned.':'Passed without incident.');
+      }else if(action==='fight'){
+        c.phase='battle';
+      }else if(action==='hail'){
+        c.hailed=true;
+        const roll=rollDN(2,6);
+        note((c.range>300?'Signals':'Hail')+' · 2d6 = '+roll+'.');
+        if(c.hostile && roll>=10){
+          c.hostile=false;c.attitude='Wary';c.phase='truce';
+          note('They agree to a truce and offer to parley.');
+        }else if(c.hostile){
+          note('They refuse terms and threaten to attack.');
+        }else if(roll<=3){
+          c.hostile=true;c.attitude='Hostile';c.phase='sighted';
+          note('They answer with threats and move to attack.');
+        }else if(c.attitude==='Wary'&&roll<7){
+          c.phase='sighted';note('They refuse contact and turn away.');
+        }else{
+          c.phase='alongside';c.range=Math.min(100,c.range);
+          note('They agree to talk. Resolve any terms at the table.');
+        }
+      }else if(action==='deter'){
+        c.driven=true;
+        const target=c.vessel?50:75,roll=rollD(100);
+        clear=roll<=target;
+        note('Drive off · '+roll+' vs '+target+'% · '+(clear?'they withdraw.':'they press the attack. Evasion −20.'));
+        if(!clear && !c.speedInfo.speed)c.phase='battle';
+      }else{
+        c.turn++;
+        if(action==='evade'){
+          const ev=rollEvasion(c.waterType,v.lastWeather,v,c.driven?20:0);
+          clear=ev.success;
+          note('Evasion · '+ev.roll+' vs '+ev.chance+'% · '+(clear?'escaped.':'they give chase.'));
+          if(!clear){
+            c.range=Math.max(0,c.range-1760*rollD(3));
+            c.phase=c.range<=100||c.turn>=3?'battle':'pursued';
+            if(c.phase==='pursued')note('Pursuit · '+range()+' remaining.');
+          }
+        }else{
+          const gain=Math.round(1760*c.speedInfo.speed/10*rollD(6)/6);
+          c.range=Math.max(0,c.range-gain);
+          if(c.range<=100){
+            c.phase='alongside';
+            note(c.people?'You close within hailing distance. Resolve any exchange at the table.':'The creatures are close enough to observe.');
+          }else if(c.turn>=3){
+            note('They slip away.');clear=true;
+          }else{
+            c.phase='chasing';
+            note('Closing · '+range()+' remaining.');
+          }
+        }
+      }
+      const speedInfo={speed:0,held:true,note:'Contact pending.'};
+      if(clear){
+        const speed={...c.speedInfo};
+        if(c.turn){
+          speed.speed=Math.round(speed.speed*(10-c.turn)/10);
+          speed.note+=' Chase cost '+c.turn*10+'% of the sailing day.';
+        }
+        v.pendingEncounter=null;
+        return finishPassage(v,{...context,speedInfo:speed,events,weather:v.lastWeather,waterType:c.waterType});
+      }
+      if(c.phase==='battle'){
+        note(c.name+' — battle joined. Record the result before sailing.');
+        speedInfo.note='Engaged — no progress.';
+      }
+      v.pendingEncounter=c;
+      return {speedInfo,events,miles:0,arrival:null};
     }
 
     function applyEncounterDamage(repairs, enc, v, dateStr, waterType, ev, events){
@@ -667,7 +804,7 @@
     // Resolve one day on the caller's draft. No state is retained between
     // calls. The host supplies the date and observed weather and commits
     // the returned events and repair estimates only after a successful step.
-    async function sailDay(v, { weather, weatherText, riverAt, travel, appraisal, chooseEncounter=()=>1 }){
+    async function sailDay(v, { weather, weatherText, riverAt, travel, appraisal, persistent=false, chooseEncounter=()=>1 }){
       if (v.finished || v.shipSank || v.pendingEncounter || v.hullCurrent <= 0 ||
           (v.crewRequired && v.crewAboard * 2 < v.crewRequired)) return null;
       const leg = v.legs[v.currentLegIdx];
@@ -676,7 +813,7 @@
       const waterType = travel?.waterType || leg.waterType || 'coastal';
       const dateStr = v.currentDate;
       const repairs = [];
-      let arrival = null;
+
       v.lastWeather = weather;
       let speedInfo = calculateSailingSpeed(travel?.base ?? v.dailySail, weather);
       const events = [];
@@ -690,13 +827,13 @@
       if (weatherText){
         events.push({ type:'weather', text: weatherText });
       }
-      let milesThisDay = 0;
+
 
       // Encounters are checked whether or not the ship makes way — a becalmed
       // ship is still on the water (DMG daily encounter checks).
       let engaged = false;
-      const enc = checkEncounter(waterType, weather);
-      if (enc){
+      const enc = persistent?watch(waterType,weather):checkEncounter(waterType,weather);
+      if (enc&&!persistent){
         if (enc.hostile){
           const choice = await chooseEncounter(enc);
           if (choice === 1){
@@ -761,6 +898,23 @@
         speedInfo = { ...speedInfo, speed:Math.round(speedInfo.speed * cond.multiplier), note:`${speedInfo.note} ${cond.note}`, held:!cond.multiplier };
       }
 
+      if(enc && persistent && !v.shipSank){
+        const c=sighting(enc,v,waterType,speedInfo);
+        if(c){
+          v.pendingEncounter=c;
+          events.push({type:'encounter',text:'Check '+c.watch+'/'+c.checks+' · '+c.name+' at '+c.distance+' · '+c.attitude+' (reaction '+c.reaction+').'});
+          return {speedInfo:{speed:0,held:true,note:'Contact pending.'},events,repairs,arrival:null,miles:0};
+        }
+        events.push({type:'encounter',text:enc.name+' at '+enc.distance+'.'});
+      }
+      return finishPassage(v,{weather,waterType,speedInfo,events,repairs,travel,riverAt,appraisal});
+    }
+
+    // Resume only the movement step. Weather, hazards, food and wages were
+    // committed when the sighting was saved, even if the GM has since reloaded.
+    function finishPassage(v,{weather,waterType,speedInfo,events,repairs=[],travel,riverAt,appraisal}){
+      const leg=v.legs[v.currentLegIdx],dateStr=v.currentDate;
+      let milesThisDay=0,arrival=null;
       if (speedInfo.becalmed){
         events.push({ type:'becalmed', text:'Becalmed — no progress.' });
       } else if (speedInfo.held){
@@ -825,7 +979,7 @@
       return { speedInfo, events, repairs, arrival, miles:milesThisDay };
     }
 
-    return Object.freeze({ sailDay, beginPortCall, calculateSailingSpeed, checkEncounter,
+    return Object.freeze({ sailDay, watch, respond, contactOptions, contactRange, beginPortCall, calculateSailingSpeed, checkEncounter,
       rollEvasion, rollNavigationCheck, assessFogHazard });
   }
 
