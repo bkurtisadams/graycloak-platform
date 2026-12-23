@@ -5705,7 +5705,7 @@
     "59-41"   : "plains",
     "59-42"   : "plains",
     "59-43"   : "plains",
-    "59-44"   : "water",
+    "59-44"   : "water_inland_sea",
     "59-45"   : "hardwood",
     "59-46"   : "hardwood",
     "59-47"   : "hardwood",

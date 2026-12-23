@@ -388,7 +388,7 @@
     // Seafaring optional wind rule (non-hazard wind): no sail under 5 mph,
     // −1" (4 mi/day) per 10 mph under 20, +2" (8 mi/day) per 10 mph over 30.
     // Gale/storm/hurricane days keep the weather module's force multipliers.
-    function calculateSailingSpeed(baseSpeed, weather){
+    function calculateSailingSpeed(baseSpeed, weather, wetRoll){
       const w = Number(weather?.wind?.speed || 0);
       const fx = weather?.voyageEffects;
       const hasPrecipMult = fx && Number.isFinite(fx.precipMultiplier);
@@ -425,14 +425,15 @@
         speed = Math.max(1, Math.round(speed * pm));
         note += ` ${precipType} — ${Math.round(pm * 100)}% speed.`;
       }
+      let wetPct=0;
       const wet = ['rain','rain-storm','squall','drizzle','rainstorm-light','rainstorm-heavy','hailstorm'];
       if (wet.includes(precipKey) || ['Rain','Rain Storm'].includes(precipType)){
-        const pct = Math.floor(random()*6)+5;
-        const bonus = Math.floor(speed*pct/100);
+        wetPct = wetRoll ?? (Math.floor(random()*6)+5);
+        const bonus = Math.floor(speed*wetPct/100);
         speed += bonus;
         if (bonus) note += ` Wet sails +${bonus} mi.`;
       }
-      return { speed, note, becalmed:false };
+      return { speed, note, becalmed:false, wetPct };
     }
     // DMG p.47/Seafaring: encounters occur 1-in-20 per check. Salt water gets
     // two checks/day in coastal/shallow water, one in deep water; fresh water
@@ -950,7 +951,16 @@
         // so the player can see why progress is fast or slow.
         const riverMod = travel ? null : currentLegRiverModifier(v, riverAt);
         if(travel){
-          navMiles=travel.progress(v.milesOnLeg,navMiles,speedInfo.rowed,events);
+          // Reprice each water type using the same day's wind, wet sail
+          // roll and condition. Apply navigation/chase losses only once.
+          const condition=shipConditionMods(v).multiplier;
+          const adjusted=base=>{
+            const raw=speedInfo.rowed?base:calculateSailingSpeed(base,weather,speedInfo.wetPct??0).speed;
+            return condition===1?raw:Math.round(raw*condition);
+          };
+          const first=adjusted(speedInfo.rowed?travel.oar:travel.base);
+          const fraction=first>0?navMiles/first:0;
+          navMiles=travel.progress(v.milesOnLeg,navMiles,speedInfo.rowed,events,base=>adjusted(base)*fraction);
           speedInfo.note+=` MMO ${travel.water} · ${Number(travel.base.toFixed(2))} mi/day before current and conditions.`;
         }
         if (riverMod && riverMod.miles !== 0){

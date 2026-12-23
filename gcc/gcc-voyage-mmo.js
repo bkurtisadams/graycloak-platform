@@ -16,10 +16,19 @@
   function advance(c,n){return calendar(ghDateAdd(date(c),n));}
   function stamp(c,minute=480){return GHLandWeather.dateNumber(date(c))*1440+minute;}
   function timeValue(at){return [Math.floor(at%1440/60),at%60].map(n=>String(n).padStart(2,'0')).join(':');}
-  function sessionTime(){
-    const linked=Number(new URLSearchParams(location.search).get('voyageAt'));
-    const at=Number.isSafeInteger(linked)&&linked>0&&linked<1000*364*1440?linked:root.GCCSession.minute();
-    if(!Number.isSafeInteger(at)||at<0)throw Error('The MMO clock is unavailable.');
+  function validMinute(at){return Number.isSafeInteger(at)&&at>=364*1440&&at<1000*364*1440;}
+  function portTime(ship){
+    // A live world clock supersedes an old launch URL. The session's
+    // map fallback is a sample date, so try the scene handoff before it.
+    const live=root.GHWild?.currentClock?.();
+    const linked=Number(new URLSearchParams(root.location?.search||'').get('voyageAt'));
+    const at=validMinute(live)?live:validMinute(linked)?linked:root.GCCSession?.minute?.();
+    if(!validMinute(at))throw Error('The MMO clock is unavailable. Open the map from the campaign.');
+    const available=ship?.availableAt;
+    return validMinute(available)?Math.max(at,available):at;
+  }
+  function sessionTime(ship){
+    const at=portTime(ship);
     return {...calendar(ghDateFromAbs(at).date),time:timeValue(at)};
   }
   function route(a,b,p){
@@ -55,17 +64,28 @@
       return {...s,base:s.base*p.scale,oar:oar||0,end:leg.distance-(leg.path.length-2-k)*span};
     });
     const index=at=>edgeIndex(leg,at);
-    function estimate(at=0,condition=1){
-      let days=0;
+    function forecast(at=0,condition=1){
+      const reaches=[];
+      let duration=0;
       for(const s of steps){
         const miles=Math.max(0,s.end-Math.max(at,s.end-span));
-        days+=miles/Math.max(1,s.base*condition+s.delta);
+        if(!miles)continue;
+        // The daily engine rounds when a condition modifier applies.
+        const adjusted=condition===1?s.base:Math.round(s.base*condition);
+        const rate=adjusted>0?Math.max(1,adjusted+s.delta):0;
+        if(!rate)return {days:null,reaches:[]};
+        const last=reaches.at(-1);
+        if(last && last.water===s.water && last.base===s.base && last.delta===s.delta &&
+            last.riverName===s.riverName)last.miles+=miles;
+        else reaches.push({water:s.water,riverName:s.riverName,base:s.base,adjusted,delta:s.delta,rate,miles});
+        duration+=miles/rate;
       }
-      return Math.max(1,Math.ceil(days-1e-9));
+      return {days:Math.ceil(duration-1e-9),reaches};
     }
+    function estimate(at=0,condition=1){return forecast(at,condition).days;}
     // Spend the unused fraction of the day at each new hex's rate. The
     // simulator already applied weather, navigation and condition to speed.
-    function progress(at,speed,rowed,events){
+    function progress(at,speed,rowed,events,adjust){
       const first=steps[index(at)],nominal=rowed?first.oar:first.base;
       if(!(nominal>0)||!(speed>0))return 0;
       const factor=speed/nominal;
@@ -73,7 +93,9 @@
       for(let i=index(at);i<steps.length && remaining>1e-9;i++){
         const s=steps[i],base=rowed?s.oar:s.base;
         if(!base)break;
-        const rate=Math.max(1,base*factor+s.delta);
+        const throughWater=adjust?adjust(base):base*factor;
+        if(!(throughWater>0))break;
+        const rate=Math.max(1,throughWater+s.delta);
         if(s.delta && prior!==s.delta)events.push({type:'current',text:(s.riverName||'River')+' · '+(s.delta>0?'+':'')+s.delta+' mi/day on this reach.'});
         prior=s.delta;
         const miles=Math.max(0,Math.min(s.end-position,rate*remaining));
@@ -88,7 +110,7 @@
         s.water==='lake'?'lake':'river';
       return {...s,hex:leg.path[i+(leg.span && miles===0 && leg.span>steps[0].end+1e-9?1:0)],waterType,progress};
     }
-    return {at,estimate};
+    return {at,estimate,forecast};
   }
   const precipitation={'fog-heavy':'heavy-fog','fog-light':'fog',mist:'fog','rainstorm-light':'rain',
     'rainstorm-heavy':'rain-storm',thunderstorm:'rain-storm',monsoon:'rain-storm','blizzard-heavy':'blizzard',
@@ -115,5 +137,5 @@
     // Storm drift is a ship-specific consequence. Never roll it in a preview.
     return {...w,voyageEffects:GCCWeather.deriveVoyageEffects(w,{})};
   }
-  root.GCCVoyageMMO={edgeIndex,returnCourse,classes,profile,route,passage,advance,stamp,timeValue,sessionTime,observe,sailingWeather};
+  root.GCCVoyageMMO={edgeIndex,returnCourse,classes,profile,route,passage,advance,stamp,timeValue,sessionTime,portTime,observe,sailingWeather};
 })(globalThis);

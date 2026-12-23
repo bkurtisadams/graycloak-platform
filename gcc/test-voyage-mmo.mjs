@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
 const html=read('greyhawk-map.html');
 const data=new Map();
-const ctx={GRID_COLS:146,GRID_ROWS:97,state:{hexData:{}},console:{log(){},warn(){},error(){}},
+const ctx={URLSearchParams,GRID_COLS:146,GRID_ROWS:97,state:{hexData:{}},console:{log(){},warn(){},error(){}},
   localStorage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},GCCSession:{campaign:()=>'demo'}};
 ctx.window=ctx;vm.createContext(ctx);
 for(const fn of ['darleneToInternal','hexIdStr','darleneColLabel','darleneDiagonal','waterTypeAtHex','shipStepAt','findShipPath','getHexTerrain','ghDateAdd','ghDateFromAbs']){
@@ -106,4 +106,36 @@ test('sailing charges current once and stops at scheduled ports',async()=>{
   const last=await sea.createRules(()=>.99).sailDay(v,{weather:obs,travel:m.passage(leg,p).at(v.milesOnLeg)});
   assert.equal(last.miles,4);
   assert.equal(v.portCall.port,'Dyvers');
+});
+test('campaign, scene handoff, live clock and ship availability use the latest applicable time',()=>{
+  const at=m.stamp({year:570,month:2,day:2},1130);
+  try {
+    ctx.GCCSession.minute=()=>m.stamp(cal);
+    assert.equal(m.portTime({setup:{syear:576}}),m.stamp(cal));
+    ctx.location={search:'?voyageAt='+(at-10)};
+    assert.equal(m.portTime(),at-10);
+    ctx.GHWild={currentClock:()=>at};
+    assert.deepEqual({...m.sessionTime()},{year:570,month:2,day:2,time:'18:50'});
+    assert.equal(m.portTime({availableAt:at+1440}),at+1440);
+    assert.equal(m.portTime({availableAt:at-1440}),at);
+    assert.equal(ctx.GHWild.currentClock(),at);
+  }finally{delete ctx.GHWild;delete ctx.location;delete ctx.GCCSession.minute;}
+  assert.throws(()=>m.portTime(),/unavailable/);
+});
+test('Dyvers approach uses Nyr Dyv lake speed, with one rounding at arrival',()=>{
+  const course=m.passage(leg,p);
+  assert.equal(leg.distance,330);
+  assert.equal(course.forecast().days,8);
+  assert.equal(JSON.stringify(course.forecast().reaches.map(r=>[r.water,r.miles,r.rate])),
+    JSON.stringify([['river',270,51],['lake',60,30]]));
+  assert.equal(course.estimate(270),2);
+  assert.equal(course.estimate(0,0),null);
+  assert.equal(course.estimate(0,.5),12);
+  assert.equal(m.passage(leg,m.profile('merchantman',48)).forecast().reaches[0].rate,86);
+});
+test('light wind is subtracted from each base speed on the river to lake transition',async()=>{
+  const v={legs:[leg],currentLegIdx:0,milesOnLeg:240,distanceCovered:240,totalDistance:leg.distance,
+    dailySail:24,hullCurrent:34,hullMax:34,quality:'average',dayNumber:1,navSkill:15,crewMod:0};
+  const result=await sea.createRules(()=>.99).sailDay(v,{weather:{wind:{speed:8},precipitation:{}},travel:m.passage(leg,p).at(240)});
+  assert.equal(result.miles,Number((30+(1-30/47)*26).toFixed(3)));
 });

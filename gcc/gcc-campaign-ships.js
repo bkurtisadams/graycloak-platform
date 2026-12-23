@@ -200,7 +200,9 @@
   const scope=()=>active ? ':'+key : '';
   const recovery=()=> 'gcc.ship.recovery:'+key+':'+active.asset.id;
   function inputs(){
-    return Object.fromEntries(fields.map(k=>[k,el('ve-'+k)?.value||'']));
+    const values=Object.fromEntries(fields.map(k=>[k,el('ve-'+k)?.value||'']));
+    if(!root.GCCVoyage.state.voyage && el('ve-schedule')?.checked)values.scheduled=true;
+    return values;
   }
   function fill(values){
     for (const k of fields) if (el('ve-'+k) && values?.[k]!=null) el('ve-'+k).value=values[k];

@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.29.1 — Voyage V15, mapped waterways
+// gcc-voyage.js v0.30.0 — Voyage V16, campaign departure and passage estimates
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.29.1 loaded');
+  LOG('gcc-voyage.js v0.30.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -292,12 +292,37 @@
       v?.dailySail||p?.querySelector('#ve-speed')?.value);
   }
   function passage(leg,v){return mmo.passage(leg,profile(v));}
-  function daysFor(leg,v,at=0){
-    if(mmo && leg?.path?.length>1){
-      try{return passage(leg,v).estimate(at,v?shipConditionMods(v).multiplier:1);}
-      catch{return null;}
-    }
-    return estimateDaysForDistance(leg.distance-at);
+  function planningCondition(v){
+    if(v)return shipConditionMods(v);
+    const p=state.panelEl,asset=window.GCCFleet?.active?.asset;
+    const prior=asset?.voyageCondition||{};
+    const hullMax=prior.hullMax||Number(p?.querySelector('#ve-hull')?.value);
+    return shipConditionMods({...prior,hullMax,
+      hullCurrent:prior.hullCurrent??Math.max(1,Math.round(hullMax*(asset?.conditionPct??100)/100)),
+      quality:p?.querySelector('#ve-quality')?.value||'average'});
+  }
+  function forecast(leg,v=state.voyage,at=0){
+    if(!mmo)return {days:estimateDaysForDistance(leg.distance-at),reaches:[]};
+    const condition=planningCondition(v);
+    try{return {...passage(leg,v).forecast(at,condition.multiplier),note:condition.note};}
+    catch{return {days:null,reaches:[],note:'Check route and ship type.'};}
+  }
+  function daysFor(leg,v,at=0){return forecast(leg,v,at).days;}
+  const rateText=n=>String(Number(n.toFixed(2)));
+  function rateDetails(leg,v,at=0){
+    if(!mmo)return '';
+    const f=forecast(leg,v,at);
+    if(f.days==null)return '<div class="ve-help">ETA unavailable · '+esc(f.note||'Check ship condition.')+'</div>';
+    if(!f.reaches.length)return '';
+    const rows=f.reaches.map(r=>{
+      const current=r.delta?' '+(r.delta>0?'+':'−')+' '+Math.abs(r.delta)+' current':'';
+      const adjusted=r.base!==r.adjusted?' → '+rateText(r.adjusted)+' adjusted':'';
+      return `<div>${esc(r.riverName||r.water)} · ${rateText(r.miles)} mi · ${rateText(r.base)} base${adjusted}${current} = <b>${rateText(r.rate)} mi/day</b></div>`;
+    }).join('');
+    return `<details class="ve-help"><summary style="cursor:pointer">Fair-weather rates · ${rateText(f.reaches[0].rate)} mi/day on first stretch</summary>
+      <div>${leg.distanceSource==='manual'?'Manual distance':leg.distance===(leg.path.length-1)*30?(leg.path.length-1)+' crossings × 30 mi':'Saved distance'} · ${leg.distance} mi total</div>
+      ${esc(f.note||'')}${rows}
+      <div>Each stretch uses part of a sailing day. Round up at each port. Weather, navigation and encounters can change arrival.</div></details>`;
   }
   function minuteInput(){
     const raw=state.panelEl?.querySelector('#ve-stime')?.value||'08:00';
@@ -372,7 +397,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.29.1';
+  const VOYAGE_VERSION = '0.30.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -1725,7 +1750,7 @@
   // Setup tab: captain, ship, crew, and departure date only.
   function setupPaneHTML(){
     const shipOpts = SHIP_TEMPLATES.map(s =>
-      `<option value="${s.id}">${esc(s.name)} (${s.dailySail} mi/d${s.dailyOar ? ` sail / ${s.dailyOar} oar` : ''}, ${s.hull} HP)</option>`).join('');
+      `<option value="${s.id}">${esc(s.name)} (rating ${s.dailySail}, ${s.hull} HP)</option>`).join('');
     const monthOpts = MONTHS.map((m,i) => `<option value="${i}">${esc(m)}</option>`).join('');
 
     return `
@@ -1740,7 +1765,7 @@
 
       <div class="ve-row">
         <div>
-          <label class="ve-lbl">Sail rating (mi)</label>
+          <label class="ve-lbl">Sail rating</label>
           <input class="ve-input" id="ve-speed" type="number" min="1" max="120" value="35">
         </div>
         <div>
@@ -1799,7 +1824,8 @@
       </div>
 
       ${mmo?`<label class="ve-lbl">Departure time<input type="time" class="ve-input" id="ve-stime" value="08:00"></label>
-      <button class="ve-btn" id="ve-clock">Use MMO date &amp; time</button>
+      <label id="ve-schedule-wrap"><input type="checkbox" id="ve-schedule"> Schedule a later departure</label>
+      <button class="ve-btn" id="ve-clock">Use earliest departure</button>
       <div class="ve-help" id="ve-clock-note">The ship keeps its own clock. Sailing never advances the party.</div>`:''}
       <label class="ve-lbl">Wind Damage Exposure</label>
       <select class="ve-select" id="ve-windexp" title="Wind Damage Table rolls per gale/storm/hurricane day">${Object.entries(WIND_EXPOSURE).map(([k,e]) => `<option value="${k}"${k==='reduced'?' selected':''}>${esc(e.label)}</option>`).join('')}</select>
@@ -1942,7 +1968,10 @@
     const pos = loc.currentHex || shipHexPosition();
     const remaining = remainingVoyageMiles(v);
     const eta = (!v.finished && !v.shipSank && Number(v.dailySail || 0) > 0)
-      ? v.legs.slice(v.currentLegIdx).reduce((n,l,i)=>n+(daysFor(l,v,i?0:v.milesOnLeg)||0),0)
+      ? v.legs.slice(v.currentLegIdx).reduce((n,l,i)=>{
+          const days=daysFor(l,v,i?0:v.milesOnLeg);
+          return n==null||days==null?null:n+days;
+        },0)
       : 0;
     const total = Math.max(1, Number(v.totalDistance || 0));
     const pct = v.finished && !v.shipSank ? 100 : Math.max(0, Math.min(100, Math.round(Number(v.distanceCovered || 0) / total * 100)));
@@ -2039,8 +2068,44 @@
     `;
   }
 
+  function setClockFields(c){
+    const p=state.panelEl;
+    for(const key of ['day','month','year','time']){
+      const input=p.querySelector('#ve-s'+key);
+      if(input)input.value=c[key];
+    }
+  }
+
+  function syncDeparture(){
+    const p=state.panelEl;
+    const schedule=p?.querySelector('#ve-schedule');
+    if(!mmo||!schedule)return;
+    const ship=window.GCCFleet?.active, v=state.voyage;
+    const note=p.querySelector('#ve-clock-note');
+    p.querySelector('#ve-schedule-wrap').hidden=!ship;
+    schedule.disabled=!!v;
+    p.querySelector('#ve-clock').disabled=!!v;
+    for(const id of ['sday','smonth','syear','stime']){
+      p.querySelector('#ve-'+id).disabled=!!v||!!ship&&!schedule.checked;
+    }
+    if(v){
+      setClockFields({...v.calendar,time:mmo.timeValue(v.minute??480)});
+      note.textContent='Ship time · '+formatDate(v.calendar)+' · '+GHTime.format(v.minute??480)+'. The party clock stays separate.';
+      return;
+    }
+    if(!ship){note.textContent='Local voyage · choose a date or copy the MMO clock.';return;}
+    try{
+      const earliest=mmo.sessionTime(ship);
+      if(!schedule.checked)setClockFields(earliest);
+      note.textContent=(ship.availableAt>mmo.portTime()?'Ship available':'Campaign time')+' · '+
+        formatDate(earliest)+' · '+GHTime.format(mmo.portTime(ship)%1440)+
+        (schedule.checked?' · Choose this time or later.':' · Sailing leaves the party clock unchanged.');
+    }catch(e){note.textContent=e.message;}
+  }
+
   function refreshTravel(){
     if(!mmo||!state.panelEl)return;
+    syncDeparture();
     const p=state.panelEl,info=p.querySelector('#ve-mmo-rate');
     if(info){
       const model=profile();
@@ -2071,18 +2136,18 @@
       }
     };
     const clock=p.querySelector('#ve-clock');
+    const schedule=p.querySelector('#ve-schedule');
+    if(schedule)schedule.onchange=refreshTravel;
     if(clock)clock.onclick=()=>{
-      const note=p.querySelector('#ve-clock-note');
-      if(state.voyage){note.textContent='End this voyage before setting the departure time.';return;}
+      if(state.voyage)return;
       try{
-        const c=mmo.sessionTime();
-        for(const [id,val] of Object.entries(c))p.querySelector('#ve-s'+id).value=val;
-        note.textContent='Copied MMO time · '+formatDate(c)+' · '+GHTime.format(minuteInput());
+        schedule.checked=false;
+        setClockFields(mmo.sessionTime(window.GCCFleet?.active));
         refreshTravel();
-      }catch(e){note.textContent=e.message;}
+      }catch(e){p.querySelector('#ve-clock-note').textContent=e.message;}
     };
     if(mmo){
-      for(const id of ['sday','smonth','syear','stime'])p.querySelector('#ve-'+id).onchange=refreshTravel;
+      for(const id of ['sday','smonth','syear','stime','quality','complement','hull'])p.querySelector('#ve-'+id).onchange=refreshTravel;
       refreshTravel();
     }
     if (speedInp) speedInp.oninput = mmo?refreshTravel:renderLegsUI;   // route ETAs track ship speed
@@ -2178,10 +2243,12 @@
     ['ve-capt','ve-ship','ve-speed','ve-hull','ve-complement','ve-crew','ve-quality','ve-nav','ve-sail','ve-windexp','ve-smuggle',
      've-sday','ve-smonth','ve-syear','ve-stime','ve-from','ve-to','ve-water','ve-newport-name']
       .forEach(id => { const el = p.querySelector('#'+id); if (el) keep[id] = el.value; });
+    const scheduled=p.querySelector('#ve-schedule')?.checked;
     setupPane.innerHTML = setupPaneHTML();
     routePane.innerHTML = routePaneHTML();
     wireSetupPane();
     wireRoutePane();
+    if(mmo)p.querySelector('#ve-schedule').checked=!!scheduled;
     Object.entries(keep).forEach(([id, val]) => {
       const el = p.querySelector('#'+id);
       if (!el) return;
@@ -2189,6 +2256,7 @@
         if ([...el.options].some(o => o.value === val)) el.value = val;
       } else el.value = val;
     });
+    syncDeparture();
     p.querySelector('#ve-from')?.dispatchEvent(new Event('change'));
   }
 
@@ -2200,6 +2268,7 @@
     const changed=state.activeTab!==tab;
     if(changed)notice('');
     state.activeTab = tab;
+    if(tab==='route'||tab==='setup')syncDeparture();
     renderPositionHeader();
     const p = state.panelEl;
     p.querySelectorAll('.ve-tab').forEach(t => t.classList.toggle('active', t.dataset.tab===tab));
@@ -2237,7 +2306,8 @@
 
   function routeTotals(legs=state.routeLegs){
     const miles = legs.reduce((sum,l) => sum + Number(l.distance || 0), 0);
-    return { miles, days: legs.reduce((n,l)=>n+(daysFor(l)||estimateDaysForDistance(l.distance)),0) };
+    const times=legs.map(l=>daysFor(l));
+    return {miles,days:times.includes(null)?null:times.reduce((a,b)=>a+b,0)};
   }
 
   function availablePortNames(){ return portNames().filter(portAvailable); }
@@ -2292,7 +2362,7 @@
       list.innerHTML = '<div style="color:#8b6e45;font-style:italic;font-size:11px;padding:6px">No sailing plan yet. Pick a start port and next stop, then Add Leg. Add more legs to chain stopovers.</div>';
       return;
     }
-    const startCal = plannedStartCalendar();
+    const startCal = state.voyage?.startCalendar||plannedStartCalendar();
     const totals = routeTotals();
 
     let cumMiles = 0, cumDays = 0;
@@ -2303,15 +2373,15 @@
         <span class="ve-tl-meta">${meta}</span>
       </div>`;
 
-    let html = `<div class="ve-route-summary">${state.routeLegs.length} leg${state.routeLegs.length===1?'':'s'} · ${totals.miles} mi · ~${totals.days} sailing day${totals.days===1?'':'s'} · fair weather</div>`;
-    html += stopHtml(state.routeLegs[0].from, '⚓', `depart ${esc(formatDate(startCal))}`);
+    let html = `<div class="ve-route-summary">${state.routeLegs.length} leg${state.routeLegs.length===1?'':'s'} · ${totals.miles} mi · ${totals.days==null?'ETA unavailable':'~'+totals.days+' sailing days · fair weather'}</div>`;
+    html += stopHtml(state.routeLegs[0].from, '⚓', `depart ${esc(formatDate(startCal))}${mmo?' · '+esc(GHTime.format(state.voyage?.minute??minuteInput())):''}`);
 
     state.routeLegs.forEach((leg, i) => {
       const badge = distanceBadge(leg);
-      const legDays = daysFor(leg)||estimateDaysForDistance(leg.distance);
+      const legDays = daysFor(leg);
       const noPath = !(leg.path && leg.path.length > 1);
       cumMiles += Number(leg.distance || 0);
-      cumDays  += legDays;
+      cumDays = cumDays==null||legDays==null?null:cumDays+legDays;
       html += `
         <div class="ve-tl-leg">
           <span class="ve-tl-rail"></span>
@@ -2321,16 +2391,16 @@
               <span class="ve-leg-mi">mi</span>
               <span class="ve-dist-badge ${badge}">${badge}</span>
               <span class="ve-tl-water">${esc(waterTypeLabel(leg.waterType))}</span>
-              <span class="ve-tl-days">~${legDays} day${legDays===1?'':'s'}</span>
+              <span class="ve-tl-days">${legDays==null?'ETA unavailable':'~'+legDays+' days'}</span>
               <button class="ve-leg-x" data-i="${i}" title="Remove leg">✕</button>
             </span>
-            ${noPath ? `<span class="ve-tl-warn">⚠ no water path — connect the ports before sailing</span>` : `<span class="ve-tl-path">${leg.path.length} water hexes</span>`}
+            ${noPath ? `<span class="ve-tl-warn">⚠ no water path — connect the ports before sailing</span>` : `<span class="ve-tl-path">${leg.path.length} water hexes</span>${rateDetails(leg)}`}
           </span>
         </div>`;
       const isLast = i === state.routeLegs.length - 1;
-      const eta = calendarAdvance(startCal, cumDays);
+      const eta = cumDays==null?null:calendarAdvance(startCal,cumDays);
       html += stopHtml(leg.to, isLast ? '🏁' : '◉',
-        `${cumMiles} mi · arrive ≈ ${esc(formatDate(eta))}`);
+        `${cumMiles} mi · ${eta?'arrive ≈ '+esc(formatDate(eta)):'ETA unavailable'}`);
     });
     list.innerHTML = html;
 
@@ -2376,7 +2446,8 @@
       leg?.distanceSource==='path' ? from+' → '+to+' · '+leg.distance+' mi by water' :
       'No connected water route. Check river links or port placement before departure.';
     if(mmo&&leg?.distanceSource==='path'){
-      out.textContent+=' · ~'+daysFor(leg)+' days in fair weather';
+      const days=daysFor(leg);
+      out.textContent+=days==null?' · ETA unavailable':' · ~'+days+' days in fair weather';
       if(!state.routeLegs.length)out.textContent+=' · '+weatherLine(leg.path[0],plannedStartCalendar(),minuteInput());
     }
   }
@@ -2471,20 +2542,30 @@
     const shipId = p.querySelector('#ve-ship').value;
     const shipTpl = SHIP_TEMPLATES.find(s => s.id===shipId) || SHIP_TEMPLATES[0];
     const hullMax   = parseInt(p.querySelector('#ve-hull').value,10)  || shipTpl.hull;
-    const dailySail = parseInt(p.querySelector('#ve-speed').value,10) || shipTpl.dailySail;
+    const dailySail = Number(p.querySelector('#ve-speed').value);
+    if(!Number.isInteger(dailySail)||dailySail<1||dailySail>120)return setStatus('Set a whole sail rating from 1 to 120 in Setup.', 'warn');
     const crew      = p.querySelector('#ve-crew').value || 'average';
     const quality   = SHIP_QUALITY[p.querySelector('#ve-quality')?.value] ? p.querySelector('#ve-quality').value : 'average';
     const navSkill  = parseInt(p.querySelector('#ve-nav').value,10)   || 12;
     const smuggleSkill = parseInt(p.querySelector('#ve-smuggle')?.value,10) || 4;
     const sailSkill = parseInt(p.querySelector('#ve-sail')?.value,10) || 12;
     const windExposure = WIND_EXPOSURE[p.querySelector('#ve-windexp')?.value] ? p.querySelector('#ve-windexp').value : 'reduced';
-    const sd = parseInt(p.querySelector('#ve-sday').value,10)    || 1;
+    syncDeparture();
+    const sd = Number(p.querySelector('#ve-sday')?.value??1);
     const sm = parseInt(p.querySelector('#ve-smonth').value,10)  || 0;
-    const sy = parseInt(p.querySelector('#ve-syear').value,10)   || 576;
+    const sy = Number(p.querySelector('#ve-syear')?.value??576);
 
     if(mmo){
-      try{mmo.stamp({day:sd,month:sm,year:sy},minuteInput());}
+      if(!Number.isInteger(sy)||sy<1||sy>999||!p.querySelector('#ve-stime').value)
+        return setStatus('Enter a valid year and departure time in Setup.', 'warn');
+      let departure;
+      try{departure=mmo.stamp({day:sd,month:sm,year:sy},minuteInput());}
       catch{return setStatus('Invalid Greyhawk date. Festival weeks have seven days.', 'warn');}
+      if(window.GCCFleet?.active){
+        try{
+          if(departure<mmo.portTime(GCCFleet.active))return setStatus('That departure is in the past. Choose the earliest departure in Setup.', 'warn');
+        }catch(e){return setStatus(e.message,'warn');}
+      }
     }
     const legs = state.routeLegs.map(l => ({ ...l }));
     let cum = 0;
@@ -2615,8 +2696,14 @@
       : 'The voyage log and settlement are saved to the archive. '+plan;
     if (!(await confirmDialog('End voyage', msg, { okText:'End Voyage', danger: pending.length > 0 }))) return;
     if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
+    if(mmo && campaignShip){
+      GCCFleet.active.availableAt=mmo.stamp(state.voyage.calendar,state.voyage.minute??480);
+      state.panelEl.querySelector('#ve-schedule').checked=false;
+      delete GCCFleet.active.setup.scheduled;
+    }
     state.voyage = null;
     if(campaignShip){
+      syncDeparture();
       state.routeLegs=[];
       state.panelEl?.querySelector('#ve-from')?.dispatchEvent(new Event('change'));
       renderLegsUI();
@@ -2764,7 +2851,6 @@
     const hullPct = Math.max(0, Math.round((v.hullCurrent/v.hullMax)*100));
     const hullCol = hullPct<25 ? '#ff5544' : hullPct<50 ? '#ff9944' : '#77cc88';
     const cond = shipConditionMods(v);
-    const eff = cond.deadInWater ? 0 : Math.max(0, Math.round(Number(v.dailySail || 0) * cond.multiplier));
     const inPort = v.portCall && !v.portCall.departed;
     const last = v.log[v.log.length-1];
     const w = last?.weather?.wind || {};
@@ -2794,11 +2880,12 @@
         <div class="tile"><div class="k">Purse</div><div class="v">${purse}${pending.length ? ` <small style="color:#ff9944">${pendingLabel}</small>` : ''}</div></div>
       </div>
       <div class="ve-strip-row" style="margin-top:5px">
-        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${v.crewRequired ? v.crewAboard + "/" + v.crewRequired : (v.crewLost || 0) + " lost"} · ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${v.shipSank?'lost':cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : eff + ' sail rating'}</span>
+        <span style="color:#8b6e45;font-family:Georgia,serif">Crew ${v.crewRequired ? v.crewAboard + "/" + v.crewRequired : (v.crewLost || 0) + " lost"} · ${esc(v.crewQuality)} · ${esc((SHIP_QUALITY[v.quality]||SHIP_QUALITY.average).label.toLowerCase())} ship · ${v.shipSank?'lost':cond.deadInWater ? '<span style="color:#ff5544">no way on</span>' : 'rating '+v.dailySail}</span>
         <span>${badges}</span>
       </div>
       ${mmo&&!v.shipSank?'<div class="ve-help">Ship weather · '+esc(weatherLine(shipHexPosition(),v.calendar,v.minute??480))+'</div>':''}
       ${nextLeg && !inPort ? portStripHTML(v) : ''}
+      ${nextLeg && !v.shipSank ? rateDetails(nextLeg,v,v.milesOnLeg) : ''}
     `;
   }
 
@@ -2817,8 +2904,6 @@
     let mid = '';
     if (!v.finished && leg){
       const cond = shipConditionMods(v);
-      const eff = cond.deadInWater ? 0 : Math.max(1, Math.round(Number(v.dailySail||1)*cond.multiplier));
-      const remain = Math.max(0, leg.distance - Number(v.milesOnLeg||0));
       const etaDays = cond.deadInWater ? null : daysFor(leg,v,v.milesOnLeg);
       const eta = etaDays == null ? 'ETA —' : `ETA ${esc(formatDate(calendarAdvance(v.calendar, etaDays)))}`;
       mid = `${esc(leg.to)} · ${Math.round(v.milesOnLeg)}/${leg.distance} mi · ${eta}`;
@@ -3412,6 +3497,10 @@
     if (data && !localSetup) localSetup=Object.fromEntries([...state.panelEl.querySelectorAll('#ve-pane-setup [id^="ve-"]')]
       .filter(n=>n.matches('input,select')).map(n=>[n.id,n.value]));
     state.voyage=data?.voyage||null;
+    if(mmo){
+      state.panelEl.querySelector('#ve-schedule').checked=!!data?.setup?.scheduled;
+      syncDeparture();
+    }
     state.routeLegs=data?.routeLegs||[];
     if (!data){
       loadVoyageState();
@@ -3444,7 +3533,7 @@
       if (state.veDrag) state.veDrag.restore();
     }
     renderRouteOverlay();
-    if (state.panelEl){ renderLegsUI(); renderVoyagePane(); }
+    if (state.panelEl){ syncDeparture(); renderLegsUI(); renderVoyagePane(); }
     if (state.voyage){
       updateVoyageLocation('enter');
       if (state.voyage.pendingEncounter||state.voyage.recovery||shipLost()) setActiveTab('voyage');

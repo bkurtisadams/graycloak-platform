@@ -46,6 +46,13 @@
   }
   function date(ship){
     if(ship.voyage?.currentDate)return ship.voyage.currentDate;
+    // A future booking must not advance today's stock or treasury dates.
+    if(root.GCCVoyageMMO?.sessionTime){
+      try{
+        const c=root.GCCVoyageMMO.sessionTime(ship);
+        return c.day+' '+root.GHWeatherTables.months[c.month].name+' '+c.year+' CY';
+      }catch{} // Offline records retain their stored date.
+    }
     const s=ship.setup||{};
     const month=root.GCCWeather?.MONTHS?.[Number(s.smonth)] || root.GHWeatherTables?.months?.[Number(s.smonth)]?.name;
     return (s.sday||1)+' '+(month||'Needfest')+' '+(s.syear||576)+' CY';

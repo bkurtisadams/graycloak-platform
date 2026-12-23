@@ -112,7 +112,7 @@
       (stores?line('Rations',stores.rations+' · '+(condition.crewAboard?Math.floor(stores.rations/condition.crewAboard):0)+' full days')+
         line('Pay due',Math.floor(stores.earned/30)+' gp'):'')+
       (condition?.brokenMast?line('Mast','Broken'):'')+(condition?.leaking?line('Beams','Leaking'):'')+
-      (lost?'':line('Sail rating',c.speed?c.speed+' mi/day':'Unknown')):'')+'</dl>'+
+      (lost?'':line('Sail rating',c.speed||'Unknown')):'')+'</dl>'+
       (c&&ports().some(p=>p.name===c.port)?'<button type="button" class="ship-secondary" data-ship-action="port" data-port="'+esc(c.port)+'">View port · '+esc(c.port)+'</button>':'')+
       (data?'<dl>'+line('Treasury',books?books.treasuryGp.toLocaleString()+' gp':'Open trade to set up')+
         line('Hold',books?loads+' loads':'—')+line('Ledger',books?books.transactions.length+' entries':'—')+'</dl>'+

@@ -1,4 +1,4 @@
-"""V15 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
+"""V16 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
 The fleet persistence boundary is in memory. Map routing, calendar, weather, economy
 and all dialog interactions use the shipped modules. Fix rolls to avoid encounters.
 """
@@ -20,7 +20,7 @@ with sync_playwright() as pw:
     ev = p.evaluate
     read = p.inner_text
     p.on('dialog', lambda d: d.accept())
-    p.add_script_tag(content="window.state={hexData:{}};window.GCCSession={campaign:()=> 'demo',minute:()=>0};window.GRID_COLS=146;window.GRID_ROWS=97;window.hexCenterDisplay=(c,r)=>({x:c*10,y:r*10});window.mapToStage=(x,y)=>({x,y});")
+    p.add_script_tag(content="window.state={hexData:{}};window.GCCSession={campaign:()=> 'demo',minute:()=> (569*364+6)*1440+480};window.GRID_COLS=146;window.GRID_ROWS=97;window.hexCenterDisplay=(c,r)=>({x:c*10,y:r*10});window.mapToStage=(x,y)=>({x,y});")
     for fn in ['darleneToInternal', 'hexIdStr', 'darleneColLabel', 'darleneDiagonal', 'waterTypeAtHex', 'shipStepAt', 'findShipPath', 'getHexTerrain', 'ghDateAdd', 'ghDateFromAbs']:
         src = html[html.index('function ' + fn + '('):]
         end = '}\n' if fn == 'hexIdStr' else '\n}'
@@ -43,7 +43,7 @@ with sync_playwright() as pw:
         p.add_script_tag(content=src[:src.index('\n}')+2])
     ev("()=>{document.getElementById('hex-svg').appendChild(buildPathOverlay())}")
     ev('()=>{window.GH_CALENDAR=GHWeatherTables;Math.random=()=>0.69}')
-    ev("()=>{const asset={name:'Surprise',type:'ship',id:'s',linkedVentureId:'v',location:'Verbobonc',conditionPct:100};window.GCCFleet={active:{asset,setup:{ship:'merchantman',complement:20,capt:'Hale',sday:7,smonth:0,syear:569}},blocked:()=>false,mount:()=>{},html:()=>'',scope:()=>':test',captureSetup:()=>{},flush:async()=>true,save(){\n   const ship=this.active;\n   ship.asset=GCCFinance.findAsset('s');\n   ship.voyage=GCCVoyage.state.voyage;\n   ship.routeLegs=GCCVoyage.state.routeLegs;\n },economyChanged(){\n   this.active.economy=GCCShipEconomy.snapshot(this.active.asset,GCCFinance.getState(),GCCVoyageCargo.getStore());\n   this.save();\n },otherPurchases:()=>0};GCCFinance.shipScope(':test',asset);GCCVoyageFinance.shipScope(':test',asset);GCCVoyageCargo.shipScope(':test');GCCVoyage.enter();GCCVoyage.restoreShip(GCCFleet.active)}")
+    ev("()=>{const asset={name:'Surprise',type:'ship',id:'s',linkedVentureId:'v',location:'Verbobonc',conditionPct:100};window.GCCFleet={active:{asset,setup:{ship:'merchantman',complement:20,capt:'Hale',sday:1,smonth:0,syear:576}},blocked:()=>false,mount:()=>{},html:()=>'',scope:()=>':test',captureSetup:()=>{},flush:async()=>true,save(){\n   const ship=this.active;\n   ship.asset=GCCFinance.findAsset('s');\n   ship.voyage=GCCVoyage.state.voyage;\n   ship.routeLegs=GCCVoyage.state.routeLegs;\n },economyChanged(){\n   this.active.economy=GCCShipEconomy.snapshot(this.active.asset,GCCFinance.getState(),GCCVoyageCargo.getStore());\n   this.save();\n },otherPurchases:()=>0};GCCFinance.shipScope(':test',asset);GCCVoyageFinance.shipScope(':test',asset);GCCVoyageCargo.shipScope(':test');GCCVoyage.enter();GCCVoyage.restoreShip(GCCFleet.active)}")
 
     def click(s):
         p.locator(s).first.click()
@@ -92,12 +92,24 @@ with sync_playwright() as pw:
     }""")
     def balance():
         return ev('GCCFinance.getState().ventures[0].treasuryGp')
+    ev("()=>{window.GHWild={currentClock:()=>GCCVoyageMMO.stamp({year:570,month:2,day:2},1130)}}")
     click('[data-tab=setup]')
+    def departure():
+        return [p.input_value('#ve-s'+k) for k in ['year','month','day','time']]
+    assert departure()==['570','2','2','18:50'], departure()
+    p.check('#ve-schedule')
+    p.fill('#ve-syear','571')
+    click('[data-tab=route]')
+    click('[data-tab=setup]')
+    assert departure()[0]=='571'
+    ev("()=>{delete window.GHWild}")
+    click('#ve-clock')
+    assert ev("GCCShipEconomy.date(GCCFleet.active)==='7 Needfest 569 CY'")
+    assert departure()==['569','0','7','08:00'] and p.is_disabled('#ve-syear'), departure()
     p.select_option('#ve-ship', 'merchantman')
     p.fill('#ve-complement', '20')
     p.fill('#ve-capt', 'Hale')
-    p.fill('#ve-syear', '569')
-    p.fill('#ve-sday', '7')
+
     click('[data-tab=voyage]')
     check_layout('overview')
     click('[data-go=market]:visible')
@@ -130,6 +142,11 @@ with sync_playwright() as pw:
     p.select_option('#ve-to', 'Dyvers')
     check_layout('route')
     click('#ve-addleg')
+    click('#ve-legs details summary')
+    print(read('#ve-legs'))
+    assert '51 mi/day' in read('#ve-legs')
+    assert 'lake · 60 mi · 30 base' in read('#ve-legs') and '11 crossings × 30 mi' in read('#ve-legs')
+    check_layout('rates')
     # Same stage as the world map, including a high-zoom local view.
     def switch_scale(scale):
         return ev("""z=>{
@@ -185,6 +202,7 @@ with sync_playwright() as pw:
     ev("()=>{GCCVoyageMMO.route=window.savedRoute}")
     click('#ve-start')
     check_layout('sail')
+    assert ev("GCCVoyage.state.voyage.startDate==='7 Needfest 569 CY'")
     assert ev('!!GCCVoyage.state.voyage')
     assert ev('GCCVoyage.state.voyage.legs[0].path.some(h=>getHexTerrain(h.col,h.row).startsWith("water"))')
     assert p.locator('.voyage-ship').count()==1
@@ -231,9 +249,13 @@ with sync_playwright() as pw:
     click('#vh-end')
     click('[data-tab=log]')
     check_layout('archive')
+    assert ev('GCCFleet.active.availableAt > GCCSession.minute() && GCCSession.minute()===(569*364+6)*1440+480')
     assert balance() == 1904 and '3 posted' in read('#ve-log')
     assert 'Dyvers' in read('#ve-position-dock')
     for tab in ['voyage', 'market', 'treasury', 'route', 'log', 'setup']:
         click('[data-tab=' + tab + ']')
         check_layout(tab)
+    assert ev('GCCVoyageMMO.portTime(GCCFleet.active)===GCCFleet.active.availableAt')
+    assert departure()[1:3] != ['0','7']
+    print('Next departure',departure())
     b.close()
