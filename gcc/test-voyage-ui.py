@@ -1,4 +1,4 @@
-"""V14 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
+"""V15 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
 The fleet persistence boundary is in memory. Map routing, calendar, weather, economy
 and all dialog interactions use the shipped modules. Fix rolls to avoid encounters.
 """
@@ -14,7 +14,7 @@ with sync_playwright() as pw:
     p.on('pageerror', lambda e: errors.append(e.stack))
     html = Path('greyhawk-map.html').read_text()
     css = '\n'.join(re.findall('<style[^>]*>(.*?)</style>', html, re.S))
-    p.route('http://localhost/ui', lambda r: r.fulfill(content_type='text/html', body='<style>' + css + '</style><button id="btn-voyage">Voyage</button><div id="toast"></div>'))
+    p.route('http://localhost/ui', lambda r: r.fulfill(content_type='text/html', body='<style>' + css + '</style><svg id="hex-svg" width="5000" height="4000"></svg><button id="btn-voyage">Voyage</button><div id="toast"></div>'))
     p.goto('http://localhost/ui')
     p.add_script_tag(content='let _tt;' + html[html.index('function showToast(msg)'):].split('\n}')[0] + '\n}')
     ev = p.evaluate
@@ -25,8 +25,23 @@ with sync_playwright() as pw:
         src = html[html.index('function ' + fn + '('):]
         end = '}\n' if fn == 'hexIdStr' else '\n}'
         p.add_script_tag(content=src[:src.index(end) + len(end)])
-    for n in ['landmarks', 'regions', 'terrain', 'world-rivers', 'world-roads', 'paths', 'seafaring', 'time', 'weather', 'weather-tables', 'land-weather', 'climate', 'voyage-mmo', 'ship-stores', 'ports', 'ship-economy', 'voyage', 'finance', 'voyage-finance', 'voyage-cargo']:
+    for n in ['landmarks', 'regions', 'terrain', 'world-rivers', 'world-roads', 'paths', 'seafaring', 'time', 'weather', 'weather-tables', 'land-weather', 'climate', 'voyage-mmo', 'ship-stores', 'ports', 'ship-economy', 'rng','subhex-data', 'voyage-map', 'voyage', 'finance', 'voyage-finance', 'voyage-cargo']:
         p.add_script_tag(path='gcc-' + n + '.js')
+    p.add_script_tag(content="""
+        window.hexCenterDisplay=window.hexCenter=GCCSubhexData.parentSvgCenter;
+        window.stageToMap=window.mapToStage=(x,y)=>({x,y});
+        window.GCCGeography={active:false};
+        window.subhexShown=false;
+        window.nativeSite=()=>null;
+        window.worldRiverAt=new Map();
+        window.worldRoadAt=new Map();
+        window.GCCPaths.allRoadNames=()=>[];
+        window.GCCPaths.allCrossings=()=>[];
+    """)
+    for fn in ['walkMapPath','chaikin','smoothPathD','meander','subhexDrawing','buildPathOverlay']:
+        src=html[html.index('function '+fn+'('):]
+        p.add_script_tag(content=src[:src.index('\n}')+2])
+    ev("()=>{document.getElementById('hex-svg').appendChild(buildPathOverlay())}")
     ev('()=>{window.GH_CALENDAR=GHWeatherTables;Math.random=()=>0.69}')
     ev("()=>{const asset={name:'Surprise',type:'ship',id:'s',linkedVentureId:'v',location:'Verbobonc',conditionPct:100};window.GCCFleet={active:{asset,setup:{ship:'merchantman',complement:20,capt:'Hale',sday:7,smonth:0,syear:569}},blocked:()=>false,mount:()=>{},html:()=>'',scope:()=>':test',captureSetup:()=>{},flush:async()=>true,save(){\n   const ship=this.active;\n   ship.asset=GCCFinance.findAsset('s');\n   ship.voyage=GCCVoyage.state.voyage;\n   ship.routeLegs=GCCVoyage.state.routeLegs;\n },economyChanged(){\n   this.active.economy=GCCShipEconomy.snapshot(this.active.asset,GCCFinance.getState(),GCCVoyageCargo.getStore());\n   this.save();\n },otherPurchases:()=>0};GCCFinance.shipScope(':test',asset);GCCVoyageFinance.shipScope(':test',asset);GCCVoyageCargo.shipScope(':test');GCCVoyage.enter();GCCVoyage.restoreShip(GCCFleet.active)}")
 
@@ -39,6 +54,42 @@ with sync_playwright() as pw:
         assert ev("()=>[...document.querySelectorAll('#voyage-panel, #voyage-panel .ve-pane.active, #ve-helm-footer')].every(el=>el.scrollWidth<=el.clientWidth+1)"), name
         print(name, read('#ve-position-dock').replace('\n', ' '))
 
+    # Isolate three local-map cases, then restore the stock world for the voyage.
+    assert ev("""()=>{
+        const sd=GCCSubhexData, api=GCCVoyageMap;
+        const path=[40,41,42].map(row=>({col:50,row}));
+        const home=sd.parentCenterAxial(50,40);
+        const old=sd.getSubhex, pins=sd.findCellPinnedToLandmark;
+        const original=document.querySelector('#path-overlay');
+        const layer=original.cloneNode(false);
+        original.replaceWith(layer);
+        try{
+            sd.getSubhex=(q,r)=>({terrain:'plains'});
+            sd.findCellPinnedToLandmark=()=>null;
+            const river=document.createElementNS('http://www.w3.org/2000/svg','path');
+            const xy=(q,r)=>sd.subhexSvgCenter(q+home.Q,r+home.R);
+            river.setAttribute('class','path-river');
+            river.setAttribute('d',smoothPathD([xy(0,0),xy(2,4),xy(-2,10),xy(0,20)]));
+            layer.appendChild(river);
+            const bend=api.trace(path);
+            if(!bend || !bend.pts.every(p=>river.isPointInStroke(Object.assign(river.ownerSVGElement.createSVGPoint(),{x:p.x,y:p.y}))))return false;
+            river.remove();api.reset();
+            // A completely dry band must block the connection.
+            sd.getSubhex=(q,r)=>({terrain:r===home.R+10?'plains':'water_fresh'});
+            if(api.trace(path))return false;
+            // A one-cell island must be routed around, never through.
+            api.reset();
+            sd.getSubhex=(q,r)=>({terrain:r===home.R+10&&q===home.Q?'plains':'water_fresh'});
+            const lake=api.trace(path);
+            return lake && lake.pts.every(p=>{
+                const c=sd.svgToAxial(p.x,p.y);
+                return c.Q!==home.Q || c.R!==home.R+10;
+            });
+        }finally{
+            sd.getSubhex=old;sd.findCellPinnedToLandmark=pins;
+            layer.replaceWith(original);api.reset();
+        }
+    }""")
     def balance():
         return ev('GCCFinance.getState().ventures[0].treasuryGp')
     click('[data-tab=setup]')
@@ -79,9 +130,41 @@ with sync_playwright() as pw:
     p.select_option('#ve-to', 'Dyvers')
     check_layout('route')
     click('#ve-addleg')
+    # Same stage as the world map, including a high-zoom local view.
+    def switch_scale(scale):
+        return ev("""z=>{
+            const svg=document.querySelector('#hex-svg');
+            svg.style.transformOrigin='0 0';
+            svg.style.transform='scale('+z+')';
+            window.subhexShown=z>3;
+            document.querySelector('#path-overlay').replaceWith(buildPathOverlay());
+            GCCVoyage.mapChanged();
+            GCCVoyage.mapZoom(z);
+            const route=svg.querySelector('.voyage-route');
+            const pin=svg.querySelector('.voyage-port');
+            const ship=svg.querySelector('.voyage-ship');
+            return {width:parseFloat(getComputedStyle(route).strokeWidth)*z,
+              pin:pin.getBoundingClientRect().width,points:route.points.length,
+              ship:ship?.dataset.symbol,course:route.getAttribute('points')};
+        }""",scale)
+    world=switch_scale(1)
+    local=switch_scale(9.43)
+    assert world['course']==local['course'] and local['points']>100
+    for result in [world,local]:
+        assert abs(result['width']-3)<0.05 and abs(result['pin']-12)<0.1,result
+    assert ev("""()=>{
+        const route=document.querySelector('.voyage-route');
+        const river=document.querySelector('path.path-river[data-name="Velverdyva"]');
+        return Array.from(route.points).slice(0,100).every(p=>river.isPointInStroke(p));
+    }""")
     click('#ve-start')
     check_layout('sail')
+    before=switch_scale(1)['ship']
     click('#vh-advance')
+    assert not errors,errors
+    after=switch_scale(9.43)['ship']
+    assert after!=before and after==switch_scale(1)['ship']
+    assert ev('document.querySelectorAll(".voyage-trail").length===1')
     click('[data-tab=market]')
     assert p.is_disabled('[data-vc-sell]')
     click('[data-tab=voyage]')
@@ -94,6 +177,7 @@ with sync_playwright() as pw:
             print(read('dialog[open]')[:350])
             break
     check_layout('end')
+    assert ev("!document.querySelector('.voyage-route') && !!document.querySelector('.voyage-trail')")
     p.set_viewport_size({'width': 390, 'height': 844})
     p.wait_for_timeout(200)
     check_layout('phone')

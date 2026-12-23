@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.28.0 — Voyage V14, ship management and treasury workflow
+// gcc-voyage.js v0.29.0 — Voyage V15, mapped waterways
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.28.0 loaded');
+  LOG('gcc-voyage.js v0.29.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.28.0';
+  const VOYAGE_VERSION = '0.29.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -430,7 +430,25 @@
     return col >= 0 && row >= 0 && col < gc && row < gr;
   }
   function findWaterPath(start, goal, opts){
-    if(mmo)return mmo.route(start,goal,profile(opts?.voyage));
+    if(mmo){
+      const model=profile(opts?.voyage), path=mmo.route(start,goal,model);
+      // A land-side port can be an endpoint without being a canal.
+      // Retry offshore when the coarse planner cut through a dry port.
+      if(path?.length>2 && window.GCCVoyageMap && window.GCCSubhexData &&
+          path.slice(1,-1).some(h=>waterTypeAtHex(h.col,h.row)==='port') &&
+          !window.GCCVoyageMap.trace(path)){
+        const offshore=GCCSeafaring.shipRoute(start,goal,model.vessel,{
+          inGrid,riverAt:window.GCCPaths?.edgeRiverCurrentMph,
+          waterAt(c,r){
+            const water=waterTypeAtHex(c,r);
+            return water==='port'?null:water;
+          }
+        });
+        if(offshore && offshore.slice(1).every((_,i)=>shipStepAt(offshore,i+1,model.vessel).miles)
+          && window.GCCVoyageMap.trace(offshore))return offshore;
+      }
+      return path;
+    }
     return GCCSeafaring.voyageRoute(start, goal, {inGrid, isWater:isWaterHex, riverEdge, maxIter:opts?.maxIter});
   }
 
@@ -1165,6 +1183,10 @@
       }
       leg.path = path;
     }
+    if(missingChart(leg)){
+      setStatus('Waterway disconnected. Check river links and harbor placement before advancing.', 'warn');
+      return null;
+    }
     if (v.crewRequired && v.crewAboard * 2 < v.crewRequired){
       setStatus('Less than half crew. Restore the complement before sailing.', 'warn');
       return null;
@@ -1539,26 +1561,16 @@
 
       /* Map overlays */
       #voyage-overlay { pointer-events:none; }
-      #voyage-overlay .voyage-route-halo,
-      #voyage-overlay .voyage-route-fallback-halo {
-        fill:none; stroke:#f8f1d2; stroke-width:4.2; stroke-linecap:round;
-        stroke-linejoin:round; stroke-dasharray:7,5; opacity:.82;
+      #voyage-overlay polyline {fill:none;stroke-linecap:round;stroke-linejoin:round}
+      #voyage-overlay .voyage-route-halo,#voyage-overlay .voyage-route {
+        stroke-dasharray:calc(10px * var(--voy-unit)) calc(7px * var(--voy-unit));
+        stroke:#fff6d3;stroke-width:calc(5px * var(--voy-unit));
       }
-      #voyage-overlay .voyage-route {
-        fill:none; stroke:#164f9a; stroke-width:2.15; stroke-linecap:round;
-        stroke-linejoin:round; stroke-dasharray:7,5; opacity:.96;
-      }
-      #voyage-overlay .voyage-route-fallback {
-        fill:none; stroke:#cc3322; stroke-width:2; stroke-linecap:round;
-        stroke-linejoin:round; stroke-dasharray:6,4; opacity:.9;
-      }
-      #voyage-overlay .voyage-trail {
-        fill:none; stroke:#88ccee; stroke-width:1; opacity:.55;
-      }
-      #voyage-overlay .voyage-ship {
-        font-size:14px; text-anchor:middle; dominant-baseline:central;
-        fill:#ffeebb; stroke:#1a0f03; stroke-width:.4; paint-order:stroke;
-      }
+      #voyage-overlay .voyage-route {stroke:#1253a0;stroke-width:calc(3px * var(--voy-unit))}
+      #voyage-overlay .voyage-trail {stroke:#5087a4;stroke-width:calc(3px * var(--voy-unit))}
+      #voyage-overlay .voyage-arrow {fill:#09376f;stroke:#fff6d3;stroke-width:1.3}
+      #voyage-overlay .voyage-ship {fill:#ffd686;stroke:#282015;stroke-width:1.6;stroke-linejoin:round}
+      #ve-chart-warning:not(:empty){padding:6px;color:#ffc273}
       /* Ship management */
       #voyage-panel[data-view] :is(.ve-strip-row,.day,.ve-hud .k,.ve-hud .v,.ve-hud small,.ve-banner,.ve-portcall,.pc-hdr,.ve-daycard,.ve-portstrip-lbls,.ve-feed,.ve-log-day,.ve-tl-stop,.ve-tl-leg,.ve-tl-meta,.ve-log-day div,.ve-feed div,.ve-legs div) {font:14px/1.4 system-ui!important}
       #voyage-panel[data-view] :is(.ve-hud .k,.ve-strip-row>span:first-child,.ve-portstrip-lbls,.ve-feed>div,.ve-legs>div) {color:#e3c487!important}
@@ -1832,6 +1844,7 @@
         </div>
       </div>
 
+      <div id="ve-chart-warning" role="status"></div>
       <div class="ve-help" id="ve-preview" role="status"></div>
       <label class="ve-lbl">Sailing Plan</label>
       <div class="ve-legs" id="ve-legs"></div>
@@ -2013,10 +2026,9 @@
     const pos = v ? (voyageCurrentLocation(v)?.currentHex || shipHexPosition()) : portHex(window.GCCFleet?.active?.asset.location || state.panelEl?.querySelector('#ve-from')?.value || '');
     if (!pos){ setStatus('No ship position is available to center on yet.', 'warn'); return; }
     if (typeof centerOnHex === 'function'){
-      centerOnHex(pos.col, pos.row);
-      renderShip();
+      if(displayPoint && typeof centerOnStagePoint==='function')centerOnStagePoint(displayPoint);
+      else centerOnHex(pos.col, pos.row);
       renderRouteOverlay();
-      renderTrailOverlay();
       setStatus(`Centered map on ${v ? 'ship' : 'planner port'} at ${hexLabel(pos)}.`);
     } else {
       setStatus('Map centering helper is unavailable on this page.', 'warn');
@@ -2331,7 +2343,11 @@
     list.querySelectorAll('[data-center-port]').forEach(el =>
       el.onclick = () => {
         const h = portHex(el.dataset.centerPort);
-        if (h && typeof centerOnHex === 'function'){ centerOnHex(h.col, h.row); renderRouteOverlay(); }
+        const name=el.dataset.centerPort;
+        const leg=state.routeLegs.find(l=>l.from===name||l.to===name);
+        const pts=leg && chart(leg)?.pts;
+        if(pts && typeof centerOnStagePoint==='function')centerOnStagePoint(leg.from===name?pts[0]:pts.at(-1));
+        else if (h && typeof centerOnHex === 'function')centerOnHex(h.col,h.row);
       });
     list.querySelectorAll('.ve-leg-dist').forEach(inp =>
       inp.onchange = () => {
@@ -2423,7 +2439,7 @@
     state.panelEl?.querySelector('#ve-from')?.dispatchEvent(new Event('change'));
     renderLegsUI();
     renderRouteOverlay();
-    if (overlayVoyage()){
+    if (state.voyage && !state.voyage.finished){
       setStatus('Planned route cleared. The active voyage\u2019s course stays on the map until it ends (End voyage on Overview).');
     } else {
       setStatus('Route cleared.');
@@ -2482,6 +2498,9 @@
         return setStatus(`No connected water route from ${leg.from} to ${leg.to}. Check port placement and water or river links.`, 'warn');
       }
       leg.path = path;
+      if(missingChart(leg)){
+        return setStatus(`No continuous mapped waterway from ${leg.from} to ${leg.to}. Check the river or shoreline before departure.`, 'warn');
+      }
       if (leg.distanceSource !== 'manual'){
         leg.distance = (path.length - 1) * MILES_PER_HEX;
         leg.distanceSource = 'path';
@@ -2556,7 +2575,6 @@
     if (v.leaking) addPendingFinanceAction({ amountGp:200, memo:'Repair leaking beams', meta:{ leaking:true } });
     setStatus(`Voyage started — ${state.voyage.shipType} sailing ${legs[0].from} → ${legs[legs.length-1].to}.`);
     setActiveTab('voyage');
-    renderShip();
     renderRouteOverlay();
     if (window.GCCFleet?.active) window.GCCFleet.captureSetup();
     emitVoyageChanged('voyage-started');
@@ -2565,8 +2583,7 @@
   async function advanceDay(){
     const entry = await simulateOneDay();
     if (!entry) return;
-    renderShip();
-    renderTrailOverlay();
+    renderRouteOverlay();
     renderVoyagePane();
     if(state.activeTab==='voyage')state.panelEl?.querySelector('#ve-pane-voyage')?.scrollTo?.(0,0);
   }
@@ -2583,8 +2600,7 @@
         break;
       }
     }
-    renderShip();
-    renderTrailOverlay();
+    renderRouteOverlay();
     renderVoyagePane();
     if(state.activeTab==='voyage')state.panelEl?.querySelector('#ve-pane-voyage')?.scrollTo?.(0,0);
   }
@@ -2660,7 +2676,7 @@
       v.returning=true;v._forceUnderwayLocation=true;
       ensureSettlement(v).notes.push({type:'return',day:v.dayNumber,date:v.currentDate,text:'Returning to '+port});
       emitVoyageChanged('return-course');
-      renderRouteOverlay();renderShip();renderVoyagePane();
+      renderRouteOverlay();renderVoyagePane();
       return;
     }
     const effSpeed = Math.max(1, Math.round(Number(v.dailySail || 1) * (cond.multiplier || 1)));
@@ -2708,8 +2724,6 @@
     harvestAlerts(v, v.log[v.log.length - 1].events);
     mirrorToTableFeed(v, v.log[v.log.length - 1].events);
     emitVoyageChanged('made-port');
-    renderShip();
-    renderTrailOverlay();
     renderRouteOverlay();
     renderVoyagePane();
     renderLog();
@@ -3001,7 +3015,7 @@
     }finally{
       advancing=false;
       if(footer)footer.inert=false;
-      if(state.voyage===v){renderVoyagePane();renderShip();renderTrailOverlay();}
+      if(state.voyage===v){renderVoyagePane();renderRouteOverlay();}
     }
   }
 
@@ -3128,7 +3142,7 @@
     v.log[v.log.length-1].location = v.location;
     saveVoyageState();
     renderVoyagePane();
-    renderShip();
+    renderRouteOverlay();
     return true;
   }
 
@@ -3290,100 +3304,99 @@
   }
 
   function clearVoyageOverlays(){
+    displayPoint=null;
     if (state.overlayG){ state.overlayG.remove(); state.overlayG = null; }
   }
 
-  function renderShip(){
-    const g = ensureOverlay();
-    if (!g) return;
-    g.querySelectorAll('.voyage-ship').forEach(el => el.remove());
-    const pos = shipHexPosition();
-    if (!pos || typeof hexCenterDisplay!=='function' || typeof mapToStage!=='function') return;
-    const c = hexCenterDisplay(pos.col, pos.row);
-    const s = mapToStage(c.x, c.y);
-    const ns = 'http://www.w3.org/2000/svg';
-    const t = document.createElementNS(ns, 'text');
-    t.setAttribute('class', 'voyage-ship');
-    t.setAttribute('x', s.x.toFixed(1));
-    t.setAttribute('y', s.y.toFixed(1));
-    t.textContent = '⛵';
-    g.appendChild(t);
+  // V15. Everything uses stage coordinates. Only symbol sizes and dashes
+  // depend on zoom, so panning never rebuilds the water graph.
+  let displayPoint=null, zoom=1;
+  function mapZoom(value){
+    if(!(value>0))return;
+    const g=state.overlayG;
+    if(!g || (value===zoom && g.querySelector('[data-symbol][transform]')))return;
+    zoom=value;
+    g.style.setProperty('--voy-unit',String(1/zoom));
+    for(const mark of g.querySelectorAll('[data-symbol]')){
+      mark.setAttribute('transform',mark.dataset.symbol+' scale('+(1/zoom)+')');
+    }
   }
-
-  // Only an ACTIVE voyage owns the drawn route. A finished voyage lingers in
-  // state (until End Voyage) so its ship marker and trail persist as a record,
-  // but the route line reverts to the planner — otherwise Route-tab Clear
-  // appears to do nothing while a finished voyage sits in localStorage.
-  function overlayVoyage(){
-    return (state.voyage && !state.voyage.finished) ? state.voyage : null;
+  function mapChanged(){
+    window.GCCVoyageMap?.reset();
+    refreshOverlays();
   }
-
+  function missingChart(leg){
+    return window.GCCVoyageMap && window.GCCSubhexData && document.getElementById('path-overlay') && !chart(leg);
+  }
+  function chart(leg){
+    return leg.path?.length>1 ? window.GCCVoyageMap?.trace(leg.path) : null;
+  }
   function renderRouteOverlay(){
-    const g = ensureOverlay();
-    if (!g) return;
-    g.querySelectorAll('.voyage-route, .voyage-route-halo, .voyage-route-fallback, .voyage-route-fallback-halo, .voyage-port').forEach(el => el.remove());
-    const av = overlayVoyage();
-    const legs = av ? av.legs : state.routeLegs;
-    if (!legs.length){ if (!state.voyage) clearVoyageOverlays(); return; }
-    const ns = 'http://www.w3.org/2000/svg';
-    const hexToScreen = h => {
-      const c = hexCenterDisplay(h.col, h.row);
-      return mapToStage(c.x, c.y);
-    };
-    // Port dots at each leg endpoint
-    const drawPort = name => {
-      const h = portHex(name); if (!h) return;
-      const s = hexToScreen(h);
-      const dot = document.createElementNS(ns, 'circle');
-      dot.setAttribute('class', 'voyage-port');
-      dot.setAttribute('cx', s.x.toFixed(1));
-      dot.setAttribute('cy', s.y.toFixed(1));
-      dot.setAttribute('r', '3');
-      g.appendChild(dot);
-    };
-    drawPort(legs[0].from);
-    legs.forEach(l => drawPort(l.to));
-    // One polyline per leg. Prefer the pathfound water route; fall back to
-    // a dashed red port-to-port line when pathfinding failed.
-    legs.forEach(leg => {
-      let pts = null, cls = 'voyage-route';
-      if (leg.path && leg.path.length > 1){
-        pts = leg.path.map(h => { const s = hexToScreen(h); return `${s.x.toFixed(1)},${s.y.toFixed(1)}`; });
-      } else {
-        const fh = portHex(leg.from), th = portHex(leg.to);
-        if (!fh || !th) return;
-        const fs = hexToScreen(fh), ts = hexToScreen(th);
-        pts = [`${fs.x.toFixed(1)},${fs.y.toFixed(1)}`, `${ts.x.toFixed(1)},${ts.y.toFixed(1)}`];
-        cls = 'voyage-route-fallback';
+    displayPoint=null;
+    const v=state.voyage, legs=v?.legs||state.routeLegs;
+    if(!legs?.length){
+      clearVoyageOverlays();
+      const warning=state.panelEl?.querySelector('#ve-chart-warning');
+      if(warning)warning.textContent='';
+      return;
+    }
+    const g=ensureOverlay();
+    if(!g)return;
+    g.replaceChildren();
+    const api=window.GCCVoyageMap;
+    const marks=[];
+    function draw(tag,cls,attrs){
+      const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+      el.setAttribute('class','voyage-'+cls);
+      for(const [k,val] of Object.entries(attrs))el.setAttribute(k,val);
+      g.appendChild(el);
+      return el;
+    }
+    function mark(p,cls,d,angle=0){
+      const el=draw('path',cls,{d});
+      el.dataset.symbol='translate('+p.x+' '+p.y+') rotate('+angle+')';
+    }
+    function line(points,cls){
+      if(points.length<2)return;
+      const coords=points.map(p=>p.x.toFixed(3)+','+p.y.toFixed(3)).join(' ');
+      if(cls==='route')draw('polyline','route-halo',{points:coords});
+      draw('polyline',cls,{points:coords});
+    }
+    let missing=false;
+    for(const [i,leg] of legs.entries()){
+      const route=chart(leg);
+      if(!route){missing=true;continue;}
+      const {pts,length}=route;
+      const current=v && i===v.currentLegIdx;
+      const done=v && (i<v.currentLegIdx || (v.finished&&!v.shipSank && !v.endedAtPort));
+      const start=leg.span?api.position(route,leg,0):0;
+      const end=leg.to==='Turnaround' && legs[i+1]?.span
+        ? api.position(route,{distance:legs[i+1].span*(leg.path.length-1)},leg.distance):length;
+      const t=done?end:current?Math.min(end,api.position(route,leg,v.milesOnLeg)):start;
+      const p=api.at(route,t);
+      if(t>start)line([api.at(route,start),...pts.filter(q=>q.at>start&&q.at<t),p],'trail');
+      if(t<end && !v?.finished){
+        line([p,...pts.filter(q=>q.at>t&&q.at<end),api.at(route,end)],'route');
+        const mid=(t+end)/2, a=api.at(route,mid), b=api.at(route,Math.min(end,mid+.6));
+        if(end-t>10)mark(a,'arrow','M-6 -5 L5 0 L-6 5 L-3 0 Z',Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI);
       }
-      const halo = document.createElementNS(ns, 'polyline');
-      halo.setAttribute('class', cls === 'voyage-route' ? 'voyage-route-halo' : 'voyage-route-fallback-halo');
-      halo.setAttribute('points', pts.join(' '));
-      g.insertBefore(halo, g.firstChild);
-
-      const poly = document.createElementNS(ns, 'polyline');
-      poly.setAttribute('class', cls);
-      poly.setAttribute('points', pts.join(' '));
-      g.insertBefore(poly, halo.nextSibling);
-    });
-  }
-
-  function renderTrailOverlay(){
-    const g = ensureOverlay();
-    if (!g) return;
-    g.querySelectorAll('.voyage-trail').forEach(el => el.remove());
-    const v = state.voyage;
-    if (!v || !v.hexTrail.length) return;
-    const ns = 'http://www.w3.org/2000/svg';
-    const pts = v.hexTrail.map(h => {
-      const c = hexCenterDisplay(h.col, h.row);
-      const s = mapToStage(c.x, c.y);
-      return `${s.x.toFixed(1)},${s.y.toFixed(1)}`;
-    });
-    const poly = document.createElementNS(ns, 'polyline');
-    poly.setAttribute('class', 'voyage-trail');
-    poly.setAttribute('points', pts.join(' '));
-    g.insertBefore(poly, g.firstChild);
+      if(leg.from!=='Turnaround')marks.push([leg.from,pts[0]]);
+      if(leg.to!=='Turnaround')marks.push([leg.to,pts.at(-1)]);
+      if(current || (!v && !i) || (done && i===legs.length-1))displayPoint=p;
+    }
+    const seen=new Set();
+    for(const [name,p] of marks){
+      if(seen.has(name))continue;
+      seen.add(name);
+      mark(p,'port','M0 -6 A6 6 0 1 0 0 6 A6 6 0 1 0 0 -6');
+      if(v?.endedAtPort===name || (!v?.finished && v?.portCall && !v.portCall.departed && v.portCall.port===name))displayPoint=p;
+    }
+    if(displayPoint && v && !v.shipSank){
+      mark(displayPoint,'ship','M-10 3 L10 3 L6 9 H-6 Z M0 1 V-12 L-8 1 Z M2 -9 L8 1 H2 Z');
+    }
+    const warning=state.panelEl?.querySelector('#ve-chart-warning');
+    if(warning)warning.textContent=missing?'No continuous mapped waterway for part of this course. Check river links and harbor placement.':'';
+    mapZoom(g.getScreenCTM?.()?.a||zoom);
   }
 
   // ── LIFECYCLE ─────────────────────────────────────────────────────────────
@@ -3406,7 +3419,7 @@
     if (state.voyage) normalizeVoyageState(state.voyage);
     clearVoyageOverlays();
     renderRouteOverlay();
-    if (state.voyage){ renderShip(); renderTrailOverlay(); }
+
     renderLegsUI();
     renderVoyagePane();
     renderLog();
@@ -3430,8 +3443,6 @@
     if (state.voyage){
       updateVoyageLocation('enter');
       if (state.voyage.pendingEncounter||state.voyage.recovery||shipLost()) setActiveTab('voyage');
-      renderShip();
-      renderTrailOverlay();
     }
     document.addEventListener('keydown', onKey, true);
     const btn = document.getElementById('btn-voyage');
@@ -3465,7 +3476,7 @@
     if (state.overlayG && !state.overlayG.isConnected) state.overlayG = null;
     if (!state.routeLegs.length && !state.voyage) return;
     renderRouteOverlay();
-    if (state.voyage){ renderShip(); renderTrailOverlay(); }
+
   }
 
   // ── BOOT ──────────────────────────────────────────────────────────────────
@@ -3473,25 +3484,12 @@
     const btn = document.getElementById('btn-voyage');
     if (btn){ btn.addEventListener('click', toggle); LOG('✓ #btn-voyage wired'); }
     else LOG('✗ #btn-voyage not found — add to toolbar');
-    // gcc-hex-edit.js calls rebuildGrid() after paint/edit, which destroys the
-    // voyage overlay. Wrap it so overlays come back immediately.
-    if (typeof window.rebuildGrid === 'function' && !window.rebuildGrid._voyagePatched){
-      const orig = window.rebuildGrid;
-      const patched = function(){
-        const r = orig.apply(this, arguments);
-        refreshOverlays();
-        return r;
-      };
-      patched._voyagePatched = true;
-      window.rebuildGrid = patched;
-      LOG('✓ rebuildGrid patched for overlay refresh');
-    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
   else wire();
 
   window.GCCVoyage = {
-    notice, setActiveTab, refreshShip, openTrade, refreshAccounts(){if(state.voyage&&state.panelEl)renderHelmStrip(state.voyage);},
+    mapChanged, mapZoom, notice, setActiveTab, refreshShip, openTrade, refreshAccounts(){if(state.voyage&&state.panelEl)renderHelmStrip(state.voyage);},
     enter, exit, toggle, state, restoreShip, availablePortNames, ports, planStop, refreshTravel,
     get advancing(){ return advancing; },
     startVoyage, advanceMany, resolveEncounter,

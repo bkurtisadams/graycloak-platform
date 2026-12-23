@@ -173,7 +173,7 @@
   body.he-tab-outline .hex-cell:not(:hover) { fill:rgba(var(--hex-paint-rgb, 0, 0, 0), var(--hex-paint-alpha, 0)) !important; }
   #path-overlay .path-selected { stroke:#f0b429 !important; opacity:1 !important; filter:drop-shadow(0 0 3px rgba(240,180,41,.9)); }
   #btn-wm-scan.active { background:rgba(68,204,255,.22); color:#aee8ff; border-color:#44ccff; }
-  body.subhex-on.mk-mask #path-overlay {clip-path:url(#mk-known-paths)}
+  body.subhex-on.mk-mask #path-overlay,body.subhex-on.mk-mask #voyage-overlay {clip-path:url(#mk-known-paths)}
   #mk-panel {position:fixed;top:calc(var(--gcc-bar-h,0px) + 56px);right:10px;z-index:340;width:min(292px,calc(100vw - 48px));max-height:calc(100dvh - 160px);overflow:auto;border:1px solid #b99758;border-radius:7px;background:#211b14;color:#eadabc;font:13px/1.45 system-ui;box-shadow:0 6px 24px #0006;padding:12px}
   #mk-panel header {font:20px Georgia;color:#f1d195;display:flex;justify-content:space-between;align-items:center}
   #mk-panel fieldset {border:0;margin:6px 0;padding:0;min-width:0}
@@ -1149,7 +1149,8 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-campaign-ships.js?v=6b5bad76"></script>
 <script src="gcc-voyage-mmo.js?v=6c6d3c28"></script>
 <script src="gcc-ship-stores.js?v=f44cedf0"></script>
-<script src="gcc-voyage.js?v=18b99ad9"></script>
+<script src="gcc-voyage-map.js?v=f7378521"></script>
+<script src="gcc-voyage.js?v=f0fb2e04"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
 <script src="gcc-subhex-edit.js?v=1890"></script>
 <script src="gcc-subhex-view.js?v=1888"></script>
@@ -3534,6 +3535,22 @@ function subhexHexIds(bbox){
 // the rules). Which subhexes a road, trail or river runs through comes from the lines the map draws (the path
 // overlay), so travel follows exactly what the player sees.
 let subLines = null;
+function walkMapPath(p,add){
+  // The overlay's paths are M / L / C commands (smoothPathD): walk them in steps of about 0.7 map units.
+  const n = (p.getAttribute('d') || '').match(/[MLC]|-?[\d.]+/g) || [];
+  let i = 0, cx = 0, cy = 0, cmd = '';
+  while (i < n.length){
+    if (/[MLC]/.test(n[i])) cmd = n[i++];
+    if (cmd === 'M'){ cx = +n[i++]; cy = +n[i++]; add(cx, cy); }
+    else if (cmd === 'L'){ const x = +n[i++], y = +n[i++], st = Math.max(1, Math.ceil(Math.hypot(x - cx, y - cy) / .7)); for (let k = 1; k <= st; k++) add(cx + (x - cx) * k / st, cy + (y - cy) * k / st); cx = x; cy = y; }
+    else if (cmd === 'C'){
+      const x1 = +n[i++], y1 = +n[i++], x2 = +n[i++], y2 = +n[i++], x = +n[i++], y = +n[i++];
+      const st = Math.max(1, Math.ceil((Math.hypot(x1 - cx, y1 - cy) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x - x2, y - y2)) / .7));
+      for (let k = 1; k <= st; k++){ const t = k / st, u = 1 - t; add(u * u * u * cx + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x, u * u * u * cy + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y); }
+      cx = x; cy = y;
+    } else i++;
+  }
+}
 function subhexLines(){
   if (subLines) return subLines;
   if(GCCGeography.active) return subLines=GCCGeography.lines(GCCSubhexPaths.listPaths());
@@ -3542,21 +3559,10 @@ function subhexLines(){
   if (ov && SD){
     ov.querySelectorAll('path.path-road, path.path-track, path.path-river').forEach(p => {
       const set = p.classList.contains('path-river') ? river : road;
-      // The overlay's paths are M / L / C commands (smoothPathD): walk them in steps of about 0.7 map units.
-      const n = (p.getAttribute('d') || '').match(/[MLC]|-?[\d.]+/g) || [];
-      let i = 0, cx = 0, cy = 0, cmd = '';
-      const add = (x, y) => { const m = stageToMap(x, y), a = SD.svgToAxial(m.x, m.y); set.add(a.Q + ',' + a.R); };
-      while (i < n.length){
-        if (/[MLC]/.test(n[i])) cmd = n[i++];
-        if (cmd === 'M'){ cx = +n[i++]; cy = +n[i++]; add(cx, cy); }
-        else if (cmd === 'L'){ const x = +n[i++], y = +n[i++], st = Math.max(1, Math.ceil(Math.hypot(x - cx, y - cy) / .7)); for (let k = 1; k <= st; k++) add(cx + (x - cx) * k / st, cy + (y - cy) * k / st); cx = x; cy = y; }
-        else if (cmd === 'C'){
-          const x1 = +n[i++], y1 = +n[i++], x2 = +n[i++], y2 = +n[i++], x = +n[i++], y = +n[i++];
-          const st = Math.max(1, Math.ceil((Math.hypot(x1 - cx, y1 - cy) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x - x2, y - y2)) / .7));
-          for (let k = 1; k <= st; k++){ const t = k / st, u = 1 - t; add(u * u * u * cx + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x, u * u * u * cy + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y); }
-          cx = x; cy = y;
-        } else i++;
-      }
+      walkMapPath(p,(x,y)=>{
+        const m=stageToMap(x,y),a=SD.svgToAxial(m.x,m.y);
+        set.add(a.Q+','+a.R);
+      });
     });
   }
   if (SD && typeof GCCPaths !== 'undefined' && GCCPaths.allCrossings){
@@ -4195,6 +4201,7 @@ function buildHexGrid(){
   svg.appendChild(markerG);
   applyJourneyHexClasses();
   updatePartyMarker();
+  window.GCCVoyage?.mapChanged?.();
 }
 
 // ── JOURNEY ROUTE OVERLAY ────────────────────────────────────────────────────
@@ -4416,6 +4423,7 @@ function buildLandmarkOverlay(){
     const local = entrance ? GCCSubhexData.peekOverride(entrance.Q,entrance.R) : pin;
     if (local?.feature?.kind) mark.classList.add('local-replacement');
     mark.dataset.id = id;
+    mark.dataset.stageX=x;mark.dataset.stageY=y;
     g.appendChild(mark);
     const label = document.createElementNS(ns,'text');
     label.setAttribute('x', x.toFixed(1));
@@ -4469,6 +4477,7 @@ function rebuildLandmarkOverlay(){
   const next = buildLandmarkOverlay();
   if (old && old.parentNode) old.parentNode.replaceChild(next, old);
   else svg.appendChild(next);
+  window.GCCVoyage?.mapChanged?.();
 }
 // ── PATH OVERLAY ─────────────────────────────────────────────────────────────
 // Renders rivers (and roads, Phase C) as smoothed curves through hex centers.
@@ -5010,7 +5019,26 @@ function buildPathOverlay(){
             : info.type === 'river'       ? 2.4
             :                                1.5;
     if (chain.length >= 2){
-      for (const run of sub.cut(chain, 'river', true, name)){
+      // Some base chains stop at the last land center (e.g. Velverdyva).
+      // Continue to the facing shore. Never extend an edited or authored end.
+      function shoreline(h,inside){
+        if(!info.isBase || info.isOverride || GCCGeography.active ||
+          sub.authored(h.col,h.row,'river') || String(getHexTerrain(h.col,h.row)).startsWith('water'))return null;
+        const prev=hexCenter(inside.col,inside.row), center=hexCenter(h.col,h.row);
+        let best=0, outlet=null;
+        for(let i=0;i<6;i++){
+          const n=GCCPaths.neighborAcross(h.col,h.row,i);
+          if(n.col<0||n.row<0||n.col>=GRID_COLS||n.row>=GRID_ROWS||
+             !String(getHexTerrain(n.col,n.row)).startsWith('water')||
+             chain.some(c=>c.col===n.col && c.row===n.row))continue;
+          const next=hexCenter(n.col,n.row);
+          const forward=(next.x-center.x)*(center.x-prev.x)+(next.y-center.y)*(center.y-prev.y);
+          if(forward>best){best=forward;outlet=n;}
+        }
+        return outlet;
+      }
+      const course=[shoreline(chain[0],chain[1]),...chain,shoreline(chain.at(-1),chain.at(-2))].filter(Boolean);
+      for (const run of sub.cut(course, 'river', true, name)){
         const pts = meander(run.map(c => mapToStage(c.x, c.y)), 6.5);
         // v1.23.0: which subhexes the drawn river runs through, so the Map Editor can pick it at 3 miles.
         if (window.GCCSubhexData && GCCSubhexData.svgToAxial){ try { cellsAlong(pts).forEach(c => { const k = c.Q + ',' + c.R; if (!riversLaid.has(k)) riversLaid.set(k, name); }); } catch (e) {} }
@@ -5099,6 +5127,7 @@ function rebuildPathOverlay(){
   if (old && old.parentNode) old.parentNode.replaceChild(next, old);
   else svg.appendChild(next);
   subhexTravelInvalidate();
+  window.GCCVoyage?.mapChanged?.();
   if (subhexShown) drawPartyReach();
 }
 window.rebuildPathOverlay = rebuildPathOverlay;
@@ -7321,6 +7350,7 @@ function confirmMove(){
 
 // ── PAN / ZOOM ────────────────────────────────────────────────────────────────
 function applyTransform(){
+  window.GCCVoyage?.mapZoom?.(state.zoom);
   refreshPartyTag();
   document.getElementById('map-stage').style.transform=`translate(${state.panX}px,${state.panY}px) scale(${state.zoom})`;
   if (window.GCCSubhexEdit && subhexShown) GCCSubhexEdit.viewChanged();
@@ -7364,7 +7394,9 @@ function focusParty(minZoom){
 }
 function centerOnHex(col,row){
   const {x:mx,y:my}=hexCenterDisplay(col,row);
-  const {x,y}=mapToStage(mx,my);
+  centerOnStagePoint(mapToStage(mx,my));
+}
+function centerOnStagePoint({x,y}){
   const w=document.getElementById('map-wrap');
   state.panX=Math.min(w.clientWidth,freeMapWidth())/2-x*state.zoom;
   state.panY=w.clientHeight/2-y*state.zoom;
