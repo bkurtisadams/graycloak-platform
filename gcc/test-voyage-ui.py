@@ -1,4 +1,4 @@
-"""V16 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
+"""V17 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
 The fleet persistence boundary is in memory. Map routing, calendar, weather, economy
 and all dialog interactions use the shipped modules. Fix rolls to avoid encounters.
 """
@@ -46,6 +46,8 @@ with sync_playwright() as pw:
     ev("()=>{const asset={name:'Surprise',type:'ship',id:'s',linkedVentureId:'v',location:'Verbobonc',conditionPct:100};window.GCCFleet={active:{asset,setup:{ship:'merchantman',complement:20,capt:'Hale',sday:1,smonth:0,syear:576}},blocked:()=>false,mount:()=>{},html:()=>'',scope:()=>':test',captureSetup:()=>{},flush:async()=>true,save(){\n   const ship=this.active;\n   ship.asset=GCCFinance.findAsset('s');\n   ship.voyage=GCCVoyage.state.voyage;\n   ship.routeLegs=GCCVoyage.state.routeLegs;\n },economyChanged(){\n   this.active.economy=GCCShipEconomy.snapshot(this.active.asset,GCCFinance.getState(),GCCVoyageCargo.getStore());\n   this.save();\n },otherPurchases:()=>0};GCCFinance.shipScope(':test',asset);GCCVoyageFinance.shipScope(':test',asset);GCCVoyageCargo.shipScope(':test');GCCVoyage.enter();GCCVoyage.restoreShip(GCCFleet.active)}")
 
     def click(s):
+        if s in ['[data-tab=setup]','[data-tab=treasury]','[data-tab=log]'] and not p.is_visible(s):
+            p.click('.ve-nav-more summary')
         p.locator(s).first.click()
         p.wait_for_timeout(240)
 
@@ -198,9 +200,10 @@ with sync_playwright() as pw:
     # Removing the actual MMO route must still prevent departure.
     ev("()=>{window.savedRoute=GCCVoyageMMO.route;GCCVoyageMMO.route=()=>null}")
     click('#ve-start')
+    click('#ve-depart')
     assert not ev('!!GCCVoyage.state.voyage') and 'No connected water route' in read('#ve-feedback')
     ev("()=>{GCCVoyageMMO.route=window.savedRoute}")
-    click('#ve-start')
+    click('#ve-depart')
     check_layout('sail')
     assert ev("GCCVoyage.state.voyage.startDate==='7 Needfest 569 CY'")
     assert ev('!!GCCVoyage.state.voyage')
@@ -218,15 +221,35 @@ with sync_playwright() as pw:
     click('[data-tab=market]')
     assert p.is_disabled('[data-vc-sell]')
     click('[data-tab=voyage]')
-    for i in range(7):
-        if ev('GCCVoyage.state.voyage?.finished') or not p.is_visible('#vh-advance7'):
+    assert not p.is_visible('#vh-end')
+    click('[data-tab=route]')
+    assert not p.is_visible('#ve-addleg') and not p.is_visible('#ve-start')
+    click('[data-tab=voyage]')
+    if os.getenv('CONTACT'):
+        ev('()=>{Math.random=()=>0.01}')
+        click('#vh-until')
+        assert ev('GCCVoyage.state.voyage.dayNumber===2 && !!GCCVoyage.state.voyage.pendingEncounter')
+        print('contact',read('#ve-helm-footer'))
+        assert not p.is_visible('#vh-until')
+        click('[data-contact=deter]')
+        ev('()=>{Math.random=()=>0.69}')
+        assert 'Choose a response' not in read('#ve-feedback')
+    else:
+        p.click('#vh-until')
+        p.click('#vh-pause')
+        p.wait_for_selector('#vh-pause',state='detached')
+        paused=ev('GCCVoyage.state.voyage.dayNumber')
+        p.wait_for_timeout(650)
+        assert paused==ev('GCCVoyage.state.voyage.dayNumber') and paused>=2
+        print('manual pause',paused)
+    for i in range(30):
+        if ev('GCCVoyage.state.voyage?.finished'):
             break
-        click('#vh-advance7')
-        p.wait_for_timeout(440)
-        if p.locator('dialog[open]').count():
-            print(read('dialog[open]')[:350])
-            break
+        click('#vh-until')
+        p.wait_for_selector('#vh-pause',state='detached',timeout=15000)
+        print('stop',read('#ve-feedback'))
     check_layout('end')
+    assert p.is_visible('#vh-end') and not p.is_visible('#vh-until')
     assert ev("!document.querySelector('.voyage-route') && !!document.querySelector('.voyage-trail')")
     p.set_viewport_size({'width': 390, 'height': 844})
     p.wait_for_timeout(200)

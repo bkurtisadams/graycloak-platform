@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.30.0 — Voyage V16, campaign departure and passage estimates
+// gcc-voyage.js v0.31.0 — Voyage V17, guided voyages and event-driven sailing
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -72,7 +72,7 @@
 //     +7, Make Port, End, and a persistent settlement chip showing
 //     unposted item count and gp.
 //   - Log tab renamed Archive (past voyages only; the live log lives in
-//     the helm). Start Voyage auto-switches to the helm.
+//     the helm). Depart auto-switches to the helm.
 //   - Day events of type port/damage/encounter dispatch a
 //     'gcc:voyage:feed' CustomEvent and probe GCCTableFeed.postText so
 //     the shared table feed can mirror voyage results (feed-side hookup
@@ -206,7 +206,7 @@
 //     (was top:64px, under the toolbar). Panel width/height persist across
 //     refresh (gh-voyage-size). Setup pane is two-column via container
 //     queries; position header card also stacks by panel width, not viewport.
-//   - Start Voyage now confirms before replacing an active voyage.
+//   - Depart now confirms before replacing an active voyage.
 //   - Oared ships (dailyOar on templates) row when becalmed instead of
 //     sitting dead (OD&D/1e: sail impossible under 5 mph wind; oars fine).
 //   - Encounters: RAW-aligned daily odds (DMG: 1-in-20 per check; 2 checks
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.30.0 loaded');
+  LOG('gcc-voyage.js v0.31.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -397,7 +397,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.30.0';
+  const VOYAGE_VERSION = '0.31.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -701,7 +701,7 @@
     } catch (err){ LOG('could not read voyage archive', err); return []; }
   }
 
-  // endReason: 'ended' (End Voyage), 'replaced' (Start Voyage over it).
+  // endReason: 'ended' (End Voyage), 'replaced' (Depart over it).
   // Newest first, capped at VOYAGE_ARCHIVE_MAX. Pending settlement items
   // are preserved verbatim — they are the data endVoyage used to eat.
   function archiveVoyage(v = state.voyage, endReason = 'ended'){
@@ -1167,7 +1167,7 @@
     };
   }
 
-  let advancing = false;
+  let advancing = false, sailing = null;
   function blocked(){
     if (window.GCCFleet?.blocked()) return true;
     if(state.voyage?.recovery&&state.voyage.recovery.phase!=='closed'){
@@ -1179,12 +1179,15 @@
     return true;
   }
 
-  async function simulateOneDay(){
-    if (blocked()) return null;
+  async function simulateOneDay(run=null){
+    if (run!==sailing || blocked()) return null;
     advancing = true;
     try {
       const day = await runDay();
-      if (window.GCCFleet?.active) await window.GCCFleet.flush();
+      if (window.GCCFleet?.active && await window.GCCFleet.flush()===false){
+        setStatus('Stopped. The last day has not been saved. Check Ship Settings before continuing.', 'warn');
+        return null;
+      }
       return day;
     }
     catch (error){
@@ -1624,8 +1627,20 @@
       #voyage-panel:not([data-view="treasury"]) :is(#gcc-voyage-finance-voyage,#gcc-voyage-finance-settlement),
       #voyage-panel [hidden], #voyage-panel #vs-status:empty {display:none!important}
       #voyage-panel[data-view] {font:14px/1.4 system-ui,sans-serif;overflow-wrap:anywhere;background:#19130d}
-      #voyage-panel .ve-tabs {display:grid;grid-template-columns:repeat(6,1fr)}
+      #voyage-panel .ve-tabs {display:grid;grid-template-columns:repeat(4,1fr)}
       #voyage-panel .ve-tabs .ve-tab {font:600 14px system-ui;letter-spacing:0;text-transform:none;padding:10px 1px;color:#e0cfaa}
+      #voyage-panel .ve-nav-more {position:relative}
+      #voyage-panel .ve-nav-more summary {text-align:center;cursor:pointer;font-weight:600;padding:10px 0;color:#ebd6af}
+      #voyage-panel .ve-nav-more div {position:absolute;right:2px;top:100%;z-index:50;background:#281e12;border:1px solid #98713a;box-shadow:0 6px 16px #0009;width:168px}
+      #voyage-panel .ve-nav-more button {display:block;width:100%}
+      #voyage-panel .ve-nav-more:has(.active) summary {color:#ffd579;background:#49351b}
+      #voyage-panel[data-view] .ve-strip {position:static}
+      #voyage-panel .ve-brief {background:#302416;border-left:3px solid #d5a34a;padding:10px 12px;margin:8px 0;line-height:1.5}
+      #voyage-panel .ve-brief strong {color:#ffdb8d;font-size:16px}
+      #voyage-panel .ve-brief progress {width:100%;height:10px;accent-color:#dca94e}
+      #voyage-panel .ve-secondary {color:#dbc395;margin:6px 0}
+      #voyage-panel .ve-secondary summary {cursor:pointer;padding:6px 0}
+      #voyage-panel #ve-helm-footer .btnrow #vh-until {flex:2}
       #voyage-panel .ve-tabs .ve-tab.active {background:#49351b;color:#ffdb82;border-bottom:3px solid #edb74f}
       #voyage-panel :is(button,input,select,summary):focus-visible {outline:2px solid #ffde85;outline-offset:-2px}
       #voyage-panel .ve-hdr {font: bold 17px Georgia,serif}
@@ -1653,7 +1668,7 @@
       #voyage-panel .vc-lot-act {max-width:100%;flex-wrap:wrap}
       #voyage-panel[data-view] .vc-lot-act button {white-space:normal}
       @container voyage-panel (max-width:480px){
-        #voyage-panel .ve-tabs {grid-template-columns:repeat(3,1fr)}
+        #voyage-panel .ve-tabs {grid-template-columns:repeat(4,1fr)}
         #voyage-panel .ve-row {flex-wrap:wrap}
         #voyage-panel .ve-row > * {flex-basis:115px}
         #voyage-panel .ship-line {gap:5px}
@@ -1677,12 +1692,13 @@
         <button class="ve-close" title="Exit (Esc)">✕</button>
       </div>
       <div class="ve-tabs">
-        <button class="ve-tab" data-tab="voyage">Overview</button>
+        <button class="ve-tab" data-tab="voyage">Voyage</button>
         <button class="ve-tab" data-tab="route">Route</button>
         <button class="ve-tab" data-tab="market">Market</button>
-        <button class="ve-tab" data-tab="treasury">Treasury</button>
+        <details class="ve-nav-more"><summary>More</summary><div>
+        <button class="ve-tab" data-tab="treasury">Ship Accounts</button>
         <button class="ve-tab" data-tab="log">Log</button>
-        <button class="ve-tab active" data-tab="setup">Setup</button>
+        <button class="ve-tab active" data-tab="setup">Ship Settings</button></div></details>
       </div>
       <div id="vs-status" role="status" style="font:12px Georgia,serif;color:#ebca81;padding:3px 12px;overflow-wrap:anywhere"></div>
       <div class="ve-position-dock" id="ve-position-dock"></div>
@@ -1740,6 +1756,8 @@
     renderPositionHeader();
     wireVoyagePane();
     p.addEventListener('click',e=>{
+      if(!e.target.closest('.ve-nav-more'))p.querySelector('.ve-nav-more').open=false;
+      if(e.target.closest('#ve-depart'))return startVoyage();
       const tab=e.target.closest('[data-go]')?.dataset.go;
       if(tab)setActiveTab(tab);
     });
@@ -1843,7 +1861,7 @@
     const waterOpts = WATER_TYPES.map(w => `<option value="${w.id}">${esc(w.label)}</option>`).join('');
 
     return `
-      <div class="ve-help">Choose the next stop and add a leg for each port. Sailing requires a continuous water or river route.</div>
+      <div class="ve-help">Pick a port and add it to your route. Add more stops or prepare to sail.</div>
 
       <div class="ve-row">
         <div>
@@ -1862,7 +1880,7 @@
         </div>
         <div>
           <label class="ve-lbl">&nbsp;</label>
-          <button class="ve-btn primary" id="ve-addleg" style="margin-top:0">Add Leg</button>
+          <button class="ve-btn primary" id="ve-addleg" style="margin-top:0">Add Destination</button>
         </div>
       </div>
 
@@ -1871,8 +1889,8 @@
       <label class="ve-lbl">Sailing Plan</label>
       <div class="ve-legs" id="ve-legs"></div>
       <div class="ve-row">
-        <button class="ve-btn danger" id="ve-clearroute">Clear</button>
-        <button class="ve-btn primary" id="ve-start">Start Voyage</button>
+        <button class="ve-btn danger" id="ve-clearroute">Clear route</button>
+        <button class="ve-btn primary" id="ve-start">Depart</button>
       </div>
 
       ${(() => {
@@ -1910,7 +1928,7 @@
         </details>`;
       })()}
 
-      <div class="ve-status" id="ve-status">Build the sailing plan, then Start Voyage. Routes and active voyages persist after refresh.</div>
+      <div class="ve-status" id="ve-status" hidden>Build the sailing plan, then Depart. Routes and active voyages persist after refresh.</div>
     `;
   }
 
@@ -2017,13 +2035,18 @@
     const crew=a.voyageCondition?.crewRequired?a.voyageCondition.crewAboard:(ship.setup?.complement||state.panelEl.querySelector('#ve-complement')?.value);
     const captain=ship.setup?.capt||a.captain||state.panelEl.querySelector('#ve-capt')?.value;
     const row=(done,label,tab,action)=>`<div class="prep-step"><span>${done?'✓':'○'} &nbsp;${esc(label)}</span><button class="ve-btn" data-go="${tab}">${action}</button></div>`;
-    return `<h3>Prepare for departure</h3>
+    const totals=routeTotals();
+    const when=mmo?formatDate(plannedStartCalendar())+' · '+GHTime.format(minuteInput()):'';
+    return `<div class="ve-brief">
+      <strong>${route?esc(a.location+' → '+route):'In port · '+esc(a.location)}</strong><br>
+      ${route?totals.miles+' mi · '+(totals.days==null?'ETA unavailable':totals.days+' sailing days in fair weather')+'<br>Departure · '+esc(when):'Choose where the ship will sail next.'}
+      <div>${route?'<button class="ve-btn primary" id="ve-depart">Depart</button> <button class="ve-btn" data-go="route">Edit route</button>':'<button class="ve-btn primary" data-go="route">Plan Voyage</button>'}</div>
+      </div>
       <div class="prep-step ship-stats"><span>Hull <b>${esc(String(a.conditionPct??'—'))}%</b></span><span>Crew <b>${esc(String(crew||'Unspecified'))}</b></span><span>Cargo <b>${hold.loads} / ${hold.capacity} loads</b></span></div>
-      ${row(true,'Registered · '+(captain?'Captain '+captain:a.name),'setup','Ship setup')}
-      ${row(balance>0,balance?'Treasury funded':'Empty treasury','treasury',balance?'Manage funds':'Fund ship')}
-      ${row(hold.loads>0,hold.loads?'Cargo aboard':'Empty hold','market',hold.loads?'Manage cargo':'Buy cargo')}
-      ${row(!!route,route||'Choose a destination','route',route?'Review route':'Plan route')}
-      <p>Funding and trade are optional. To sail, choose a stop on Route, add the leg and select Start Voyage.</p>`;
+      ${row(true,'Captain · '+(captain||'Unassigned'),'setup','Ship Settings')}
+      <h3>Optional before departure</h3>
+      ${row(balance>0,balance?'Treasury funded':'Empty treasury','treasury',balance?'Ship Accounts':'Fund ship')}
+      ${row(hold.loads>0,hold.loads?'Cargo aboard':'Empty hold','market',hold.loads?'Manage cargo':'Buy cargo')}`;
   }
 
   function renderPositionHeader(){
@@ -2031,11 +2054,13 @@
     if (!dock) return;
     const route=state.panelEl.querySelector('[data-tab="route"]');
     if(route)route.disabled=shipLost();
+    const extra=state.panelEl.querySelector('.ve-nav-more summary');
+    if(extra)extra.textContent=({setup:'Settings',treasury:'Accounts',log:'Log'})[state.activeTab]||'More';
     const settings=state.panelEl.querySelector('#ve-sailing-options');
     if(settings)settings.hidden=shipLost()&&!!window.GCCFleet?.active;
     const a=window.GCCFleet?.active?.asset;
     const title=state.panelEl.querySelector('#ve-title');
-    if(title)title.textContent=a?'Ship Management':'Voyage Simulator';
+    if(title)title.textContent=a?'Voyage':'Voyage Simulator';
     if(!a){dock.innerHTML=positionHeaderHTML();return;}
     const v=state.voyage;
     if(v)updateVoyageLocation('position-header');
@@ -2191,7 +2216,7 @@
 
     p.querySelector('#ve-addleg').onclick = addLeg;
     p.querySelector('#ve-clearroute').onclick = clearRoute;
-    p.querySelector('#ve-start').onclick = startVoyage;
+    p.querySelector('#ve-start').onclick = ()=>window.GCCFleet?.active?setActiveTab('voyage'):startVoyage();
 
     p.querySelectorAll('[data-place-port]').forEach(b =>
       b.onclick = () => beginPortPlacement(b.dataset.placePort));
@@ -2265,10 +2290,13 @@
   // ── UI: TABS ──────────────────────────────────────────────────────────────
   function setActiveTab(tab){
     if(tab==='route'&&shipLost())tab='voyage';
+    const menu=state.panelEl?.querySelector('.ve-nav-more');
+    if(menu)menu.open=false;
+    if(tab!=='voyage' && sailing)sailing.stop=true;
     const changed=state.activeTab!==tab;
     if(changed)notice('');
     state.activeTab = tab;
-    if(tab==='route'||tab==='setup')syncDeparture();
+    if(tab==='route'||tab==='setup'||tab==='voyage')syncDeparture();
     renderPositionHeader();
     const p = state.panelEl;
     p.querySelectorAll('.ve-tab').forEach(t => t.classList.toggle('active', t.dataset.tab===tab));
@@ -2289,8 +2317,8 @@
       if(window.GCCVoyageFinance)window.GCCVoyageFinance.render();
       else notice('Treasury unavailable. Reload the map to load Finance.');
     }
-    if(tab==='route' && state.voyage && window.GCCFleet?.active)notice('A voyage is active. Return to Overview to advance or end it.');
-    if (tab==='route') renderLegsUI();   // ETAs track ship speed edits on Setup
+    if(tab==='route' && state.voyage && window.GCCFleet?.active)notice('Current itinerary · Return to Voyage for sailing controls.');
+    if (tab==='route'){renderLegsUI();previewLeg();}   // ETAs track ship speed edits on Setup
     if (tab==='log') renderLog();
     if (tab==='voyage') renderVoyagePane();
     renderHelmFooter();
@@ -2354,12 +2382,19 @@
   function renderLegsUI(){
     const list = state.panelEl.querySelector('#ve-legs');
     if (!list) return;
+    const locked=!!(window.GCCFleet?.active&&state.voyage);
+    const routePane=state.panelEl.querySelector('#ve-pane-route');
+    if(routePane?.querySelectorAll){
+      for(const node of routePane.querySelectorAll(':scope > .ve-row,#ve-preview,:scope > .ve-help:first-child'))node.hidden=locked;
+    }
+    const prepare=state.panelEl.querySelector('#ve-start');
+    if(prepare)prepare.textContent=window.GCCFleet?.active?'Prepare to Sail':'Depart';
     for(const id of ['ve-start','ve-clearroute']){
       const button=state.panelEl.querySelector('#'+id);
       if(button)button.disabled=!state.routeLegs.length || !!(id==='ve-start' && window.GCCFleet?.active && state.voyage);
     }
     if (!state.routeLegs.length){
-      list.innerHTML = '<div style="color:#8b6e45;font-style:italic;font-size:11px;padding:6px">No sailing plan yet. Pick a start port and next stop, then Add Leg. Add more legs to chain stopovers.</div>';
+      list.innerHTML = '<div style="color:#8b6e45;font-style:italic;font-size:11px;padding:6px">No sailing plan yet. Pick a start port and next stop, then Add Destination. Add more legs to chain stopovers.</div>';
       return;
     }
     const startCal = state.voyage?.startCalendar||plannedStartCalendar();
@@ -2404,6 +2439,7 @@
     });
     list.innerHTML = html;
 
+    if(locked)list.querySelectorAll('.ve-leg-x,.ve-leg-dist').forEach(n=>{n.disabled=true;});
     list.querySelectorAll('.ve-leg-x').forEach(b =>
       b.onclick = () => removeLeg(parseInt(b.dataset.i,10)));
     list.querySelectorAll('[data-center-port]').forEach(el =>
@@ -2461,7 +2497,7 @@
     const target=p.querySelector('#ve-to');
     target.value=to;
     previewLeg();
-    setStatus(target.value?'Review the route and choose Add Leg.':'Stop unavailable. Review the current itinerary and port list.',target.value?'':'warn');
+    setStatus(target.value?'Review the route and choose Add Destination.':'Stop unavailable. Review the current itinerary and port list.',target.value?'':'warn');
   }
 
   function addLeg(){
@@ -2507,7 +2543,7 @@
     renderLegsUI();
     renderRouteOverlay();
     if (state.voyage && !state.voyage.finished){
-      setStatus('Planned route cleared. The active voyage\u2019s course stays on the map until it ends (End voyage on Overview).');
+      setStatus('Planned route cleared. The active voyage\u2019s course stays on the map until it ends (End voyage on Voyage).');
     } else {
       setStatus('Route cleared.');
     }
@@ -2516,6 +2552,7 @@
 
   // ── ACTIONS: VOYAGE ──────────────────────────────────────────────────────
   async function startVoyage(){
+    if(sailing)return;
     if(shipLost())return setStatus('This vessel was lost. Select another ship.', 'warn');
     if (blocked()) return;
     if (window.GCCFleet?.active && state.voyage) return setStatus('End the current campaign voyage first.', 'warn');
@@ -2524,7 +2561,7 @@
       const pending = unpostedSettlementItems(state.voyage);
       const pendingLabel = pendingText(pending);
       const pendTxt = pending.length
-        ? ` It has ${pending.length} unposted settlement item${pending.length===1?'':'s'} (${pendingLabel}) — post them in the Treasury first, or they are archived unposted.`
+        ? ` It has ${pending.length} unposted settlement item${pending.length===1?'':'s'} (${pendingLabel}) — post them in Ship Accounts first, or they are archived unposted.`
         : '';
       if (!state.voyage.finished){
         if (!(await confirmDialog('Replace active voyage',
@@ -2543,7 +2580,7 @@
     const shipTpl = SHIP_TEMPLATES.find(s => s.id===shipId) || SHIP_TEMPLATES[0];
     const hullMax   = parseInt(p.querySelector('#ve-hull').value,10)  || shipTpl.hull;
     const dailySail = Number(p.querySelector('#ve-speed').value);
-    if(!Number.isInteger(dailySail)||dailySail<1||dailySail>120)return setStatus('Set a whole sail rating from 1 to 120 in Setup.', 'warn');
+    if(!Number.isInteger(dailySail)||dailySail<1||dailySail>120)return setStatus('Set a whole sail rating from 1 to 120 in More → Ship Settings.', 'warn');
     const crew      = p.querySelector('#ve-crew').value || 'average';
     const quality   = SHIP_QUALITY[p.querySelector('#ve-quality')?.value] ? p.querySelector('#ve-quality').value : 'average';
     const navSkill  = parseInt(p.querySelector('#ve-nav').value,10)   || 12;
@@ -2557,13 +2594,13 @@
 
     if(mmo){
       if(!Number.isInteger(sy)||sy<1||sy>999||!p.querySelector('#ve-stime').value)
-        return setStatus('Enter a valid year and departure time in Setup.', 'warn');
+        return setStatus('Enter a valid year and departure time in More → Ship Settings.', 'warn');
       let departure;
       try{departure=mmo.stamp({day:sd,month:sm,year:sy},minuteInput());}
       catch{return setStatus('Invalid Greyhawk date. Festival weeks have seven days.', 'warn');}
       if(window.GCCFleet?.active){
         try{
-          if(departure<mmo.portTime(GCCFleet.active))return setStatus('That departure is in the past. Choose the earliest departure in Setup.', 'warn');
+          if(departure<mmo.portTime(GCCFleet.active))return setStatus('That departure is in the past. Choose the earliest departure in More → Ship Settings.', 'warn');
         }catch(e){return setStatus(e.message,'warn');}
       }
     }
@@ -2654,9 +2691,61 @@
     emitVoyageChanged('voyage-started');
   }
 
+  // Each completed day is saved before deciding whether to start another.
+  function stopReason(v,entry){
+    const event=kind=>entry.events.find(e=>e.type===kind)?.text;
+    if(v.shipSank||v.recovery)return 'Ship lost. Review survivor recovery.';
+    if(v.pendingEncounter)return 'Contact · '+v.pendingEncounter.name+'. Choose a response below.';
+    if(v.finished||event('port')||(v.portCall&&!v.portCall.departed))
+      return 'Arrived at '+(v.portCall?.port||v.endedAtPort||'port')+'. Review the port call.';
+    if(event('encounter'))return event('encounter');
+    if(event('damage'))return event('damage');
+    if(entry.weather?.voyageEffects?.hazardLevel||entry.weather?.precipitation?.key==='waterspout')return 'Dangerous weather · '+(entry.weather.summary||entry.weather.voyageEffects?.hazardLevel||"waterspout");
+    if(v.crewRequired && v.crewAboard*2<v.crewRequired)return 'Too few crew to continue.';
+    if(stores?.shortage(v))return 'Supplies depleted. Open Crew & stores.';
+    return '';
+  }
+
+  async function sailUntilEvent(){
+    const v=state.voyage,ship=window.GCCFleet?.active;
+    if(sailing||!v||v.finished||v.shipSank||blocked())return;
+    const run=sailing={stop:false};
+    const same=()=>v===state.voyage && ship===window.GCCFleet?.active;
+    let message='';
+    notice('');
+    try{
+      renderHelmFooter();
+      while(same() && !run.stop && state.active && state.activeTab==='voyage'){
+        if(window.GCCFleet?.blocked())break;
+        const entry=await simulateOneDay(run);
+        if(!entry||!same())break;
+        message=stopReason(v,entry);
+        if(message||run.stop)break;
+        renderRouteOverlay();
+        renderVoyagePane();
+        // Yield between days, including in the local simulator.
+        await new Promise(resolve=>setTimeout(resolve,300));
+      }
+    }catch(error){message='Sailing stopped. '+error.message;}
+    finally{
+      sailing=null;
+      if(same()){
+        renderRouteOverlay();
+        renderVoyagePane();
+        if(state.activeTab==='voyage'){
+          if(message||run.stop)notice(message||'Sailing paused after day '+v.dayNumber+'.');
+          state.panelEl?.querySelector('#ve-pane-voyage')?.scrollTo?.(0,0);
+        }
+      }
+    }
+  }
+
   async function advanceDay(){
+    if(sailing||advancing)return;
+    notice('');
     const entry = await simulateOneDay();
     if (!entry) return;
+    notice(stopReason(state.voyage,entry));
     renderRouteOverlay();
     renderVoyagePane();
     if(state.activeTab==='voyage')state.panelEl?.querySelector('#ve-pane-voyage')?.scrollTo?.(0,0);
@@ -2692,9 +2781,10 @@
     const plan=state.voyage.shipSank?'The vessel remains lost.':campaignShip?'The next route starts at the arrival port.':'The planned itinerary remains.';
     const vPayNote=state.voyage.stores?.earned && state.voyage.assetId?'Unpaid crew wages carry forward. ':'';
     const msg = pending.length
-      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendingLabel}) are still unposted — post them from the Treasury first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
+      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendingLabel}) are still unposted — post them from Ship Accounts first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
       : 'The voyage log and settlement are saved to the archive. '+plan;
-    if (!(await confirmDialog('End voyage', msg, { okText:'End Voyage', danger: pending.length > 0 }))) return;
+    const finishLabel=state.voyage.finished?'Complete Voyage':'End Voyage';
+    if (!(await confirmDialog(finishLabel, msg, { okText:finishLabel, danger: pending.length > 0 }))) return;
     if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
     if(mmo && campaignShip){
       GCCFleet.active.availableAt=mmo.stamp(state.voyage.calendar,state.voyage.minute??480);
@@ -2807,7 +2897,7 @@
     renderRouteOverlay();
     renderVoyagePane();
     renderLog();
-    setStatus(`Made port at ${port}. Post settlement in the Treasury, then End Voyage to archive.`);
+    setStatus(`Made port at ${port}. Post settlement in Ship Accounts, then Complete Voyage to archive.`);
   }
 
   // ── UI: VOYAGE PANE RENDER ────────────────────────────────────────────────
@@ -2872,6 +2962,29 @@
       if (Number.isFinite(bal)) purse = `${Math.round(bal).toLocaleString()} gp`;
     } catch (err){ /* finance absent */ }
     const nextLeg = !v.finished ? v.legs[v.currentLegIdx] : null;
+    if(window.GCCFleet?.active && !v.shipSank){
+      const leg=nextLeg;
+      const info=leg?forecast(leg,v,v.milesOnLeg):null;
+      const reach=info?.reaches[0];
+      let weather='';
+      try{weather=mmo.observe(shipHexPosition(),v.calendar,v.minute??480).summary;}catch{}
+      const title=inPort?'Docked · '+v.portCall.port:leg?leg.from+' → '+leg.to:'Arrived';
+      const summary=last?.events?.slice().reverse().find(e=>['encounter','damage','navigation','port'].includes(e.type));
+      el.innerHTML=`
+        <div class="ve-strip-row"><b>${esc(title)}</b><span>${statusLine}</span></div>
+        ${leg&&!inPort?`<div class="ve-brief">
+          <strong>${rateText(v.milesOnLeg)} of ${leg.distance} mi</strong> · ${info.days==null?'ETA unavailable':'Est. '+esc(formatDate(calendarAdvance(v.calendar,info.days)))}
+          <progress aria-label="Distance to next port" max="${leg.distance}" value="${v.milesOnLeg}"></progress>
+          <div>${reach?esc(reach.riverName||waterTypeLabel(reach.water))+' · '+rateText(reach.rate)+' mi/day in fair weather':''}</div>
+          ${esc(weather)}
+        </div>`:''}
+        <div>Hull <b style="color:${hullCol}">${v.hullCurrent}/${v.hullMax}</b> · Crew ${v.crewRequired?v.crewAboard+'/'+v.crewRequired:'untracked'}${v.stores?' · Supplies '+stores.days(v)+' days':''} · Cargo ${hold.loads}/${hold.capacity||'—'}</div>
+        ${badges}
+        ${!inPort&&last?`<div class="ve-secondary"><b>Captain’s report</b> · ${rateText(last.miles||0)} mi today. ${esc(summary?.text||'')}</div>`:''}
+        ${leg&&!inPort?rateDetails(leg,v,v.milesOnLeg):''}
+        ${!last?'<div class="ve-secondary">Sail Until Event pauses for encounters, dangerous weather, damage, supply problems or arrival.</div>':''}`;
+      return;
+    }
     el.innerHTML = `
       <div class="ve-strip-row"><span class="day">${statusLine}</span><span class="wx">${wx}</span></div>
       <div class="ve-hud">
@@ -2931,7 +3044,7 @@
     if (!alert){ slot.innerHTML = ''; return; }
     const gold = ['arrival','madeport'].includes(alert.kind);
     const jump = ['mast','leak','arrival','madeport'].includes(alert.kind)
-      ? `<button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Treasury</button>` : '';
+      ? `<button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Ship Accounts</button>` : '';
     slot.innerHTML = `
       <div class="ve-banner ${gold?'gold':''}">
         <span style="flex:1">${gold?'⚓':'⚠'} ${esc(alert.text)}</span>
@@ -2988,11 +3101,9 @@
         ${customsRow}
         ${row(false, `Trade — market open at ${esc(pc.port)}`, `<button class="ve-btn" data-pc="market">Open market</button>`)}
         ${dmg > 0 || repairItems.length
-          ? row(false, `Repairs — ${dmg} HP damaged${repairItems.length ? ` · ${repairItems.length} repair item${repairItems.length===1?'':'s'} (${repairGp} gp) unposted` : ''}`, `<button class="ve-btn" data-pc="ledger">Treasury</button>`)
+          ? row(false, `Repairs — ${dmg} HP damaged${repairItems.length ? ` · ${repairItems.length} repair item${repairItems.length===1?'':'s'} (${repairGp} gp) unposted` : ''}`, `<button class="ve-btn" data-pc="ledger">Ship Accounts</button>`)
           : row(true, 'Repairs — hull sound')}
-        ${pc.final
-          ? row(false, v.endedAtPort ? 'Voyage ended here — settle up, then archive' : 'Voyage complete — settle up, then archive', `<button class="ve-btn danger" data-pc="end">End voyage</button>`)
-          : row(false, 'Depart — sailing resumes the route', `<button class="ve-btn primary" data-pc="depart">Set sail</button>`)}
+        <div class="ve-secondary">${pc.final?'Review Ship Accounts before completing the voyage.':'Continue sailing when ready or finish here.'}</div>
       </div>`;
     slot.querySelectorAll('[data-pc]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.pc;
@@ -3001,8 +3112,7 @@
       else if (a === 'smuggle') attemptSmuggle();
       else if (a === 'market') jumpToCard('market');
       else if (a === 'ledger') jumpToCard('ledger');
-      else if (a === 'depart') advanceDay();
-      else if (a === 'end') endVoyage();
+
     }));
   }
   // Deterministic per-port merchant count for the Trade row (full weekly
@@ -3021,7 +3131,7 @@
     const w = e.weather || {}, wind = w.wind || {}, precip = w.precipitation || {};
     const evts = (e.events || []).map(x => `<div class="dc-evt ${esc(x.type)}">${esc(x.text)}</div>`).join('');
     const actions = types.includes('port')
-      ? `<div class="dc-actions"><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Treasury</button><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="market">Market</button></div>` : '';
+      ? `<div class="dc-actions"><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Ship Accounts</button><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="market">Market</button></div>` : '';
     return `<div class="ve-daycard ${sev} ${isLatest?'':'old'}" data-day="${e.day}">
       <div class="dc-hdr"><b>Day ${e.day} · ${esc(e.date)}</b><span>${milesText(e.miles)} mi · ${milesText(e.distTotal)} total</span></div>
       <div class="dc-wx">${esc(wind.force || 'Wind')} ${wind.speed ?? 0} mph ${esc(wind.direction || '')} · ${esc(w.sky || '')} · ${esc(precip.type || '')}${e.speedInfo?.note ? ` — ${esc(e.speedInfo.note)}` : ''}</div>
@@ -3034,7 +3144,8 @@
     if (!feed) return;
     const log = v.log || [];
     if (!log.length){
-      feed.innerHTML = '<div style="color:#8b6e45;font-style:italic;font-size:11px;font-family:Georgia,serif">Not yet underway — Advance 1 Day to begin the log.</div>';
+      if(window.GCCFleet?.active){feed.innerHTML='';return;}
+      feed.innerHTML = '<div style="color:#8b6e45;font-style:italic;font-size:11px;font-family:Georgia,serif">Not yet underway — Sail 1 Day to begin the log.</div>';
       return;
     }
     // Newest first: today's card sits directly under the HUD, no scrolling.
@@ -3042,6 +3153,10 @@
     const shown = log.slice(-MAX_DAYS).reverse();
     feed.innerHTML = shown.map((e, i) => dayCardHTML(e, i === 0)).join('')
       + (log.length > MAX_DAYS ? `<div style="color:#8b6e45;font-size:10px;font-family:Georgia,serif;text-align:center;padding:4px">… ${log.length - MAX_DAYS} earlier day${log.length - MAX_DAYS === 1 ? '' : 's'} (full log archives with the voyage)</div>` : '');
+    if(window.GCCFleet?.active){
+      feed.innerHTML=`<details class="ve-secondary" ${state.showDailyLog?'open':''}><summary>Daily log · ${shown.length} entries</summary>${feed.innerHTML}</details>`;
+      feed.querySelector('details').ontoggle=e=>{if(e.target.isConnected)state.showDailyLog=e.target.open;};
+    }
     if (!feed.__jumpWired){
       feed.__jumpWired = true;
       feed.addEventListener('click', e => {
@@ -3086,6 +3201,7 @@
       emitVoyageChanged('contact');
       if(window.GCCFleet?.active && !await GCCFleet.flush())return false;
       mirrorToTableFeed(v,result.events);
+      notice(v.pendingEncounter?'':result.events.filter(e=>e.type==='encounter').at(-1)?.text||'Encounter resolved.');
       return true;
     }catch(err){
       setStatus('Encounter paused. '+err.message,'err');
@@ -3117,7 +3233,7 @@
     const current=()=>v===state.voyage&&v.shipSank&&ship===fleet?.active&&!advancing&&!fleet?.blocked();
     const flush=async()=>{
       if(!current()||(ship&&!await fleet.flush())||!current())
-        throw Error('Check the ship save on Setup and reopen recovery.');
+        throw Error('Check the ship save in Ship Settings and reopen recovery.');
     };
     try{
       const recovery=await import('./gcc-shipwreck.js?v=d2fb0595');
@@ -3150,10 +3266,10 @@
     if(!c || !current() || document.getElementById('naval'))return;
     const requireCurrent=async()=>{
       if(!current() || (ship && !await fleet.flush()) || !current())
-        throw Error('Ship changed or unsaved. Close the board and check Setup.');
+        throw Error('Ship changed or unsaved. Close the board and check Ship Settings.');
     };
     const flush=async()=>{
-      if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Setup to retry or reload.');
+      if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Ship Settings to retry or reload.');
     };
     try{
       const board=await import('./gcc-naval-board.js?v=185db254');
@@ -3242,7 +3358,7 @@
       ${field('load','Add rations · one per hand per sailing day',0)}
       ${field('cost','Total new costs in gp · 0 if already paid',0)}
       ${field('rate','Pay per hand in gp per 30 days',v.stores?.rate??0)}
-      <p>Count everyone on the payroll, including the captain. Post costs and whole gp of pay in the Treasury. Fractions carry forward.</p>
+      <p>Count everyone on the payroll, including the captain. Post costs and whole gp of pay in Ship Accounts. Fractions carry forward.</p>
       ${port?'':'<label><input name="rescue" type="checkbox" required> I confirmed supplies or a rescue at the table.</label>'}
       <div role="alert" style="color:#ff995a"></div>
       <div class="ve-row"><button type="button" class="ve-btn">Cancel</button><button class="ve-btn primary">Save</button></div>
@@ -3276,6 +3392,15 @@
     const onVoyageTab = state.activeTab === 'voyage';
     if (!v || !onVoyageTab){ f.style.display = 'none'; return; }
     f.style.display = 'block';
+    if(sailing){
+      f.innerHTML=`<div class="btnrow"><span>Sailing · Day ${v.dayNumber}</span><button class="ve-btn" id="vh-pause">Pause sailing</button></div>`;
+      f.querySelector('#vh-pause').onclick=e=>{
+        sailing.stop=true;
+        e.currentTarget.disabled=true;
+        e.currentTarget.textContent='Pausing…';
+      };
+      return;
+    }
     if(v.recovery){
       const done=v.recovery.phase==='closed';
       const label=done?'Survivor report':v.recovery.phase==='setup'?'Recover survivors':v.recovery.phase==='report'?'Record survivors':'Resume recovery · R'+v.recovery.round;
@@ -3311,20 +3436,28 @@
     const pendingLabel = pendingText(pending,true);
     const tracking=!!stores && (!!window.GCCFleet?.active || !!v.stores);
     const short=stores?.shortage(v);
+    const underway=window.GCCFleet?.active && v.location?.mode==='underway';
+    const home=v.legs[v.currentLegIdx]?.from;
+    const stopover=v.portCall&&!v.portCall.departed&&!v.finished;
+    const canTurn=!v.finished&&!v.shipSank&&!v.returning&&(v.milesOnLeg>0||stopover);
+    const lowCrew=v.crewRequired&&v.crewAboard*2<v.crewRequired;
+    const disabled=short||lowCrew?'disabled':'';
     f.innerHTML = `
-      ${v.stores&&!v.shipSank?'<div style="font:14px Georgia;color:'+(short?'#ff995a':'#e5c890')+'">'+v.stores.rations+' rations · '+stores.days(v)+' full days · '+Math.floor(v.stores.earned/30)+' gp wages due'+(short?' · Resupply required':'')+'</div>':''}
+      ${short||lowCrew?'<div class="ve-secondary">'+(short?'Resupply required':'Too few crew to sail')+'</div>':''}
       <div class="btnrow">
-        <button class="ve-btn primary" id="vh-advance" ${v.finished||short?'disabled':''}>Advance 1 Day</button>
-        <button class="ve-btn" id="vh-advance7" ${v.finished||short?'disabled':''}>+7 days</button>
-        ${!v.finished && !v.shipSank && !v.returning ? '<button class="ve-btn" id="vh-makeport" title="End the voyage early at the last visited port. Pending settlement items are kept.">Make port</button>' : ''}
+        ${!v.finished&&!v.shipSank?`<button class="ve-btn" id="vh-advance" ${disabled}>${stopover?'Depart · 1 Day':'Sail 1 Day'}</button>
+        <button class="ve-btn primary" id="vh-until" ${disabled}>Sail Until Event</button>`:''}
+        ${v.finished||v.shipSank?'<button class="ve-btn primary" id="vh-end">Complete Voyage</button>':''}
+      </div>
+      <div class="btnrow">
         ${!v.shipSank && tracking ? '<button class="ve-btn" id="vh-staff">Crew &amp; stores</button>' : ''}
         ${!tracking && !v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
-        <button class="ve-btn danger" id="vh-end">End voyage</button>
-      </div>
-      ${pending.length ? `<span class="ve-chip" role="button" tabindex="0" data-ve-jump="ledger">⚖ ${pending.length} pending · ${pendingLabel}</span>` : ''}
-    `;
+        ${canTurn?`<button class="ve-btn" id="vh-makeport">${stopover?'Finish here':'Turn back to '+esc(home||'port')}</button>`:''}
+        ${!underway&&!v.finished&&!v.shipSank&&!stopover?'<button class="ve-btn" id="vh-end">'+(v.dayNumber?'End voyage':'Cancel departure')+'</button>':''}
+        ${pending.length?`<button class="ve-btn ve-chip" data-ve-jump="ledger">Accounts · ${pending.length} pending · ${pendingLabel}</button>`:''}
+      </div>`;
     f.querySelector('#vh-advance')?.addEventListener('click', advanceDay);
-    f.querySelector('#vh-advance7')?.addEventListener('click', () => advanceMany(7));
+    f.querySelector('#vh-until')?.addEventListener('click', sailUntilEvent);
     f.querySelector('#vh-makeport')?.addEventListener('click', makePortEarly);
     f.querySelector('#vh-staff')?.addEventListener('click',()=>crewDialog(v));
     f.querySelector('#vh-crew')?.addEventListener('click', async () => {
@@ -3360,7 +3493,7 @@
           <div class="ve-log-sub">Settlement: ${(r.settlement?.posted || []).length} posted${pendingN ? ` · <span style="color:#ff9944">${pendingN} unposted</span>` : ''}</div>
         </div>`;
       }).join('')
-      : '<div style="color:#8b6e45;font-style:italic;font-size:11px">No archived voyages yet. Completed and replaced voyages are stored here; the live log is on Overview.</div>';
+      : '<div style="color:#8b6e45;font-style:italic;font-size:11px">No archived voyages yet. Completed and replaced voyages are stored here; the live log is on Voyage.</div>';
     el.innerHTML = `<div class="ve-log-hdr">Past Voyages (${archive.length})</div>` + past;
   }
 
@@ -3492,6 +3625,7 @@
   // ── LIFECYCLE ─────────────────────────────────────────────────────────────
   let localSetup;
   function restoreShip(data){
+    if(sailing)sailing.stop=true;
     document.getElementById('wreck')?.close();
     document.getElementById('naval')?.close();
     if (data && !localSetup) localSetup=Object.fromEntries([...state.panelEl.querySelectorAll('#ve-pane-setup [id^="ve-"]')]
@@ -3545,6 +3679,7 @@
   }
 
   function exit(){
+    if(sailing)sailing.stop=true;
     if (!state.active) return;
     cancelPortPlacement(true);
     state.active = false;

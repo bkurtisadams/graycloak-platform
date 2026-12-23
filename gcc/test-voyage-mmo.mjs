@@ -139,3 +139,30 @@ test('light wind is subtracted from each base speed on the river to lake transit
   const result=await sea.createRules(()=>.99).sailDay(v,{weather:{wind:{speed:8},precipitation:{}},travel:m.passage(leg,p).at(240)});
   assert.equal(result.miles,Number((30+(1-30/47)*26).toFixed(3)));
 });
+
+// Isolate the helm decision from rendering, with the real provisions check.
+const helm=read('gcc-voyage.js');
+vm.runInContext(read('gcc-ship-stores.js'),ctx);
+const stop=vm.runInContext('(()=>{const stores=GCCShipStores;'+
+  helm.slice(helm.indexOf('  function stopReason('),helm.indexOf('  async function sailUntilEvent('))+
+  'return stopReason;})()',ctx);
+test('Sail Until Event continues on routine days and pauses for damage and bad weather',()=>{
+  const day={events:[{type:'weather',text:'Cloudy'},{type:'crew',text:'Rations consumed'}]};
+  assert.equal(stop({},day),'');
+  assert.match(stop({},{events:[{type:'damage',text:'Mast lost'}]}),/Mast lost/);
+  for(const hazardLevel of ['gale','storm','hurricane'])
+    assert.match(stop({},{...day,weather:{voyageEffects:{hazardLevel}}}),/Dangerous weather/);
+});
+test('Sail Until Event flags crew and provisions before a second day is spent',()=>{
+  const ship={crewAboard:20,crewRequired:20,stores:{rations:20}};
+  assert.equal(stop(ship,{events:[]}),'');
+  ship.stores.rations=19;
+  assert.match(stop(ship,{events:[]}),/Supplies/);
+  ship.crewAboard=9;
+  assert.match(stop(ship,{events:[]}),/crew/);
+});
+test('Sail Until Event includes log-only encounters, stopovers, and survivor recovery',()=>{
+  assert.match(stop({},{events:[{type:'encounter',text:'Log jam'}]}),/Log jam/);
+  assert.match(stop({portCall:{port:'Dyvers',departed:false}},{events:[]}),/Dyvers/);
+  assert.match(stop({shipSank:true},{events:[]}),/survivor/);
+});
