@@ -85,11 +85,11 @@
     function estimate(at=0,condition=1){return forecast(at,condition).days;}
     // Spend the unused fraction of the day at each new hex's rate. The
     // simulator already applied weather, navigation and condition to speed.
-    function progress(at,speed,rowed,events,adjust){
+    function progress(at,speed,rowed,events,adjust,dayFraction=1){
       const first=steps[index(at)],nominal=rowed?first.oar:first.base;
       if(!(nominal>0)||!(speed>0))return 0;
       const factor=speed/nominal;
-      let remaining=1,position=at,prior;
+      let remaining=dayFraction,position=at,prior;
       for(let i=index(at);i<steps.length && remaining>1e-9;i++){
         const s=steps[i],base=rowed?s.oar:s.base;
         if(!base)break;

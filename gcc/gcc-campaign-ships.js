@@ -503,6 +503,7 @@
   root.GCCFleet={economyChanged,otherPurchases:k=>otherStock[k]||0,syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
     recordHealth,deckProfile,
     deckPC:id=>admin?deckProfile(active,roster.find(row=>row.charId===id)||{charId:id}):null,
+    get canTestEncounters(){return !!(admin && active && key===identity());},
     get active(){return active;},
     blocked:()=>busy || !!(active && (queue?.failed || identity()!==key)),
     flush:()=>queue?.flush()||Promise.resolve(true)};

@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.31.0 — Voyage V17, guided voyages and event-driven sailing
+// gcc-voyage.js v0.32.0 — Voyage V18, encounter watches and decisions
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.31.0 loaded');
+  LOG('gcc-voyage.js v0.32.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -397,7 +397,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.31.0';
+  const VOYAGE_VERSION = '0.32.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -1179,11 +1179,11 @@
     return true;
   }
 
-  async function simulateOneDay(run=null){
+  async function simulateOneDay(run=null,selection){
     if (run!==sailing || blocked()) return null;
     advancing = true;
     try {
-      const day = await runDay();
+      const day = await runDay(selection);
       if (window.GCCFleet?.active && await window.GCCFleet.flush()===false){
         setStatus('Stopped. The last day has not been saved. Check Ship Settings before continuing.', 'warn');
         return null;
@@ -1198,7 +1198,8 @@
     finally { advancing = false; }
   }
 
-  async function runDay(){
+  async function runDay(selection){
+    if(selection && !window.GCCFleet?.canTestEncounters)throw Error('Only the campaign GM can select an encounter.');
     const v = state.voyage;
     if (!v || v.finished || v.shipSank) return null;
     if (checkLoss(v, [])){ emitVoyageChanged('lost'); return null; }
@@ -1240,7 +1241,7 @@
       previous: v.lastWeather || null,   // enables Dragon #68 day-to-day continuity
     });
     const result = await rules.sailDay(draft, {
-      weather, travel, persistent:!!window.GCCFleet?.active, chooseEncounter:promptEncounterAction,
+      weather, travel, selection, persistent:!!window.GCCFleet?.active, chooseEncounter:promptEncounterAction,
       weatherText:travel ? weather.hex+' · '+weather.region+' · '+formatDate(v.calendar)+' · '+GHTime.format(weather.at)+' · '+weather.summary : weather.source === 'GCCWeather' ? window.GCCWeather?.describeWeather?.(weather) : '',
       riverAt:(...edge) => window.GCCPaths?.edgeRiverCurrentMph?.(...edge),
       appraisal:holdAppraisal()
@@ -2695,7 +2696,7 @@
   function stopReason(v,entry){
     const event=kind=>entry.events.find(e=>e.type===kind)?.text;
     if(v.shipSank||v.recovery)return 'Ship lost. Review survivor recovery.';
-    if(v.pendingEncounter)return 'Contact · '+v.pendingEncounter.name+'. Choose a response below.';
+    if(v.pendingEncounter)return (v.pendingEncounter.kind?'Event · ':'Contact · ')+v.pendingEncounter.name+'. Choose a response below.';
     if(v.finished||event('port')||(v.portCall&&!v.portCall.departed))
       return 'Arrived at '+(v.portCall?.port||v.endedAtPort||'port')+'. Review the port call.';
     if(event('encounter'))return event('encounter');
@@ -2740,11 +2741,11 @@
     }
   }
 
-  async function advanceDay(){
+  async function advanceDay(selection){
     if(sailing||advancing)return;
     notice('');
-    const entry = await simulateOneDay();
-    if (!entry) return;
+    const entry = await simulateOneDay(null,typeof selection==='string'?selection:undefined);
+    if (!entry){if(selection && typeof selection==='string')renderVoyagePane();return;}
     notice(stopReason(state.voyage,entry));
     renderRouteOverlay();
     renderVoyagePane();
@@ -2980,9 +2981,10 @@
         </div>`:''}
         <div>Hull <b style="color:${hullCol}">${v.hullCurrent}/${v.hullMax}</b> · Crew ${v.crewRequired?v.crewAboard+'/'+v.crewRequired:'untracked'}${v.stores?' · Supplies '+stores.days(v)+' days':''} · Cargo ${hold.loads}/${hold.capacity||'—'}</div>
         ${badges}
+        ${watchLine(last)}
         ${!inPort&&last?`<div class="ve-secondary"><b>Captain’s report</b> · ${rateText(last.miles||0)} mi today. ${esc(summary?.text||'')}</div>`:''}
         ${leg&&!inPort?rateDetails(leg,v,v.milesOnLeg):''}
-        ${!last?'<div class="ve-secondary">Sail Until Event pauses for encounters, dangerous weather, damage, supply problems or arrival.</div>':''}`;
+        ${!last?'<div class="ve-secondary">Encounter on a d20 roll of 1. River and lake days have three checks, coastal days two and open water one.<br>Sail Until Event pauses for encounters, dangerous weather, damage, supply problems or arrival.</div>':''}`;
       return;
     }
     el.innerHTML = `
@@ -3123,6 +3125,15 @@
     return 2 + (h % 5);
   }
 
+  function watchLine(entry){
+    const checks=entry?.events?.filter(x=>x.type==='watch')||[];
+    if(!checks.length)return '';
+    const end=checks.at(-1);
+    const label=end.roll==null?'GM selection · no d20 rolled':
+      `${checks.length}/${end.checks} watches · d20 ${checks.map(x=>x.roll).join(' / ')} · ${end.roll===1?'Encounter':'Clear'}`;
+    return `<div class="ve-brief" title="Each watch has a 1 in 20 chance. Stop on the first 1.">Checks · ${esc(waterTypeLabel(end.waterType))}<br>${esc(label)}</div>`;
+  }
+
   function dayCardHTML(e, isLatest){
     const types = (e.events || []).map(x => x.type);
     const sev = types.includes('damage') || types.includes('crew') ? 'sev-damage'
@@ -3213,19 +3224,29 @@
     }
   }
 
+  function decisionHTML(v){
+    const c=v.pendingEncounter;
+    const phase={event:'Event',sighted:'Sighted',pursued:'Under pursuit',chasing:'Pursuing',alongside:'Close contact',truce:'Truce'}[c.phase];
+    const details=[c.attitude,waterTypeLabel(c.waterType),c.hex,c.kind?c.distance:rules.contactRange(c),
+      c.turn?'Chase '+c.turn+'/3':c.forced?'GM selection':'Watch '+c.watch+'/'+c.checks];
+    const help={
+      obstruction:'Take the cautious route for half progress or roll d20 against '+c.target+'. Failure costs all progress today.',
+      discovery:'Charting records the location in the log. '+(rules.contactOptions(v).some(([k])=>k==='salvage')?'Salvage adds one day of rations.':'Sailing past costs no time.'),
+      rescue:'Give aid for half a day and record the rescue, or continue without delay.'
+    };
+    const last=v.log.at(-1)?.events.filter(e=>e.type==='encounter').at(-1);
+    return `<b>${esc(phase)} · ${esc(c.name)}</b>
+      <div style="font:14px/1.4 system-ui;margin:4px 0;color:#e6c88e">${esc(details.filter(Boolean).join(' · '))}
+      ${last && (c.turn||c.hailed||c.driven)?'<br>'+esc(last.text):''}</div>
+      <div style="font:14px/1.4 system-ui;margin-bottom:6px">${esc(help[c.kind]||'Each chase exchange costs 10% of the day, up to three. Battle uses the day.')}</div>
+      <div class="btnrow">${rules.contactOptions(v).map(([key,label])=>
+        '<button class="ve-btn" data-contact="'+key+'">'+esc(label)+'</button>').join('')}</div>`;
+  }
   function contactPanel(f,v){
     const c=v.pendingEncounter;
-    const phase={sighted:'Sighted',pursued:'Under pursuit',chasing:'Pursuing',alongside:'Close contact',truce:'Truce'}[c.phase];
-    const details=[c.attitude,c.waterType==='openWater'?'open water':c.waterType,c.hex,rules.contactRange(c),
-      c.turn?'Chase '+c.turn+'/3':'Check '+c.watch+'/'+c.checks];
-    const last=v.log.at(-1)?.events.filter(e=>e.type==='encounter').at(-1);
-    f.innerHTML=`<b>${esc(phase)} · ${esc(c.name)}</b>
-      <div style="font:14px/1.4 Georgia,serif;margin:4px 0;color:#e6c88e">${esc(details.filter(Boolean).join(' · '))}
-      ${last && (c.turn||c.hailed||c.driven)?'<br>'+esc(last.text):''}</div>
-      <div class="btnrow">${rules.contactOptions(v).map(([key,label])=>
-        '<button class="ve-btn" data-contact="'+key+'">'+esc(label)+'</button>').join('')}</div>
-      <div style="font:12px Georgia,serif;margin-top:5px">Up to 3 chase exchanges cost 10% of today’s sailing each. A battle uses the day.</div>`;
+    f.innerHTML=decisionHTML(v);
     f.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>contactAction(b.dataset.contact,c));
+    f.scrollTop=0;
   }
 
   async function openRecovery(v){
@@ -3340,6 +3361,68 @@
     return true;
   }
 
+  function encounterTools(v){
+    const fleet=window.GCCFleet,ship=fleet?.active;
+    const valid=()=>fleet?.canTestEncounters && fleet.active===ship && state.voyage===v &&
+      !sailing&&!advancing&&!v.pendingEncounter&&!v.finished&&!v.shipSank&&!fleet.blocked();
+    if(!valid())return;
+    const day=v.dayNumber;
+    const current=passage(v.legs[v.currentLegIdx],v).at(v.milesOnLeg).waterType;
+    const d=document.createElement('dialog');
+    d.id='vh-tests';
+    d.style.cssText='width:min(390px,85vw);max-height:80vh;overflow:auto;background:#20170e;color:#f4e4b8;border:1px solid #ad833d;border-radius:8px;font:15px/1.4 system-ui;';
+    d.innerHTML=`<style>#vh-tests :is(button,select){background:#362816;color:#ffdf99;border:1px solid #926e40;border-radius:5px;min-height:38px;padding:6px;font:inherit;cursor:pointer;margin:4px 2px;max-width:100%}#vh-tests select{width:97%}#vh-tests button:disabled{opacity:.45;cursor:default}</style>
+      <button style="float:right" id="vt-close">Close</button><h3>GM encounter tools</h3>
+      <label>Water<select id="vt-water">${['river','lake','coastal','openWater'].map(k=>`<option value="${k}">${esc(waterTypeLabel(k))}</option>`).join('')}</select></label>
+      <label>Encounter<select id="vt-choice"></select></label>
+      <p>Practice with a sample ship in fair weather. Choices and rolls stay here. Practice ends when battle begins.</p>
+      <button id="vt-practice">Run practice</button>
+      <div role="status" id="vt-result"></div>
+      <hr><b>Campaign voyage · ${esc(waterTypeLabel(current))}</b>
+      <p>Only encounters for the current water can replace the next day’s checks. This advances and saves the real voyage.</p>
+      <button id="vt-live">Use on next sailing day…</button>`;
+    const get=id=>d.querySelector('#vt-'+id);
+    const water=get('water'),choice=get('choice'),output=get('result');
+    water.value=current;
+    function populate(){
+      choice.replaceChildren(...rules.encounters(water.value).map(n=>new Option(n,n)));
+      output.replaceChildren();
+      get('live').disabled=water.value!==current||!!stores?.shortage(v)||!!(v.crewRequired&&v.crewAboard*2<v.crewRequired);
+    }
+    populate();
+    water.onchange=populate;
+    choice.onchange=()=>output.replaceChildren();
+    get('practice').onclick=async()=>{
+      if(!valid())return d.close();
+      const sample={legs:[{distance:1000,waterType:water.value}],currentLegIdx:0,milesOnLeg:0,
+        totalDistance:1000,distanceCovered:0,dayNumber:1,currentDate:'Practice',hullMax:34,hullCurrent:34,
+        crewAboard:20,crewRequired:20,stores:{rations:200},navSkill:12,crewMod:0,dailySail:35,log:[{events:[]}]};
+      const result=await rules.sailDay(sample,{persistent:true,selection:choice.value,weather:{wind:{speed:25},sky:'Clear',hex:'Practice'}});
+      function show(turn){
+        sample.log[0].events.push(...turn.events);
+        if(sample.pendingEncounter?.phase==='battle'){output.textContent='Battle joined. Practice complete.';return;}
+        if(!sample.pendingEncounter){
+          output.textContent=turn.events.map(e=>e.text).join(' ')+' Progress · '+turn.miles+' mi.';
+          return;
+        }
+        output.innerHTML=decisionHTML(sample);
+        output.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>show(rules.respond(sample,b.dataset.contact)));
+      }
+      show(result);
+    };
+    get('live').onclick=async()=>{
+      const name=choice.value;
+      if(!valid()||water.value!==current||!rules.encounters(current).includes(name))return;
+      d.close();
+      if(!await confirmDialog('Advance the campaign ship?',name+' replaces the next encounter roll. This spends a sailing day, including provisions, wages and weather. The result is saved.',{danger:true,okText:'Sail 1 Day'}))return;
+      if(valid()&&v.dayNumber===day&&state.active&&state.activeTab==='voyage')await advanceDay(name);
+    };
+    get('close').onclick=()=>d.close();
+    d.onclose=()=>d.remove();
+    document.body.appendChild(d);
+    d.showModal();
+  }
+
   function crewDialog(v){
     if(blocked()||v!==state.voyage||v.shipSank)return;
     const d=document.createElement('dialog');
@@ -3452,11 +3535,13 @@
       <div class="btnrow">
         ${!v.shipSank && tracking ? '<button class="ve-btn" id="vh-staff">Crew &amp; stores</button>' : ''}
         ${!tracking && !v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
+        ${window.GCCFleet?.canTestEncounters&&!v.finished&&!v.shipSank&&mmo?'<button class="ve-btn" id="vh-gm">GM encounters</button>':''}
         ${canTurn?`<button class="ve-btn" id="vh-makeport">${stopover?'Finish here':'Turn back to '+esc(home||'port')}</button>`:''}
         ${!underway&&!v.finished&&!v.shipSank&&!stopover?'<button class="ve-btn" id="vh-end">'+(v.dayNumber?'End voyage':'Cancel departure')+'</button>':''}
         ${pending.length?`<button class="ve-btn ve-chip" data-ve-jump="ledger">Accounts · ${pending.length} pending · ${pendingLabel}</button>`:''}
       </div>`;
     f.querySelector('#vh-advance')?.addEventListener('click', advanceDay);
+    f.querySelector('#vh-gm')?.addEventListener('click',()=>encounterTools(v));
     f.querySelector('#vh-until')?.addEventListener('click', sailUntilEvent);
     f.querySelector('#vh-makeport')?.addEventListener('click', makePortEarly);
     f.querySelector('#vh-staff')?.addEventListener('click',()=>crewDialog(v));
@@ -3479,6 +3564,13 @@
   // ── UI: ARCHIVE PANE RENDER ───────────────────────────────────────────────
   // The live day-by-day log now renders in the helm feed on the Voyage tab;
   // this pane holds completed/discarded voyages only.
+  function archiveWatches(record){
+    const rows=(record.log||[]).map(day=>{
+      const entries=(day.events||[]).filter(e=>['watch','encounter'].includes(e.type));
+      return entries.length?`<p><b>Day ${esc(day.day)} · ${esc(day.date)}</b><br>${entries.map(e=>esc(e.text)).join('<br>')}</p>`:'';
+    }).join('');
+    return rows?`<details class="ve-secondary"><summary>Checks & encounters</summary>${rows}</details>`:'';
+  }
   function renderLog(){
     const el = state.panelEl?.querySelector('#ve-log');
     if (!el) return;
@@ -3490,6 +3582,7 @@
         return `<div class="ve-log-day">
           <div class="ve-log-sub" style="color:#e8b840">${dest || 'Voyage'}${r.endReason === 'replaced' ? ' · <span style="color:#ff9944">replaced</span>' : ''}${sum.shipSank ? ' · <span style="color:#ff5544">sank</span>' : ''}</div>
           <div class="ve-log-sub">${esc(r.startDate || '')} → ${esc(r.endDate || '')} · ${sum.days || 0} days · ${milesText(sum.distanceCovered)} mi · ${esc(r.shipType || '')} (${esc(r.captain || '')})</div>
+          ${archiveWatches(r)}
           <div class="ve-log-sub">Settlement: ${(r.settlement?.posted || []).length} posted${pendingN ? ` · <span style="color:#ff9944">${pendingN} unposted</span>` : ''}</div>
         </div>`;
       }).join('')
@@ -3626,6 +3719,7 @@
   let localSetup;
   function restoreShip(data){
     if(sailing)sailing.stop=true;
+    document.getElementById('vh-tests')?.close();
     document.getElementById('wreck')?.close();
     document.getElementById('naval')?.close();
     if (data && !localSetup) localSetup=Object.fromEntries([...state.panelEl.querySelectorAll('#ve-pane-setup [id^="ve-"]')]

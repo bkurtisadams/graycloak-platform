@@ -1,4 +1,4 @@
-"""V17 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
+"""V18 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
 The fleet persistence boundary is in memory. Map routing, calendar, weather, economy
 and all dialog interactions use the shipped modules. Fix rolls to avoid encounters.
 """
@@ -212,6 +212,10 @@ with sync_playwright() as pw:
     assert switch_scale(1)['course']==before
     before=switch_scale(1)['ship']
     shorten_mouth(12)
+    if os.getenv('GM_EVENTS'):
+        click('#vh-staff')
+        p.fill('#vh-stores [name=load]', '600')
+        click('#vh-stores button.primary')
     click('#vh-advance')
     assert ev('GCCVoyage.state.voyage.dayNumber===1')
     assert not errors,errors
@@ -225,7 +229,36 @@ with sync_playwright() as pw:
     click('[data-tab=route]')
     assert not p.is_visible('#ve-addleg') and not p.is_visible('#ve-start')
     click('[data-tab=voyage]')
-    if os.getenv('CONTACT'):
+    assert '3/3 watches' in read('#ve-strip') and '14 / 14 / 14' in read('#ve-strip')
+    assert not p.locator('#vh-gm').count()
+    if os.getenv('GM_EVENTS'):
+        ev("()=>{GCCFleet.canTestEncounters=true}")
+        click('[data-tab=route]')
+        click('[data-tab=voyage]')
+        original=ev('JSON.stringify(GCCVoyage.state.voyage)')
+        click('#vh-gm')
+        p.select_option('#vt-water','lake')
+        assert p.is_disabled('#vt-live')
+        p.select_option('#vt-choice','Lake monster')
+        click('#vt-practice')
+        click('#vt-result [data-contact=fight]')
+        assert 'Battle joined' in read('#vt-result')
+        assert original==ev('JSON.stringify(GCCVoyage.state.voyage)')
+        p.select_option('#vt-water','river')
+        p.select_option('#vt-choice','Log jam')
+        click('#vt-live')
+        assert 'GM selection' in read('#ve-strip') and 'Log jam' in read('#ve-helm-footer')
+        assert ev('GCCVoyage.state.voyage.dayNumber===2')
+        original=ev('GCCVoyage.state.voyage.stores.rations')
+        assert original==560, original
+        ev('()=>{GCCFleet.active=JSON.parse(JSON.stringify(GCCFleet.active));GCCVoyage.restoreShip(GCCFleet.active)}')
+        check_layout('pending obstacle reloaded')
+        assert p.is_visible('[data-contact=detour]') and not p.is_visible('#vh-until')
+        click('[data-contact=detour]')
+        assert ev('!GCCVoyage.state.voyage.pendingEncounter && GCCVoyage.state.voyage.dayNumber===2')
+        assert original==ev('GCCVoyage.state.voyage.stores.rations')
+        print('resolved',read('#ve-feedback'))
+    elif os.getenv('CONTACT'):
         ev('()=>{Math.random=()=>0.01}')
         click('#vh-until')
         assert ev('GCCVoyage.state.voyage.dayNumber===2 && !!GCCVoyage.state.voyage.pendingEncounter')
@@ -272,6 +305,7 @@ with sync_playwright() as pw:
     click('#vh-end')
     click('[data-tab=log]')
     check_layout('archive')
+    assert 'Checks & encounters' in read('#ve-log')
     assert ev('GCCFleet.active.availableAt > GCCSession.minute() && GCCSession.minute()===(569*364+6)*1440+480')
     assert balance() == 1904 and '3 posted' in read('#ve-log')
     assert 'Dyvers' in read('#ve-position-dock')

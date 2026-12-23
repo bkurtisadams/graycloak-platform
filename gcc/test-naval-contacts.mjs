@@ -104,12 +104,51 @@ test('friendly pursuit can be broken off or completed',async()=>{
   assert.equal(v.pendingEncounter.phase,'alongside');
   assert.equal(dice().respond(v,'part').miles,28);
 });
-test('hazards and wrecks stay in the log without prompting for a battle',async()=>{
+test('quiet checks and the first hit record the actual d20 rolls',async()=>{
+  const quiet=await dice(.05,.55,.99).sailDay(ship(),{weather:sky,persistent:true});
+  assert.deepEqual(quiet.events.filter(e=>e.type==='watch').map(e=>e.roll),[2,12,20]);
   const v=ship();
-  const result=await dice(0,.51).sailDay(v,{weather:sky,persistent:true});
-  assert.equal(result.miles,40);
-  assert.match(result.events[0].text,/Sunken barge/);
-  assert.ok(!v.pendingEncounter);
+  const hit=await dice(.99,0,.51).sailDay(v,{weather:sky,persistent:true});
+  assert.deepEqual(hit.events.filter(e=>e.type==='watch').map(e=>e.roll),[20,1]);
+  assert.equal(v.pendingEncounter.kind,'obstruction');
+});
+test('sunken barge pauses without combat and the decision survives a reload',async()=>{
+  const v=await sight(.51);
+  assert.equal(sea.resolveBattle(v,'Won'),false);
+  const copy=JSON.parse(JSON.stringify(v)),rules=dice();
+  assert.equal(rules.respond(copy,'fight'),null);
+  assert.equal(rules.respond(copy,'detour').miles,20);
+  assert.equal(rules.respond(copy,'detour'),null);
+  assert.equal(dice(.99).respond(v,'pilot').miles,0);
+  assert.equal(v.dayNumber,1);
+});
+test('GM selection uses the right table and never fabricates a watch roll',async()=>{
+  const v=ship();
+  const result=await dice().sailDay(v,{weather:sky,persistent:true,selection:'Log jam'});
+  assert.equal(result.events[0].roll,null);
+  assert.equal(v.pendingEncounter.forced,true);
+  assert.equal(dice(0).respond(v,'pilot').miles,40);
+  assert.throws(()=>dice().watch('river',sky,[],'Lake monster'),/water type/);
+});
+test('salvage grants one day of supplies exactly once',async()=>{
+  const v=ship();v.stores={rations:17};v.legs[0].waterType='coastal';
+  const rules=dice();
+  await rules.sailDay(v,{weather:sky,persistent:true,selection:'Wreck (salvageable)'});
+  assert.equal(rules.respond(v,'salvage').miles,20);
+  assert.equal(v.stores.rations,27);
+  assert.equal(rules.respond(v,'salvage'),null);
+  assert.equal(v.stores.rations,27);
+});
+test('aid, charting and passing spend only the displayed time',async()=>{
+  for(const [waterType,selection,action,miles] of [
+    ['lake','Sunken ruins visible','mark',30],['lake','Sunken ruins visible','ignore',40],
+    ['coastal','Stranded sailors','aid',20],['lake','Fog bank (navigation hazard)','detour',20]
+  ]){
+    const v=ship();v.legs[0].waterType=waterType;
+    await dice().sailDay(v,{weather:sky,persistent:true,selection});
+    assert.equal(dice().respond(v,action).miles,miles);
+    assert.equal(v.pendingEncounter,null);
+  }
 });
 test('MMO movement and customs run once on arrival after a contact',async()=>{
   const v=await sight(.11);

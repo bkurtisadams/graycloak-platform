@@ -166,3 +166,13 @@ test('Sail Until Event includes log-only encounters, stopovers, and survivor rec
   assert.match(stop({portCall:{port:'Dyvers',departed:false}},{events:[]}),/Dyvers/);
   assert.match(stop({shipSank:true},{events:[]}),/survivor/);
 });
+test('time spent on an obstacle reduces both sail progress and downstream drift',async()=>{
+  const v={legs:[leg],currentLegIdx:0,milesOnLeg:0,distanceCovered:0,totalDistance:leg.distance,
+    dailySail:24,hullCurrent:34,hullMax:34,quality:'average',dayNumber:1,navSkill:15,crewMod:0};
+  const travel=m.passage(leg,p).at(0),rules=sea.createRules(()=>.69);
+  await rules.sailDay(v,{weather:{wind:{speed:25},precipitation:{}},travel,persistent:true,selection:'Log jam'});
+  assert.equal(v.distanceCovered,0);
+  assert.equal(rules.respond(v,'detour',{travel}).miles,25.5);
+  assert.equal(v.dayNumber,1);
+  assert.equal(v.distanceCovered,25.5);
+});
