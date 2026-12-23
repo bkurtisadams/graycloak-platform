@@ -973,7 +973,7 @@
           v.finished = v.currentLegIdx === v.legs.length;
           if (v.finished) v.arrivalDate = dateStr;
           beginPortCall(v, leg.to, { final:v.finished }, appraisal);
-          const text = `Arrived at ${leg.to}. ${v.finished ? 'Voyage complete. ' : ''}Review the port call and Voyage Ledger.`;
+          const text = `Arrived at ${leg.to}. ${v.finished ? 'Voyage complete. ' : ''}Review the port call and settle charges in Treasury.`;
           arrival = { day:v.dayNumber, date:dateStr, type:'arrival', text };
           events.push({ type:'port', text });
         }

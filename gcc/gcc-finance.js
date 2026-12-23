@@ -544,7 +544,8 @@
     openPanel();
   }
 
-  function openPanel(){
+  function openPanel(tab){
+    if(tab==='ledger'){ui.activeTab='ledger';ui.ledgerFilter='all';}
     injectStyles();
     if (ui.panel) ui.panel.remove();
     ui.panel = document.createElement('section');

@@ -367,7 +367,7 @@ fixedWeather = fair;
 section('v0.13.0 helm (source + behavior)');
 const src3 = readFileSync(new URL('./gcc-voyage.js', import.meta.url), 'utf8');
 ok(/function renderHelmStrip/.test(src3) && /function renderHelmFeed/.test(src3) && /function renderHelmFooter/.test(src3), 'helm renderers present');
-ok(/id="ve-helm-footer"/.test(src3) && /data-tab="log">Archive</.test(src3), 'footer element + Archive tab');
+ok(/id="ve-helm-footer"/.test(src3) && /data-tab="log">Log</.test(src3), 'footer element + Log tab');
 ok(/gcc:voyage:feed/.test(src3) && /GCCTableFeed\?\.postText\?\./.test(src3), 'table-feed mirror contract');
 ok(/VOYAGE_VERSION = '\d+\.\d+\.\d+'/.test(src3) && /ve-ver/.test(src3), 'panel shows module version');
 v12 = makeVoyage({milesOnLeg:110});

@@ -382,7 +382,7 @@
     manifest.updatedAt = new Date().toISOString();
     saveStore();
     if(window.GCCFleet?.active) GCCFleet.economyChanged();
-    toast(`Bought ${loads} load(s) ${type.name} and posted ${gp(total)} to Finance.`);
+    toast(`Bought ${loads} load${loads===1?'':'s'} of ${type.name} for ${gp(total)}.`);
     queueRender();
   }
 
@@ -438,7 +438,7 @@
     manifest.updatedAt = new Date().toISOString();
     saveStore();
     if(window.GCCFleet?.active) GCCFleet.economyChanged();
-    toast(`Sold ${loads} load(s) ${type.name} and posted ${gp(net)} to Finance.`);
+    toast(`Sold ${loads} load${loads===1?'':'s'} of ${type.name} for ${gp(net)} after customs.`);
     queueRender();
   }
 
@@ -471,7 +471,7 @@
           <div class="vc-lot-meta"><span>base ${gp(type.baseGp)}</span><span>sells here ~${gp(sell)}</span><span>${avail} load${avail===1?'':'s'} avail</span></div>
         </div>
         <div class="vc-lot-act">
-          <input class="ve-input vc-qty" data-vc-buy-qty="${esc(id)}" type="number" min="0" max="${esc(avail)}" value="1">
+          <input class="ve-input vc-qty" aria-label="Loads of ${esc(type.name)} to buy" data-vc-buy-qty="${esc(id)}" type="number" min="1" max="${esc(avail)}" value="1">
           <button class="ve-btn vc-inline" data-vc-buy="${esc(id)}"${avail ? disabled : ' disabled'}>Buy &amp; Post</button>
         </div>
       </div>`;
@@ -497,7 +497,7 @@
           <div class="vc-lot-meta"><span>sell ${gp(unit)}/load</span><span>customs ${gp(customs)}</span><span>net ${gp(net)}</span></div>
         </div>
         <div class="vc-lot-act">
-          <input class="ve-input vc-qty" data-vc-sell-qty="${esc(lot.id)}" type="number" min="0" max="${Number(lot.loads || 0)}" value="${Number(lot.loads || 0)}">
+          <input class="ve-input vc-qty" aria-label="Loads of ${esc(type.name)} to sell" data-vc-sell-qty="${esc(lot.id)}" type="number" min="1" max="${Number(lot.loads || 0)}" value="${Number(lot.loads || 0)}">
           <button class="ve-btn vc-inline" data-vc-sell="${esc(lot.id)}"${disabled}>Sell &amp; Post</button>
         </div>
       </div>`;
@@ -548,28 +548,21 @@
           : '';
 
     return `
-      <div class="vc-head"><b>📦 Port Markets + Cargo Manifest</b><span class="vc-pill">${window.GCCFleet?.active?'Campaign':'Local'}</span></div>
-      <div class="vc-muted">Rules baseline: 1 cargo load = ${LOAD_CN.toLocaleString()} cn. Purchases and sales post explicitly to Finance.</div>
-      <div class="vc-summary-grid">
-        <div><b>${esc(asset?.name || 'Ship')}</b><span>asset</span></div>
-        <div><b>${esc(info.label || info.port || 'No port')}</b><span>${esc(market?.rank || (info.underway ? 'underway' : 'market'))}</span></div>
-        <div><b>${holdUsed} / ${Number(manifest.holdCapacityLoads || 0)}</b><span>loads used</span></div>
-        <div><b>${gp(values.netValue)}</b><span>est. net cargo</span></div>
-      </div>
-      <div class="vc-muted">Venture: <b>${esc(venture?.name || '-')}</b> · Ledger: <b>${esc(accountLabel)}</b>${market ? ` · Customs on sale: <b>${pct(effectiveCustoms(info.port))}</b>` : ''}</div>
-      ${window.GCCFleet?.active?`<div class="vc-muted">Treasury · ${gp(venture.treasuryGp)} · ${esc(currentGameDate())}</div>`:''}
-      ${window.GCCFleet?.active?'<div class="ve-row"><button class="ve-btn" data-vf-treasury>Manage treasury</button><button class="ve-btn" data-vf-books>View ledger</button></div>':''}
+      <div class="ship-line"><b>${esc(info.port||info.label)} · ${holdUsed} / ${manifest.holdCapacityLoads} loads</b>
+        <button class="ve-btn" data-vf-treasury>Treasury</button></div>
+      <div class="vc-muted">${holdFree} free · ${gp(finance.getBalance(account.type,account.id))} available${market?' · '+pct(effectiveCustoms(info.port))+' customs on sales':''}</div>
+      <div class="vc-muted">Buy and Sell update the treasury immediately.</div>
       <div class="vc-warning" role="status" hidden></div>
       ${blocked}
-      <details class="vc-section" open>
-        <summary>Cargo hold</summary>
+      <details class="vc-section">
+        <summary>Hold settings</summary>
         <div class="vc-hold-row">
           <label class="ve-lbl">Hold Capacity (loads)<input class="ve-input" id="vc-hold-capacity" type="number" min="${holdUsed}" value="${Number(manifest.holdCapacityLoads || 0)}"></label>
           <div class="vc-muted vc-hold-note">Used ${holdUsed}, free ${holdFree}. One load is ${LOAD_CN.toLocaleString()} cn. Capacity defaults to the vessel type.</div>
           <button class="ve-btn vc-inline" data-vc-save-hold>Save Hold</button>
         </div>
       </details>
-      <details class="vc-section" open>
+      <details class="vc-section" ${blocked?'hidden':'open'}>
         <summary>Buy cargo at ${esc(info.port || 'port')}</summary>
         ${market ? `<div class="vc-muted">${esc(market.moorageNote || '')}</div>` : ''}
         <div class="vc-lots">${marketRowsHtml(info, manifest)}</div>
@@ -633,6 +626,24 @@
     setTimeout(() => { renderQueued = false; render(); }, 0);
   }
 
+  function quote(input){
+    const buying=input.hasAttribute('data-vc-buy-qty');
+    const button=input.nextElementSibling;
+    const info=tradePortInfo(), m=currentManifest(), account=selectedAccount();
+    const balance=financeApi().getBalance(account.type,account.id);
+    const id=buying?input.dataset.vcBuyQty:m.cargo.find(l=>l.id===input.dataset.vcSellQty)?.cargoId;
+    const qty=Number(input.value), total=price(info.port,id,buying?'buy':'sell')*qty;
+    const net=buying?-total:total-customsGp(info.port,total);
+    const error=info.underway||!knownPort(info.port)||!financeReady()?'Trade locked':
+      !Number.isSafeInteger(qty)||qty<1?'Whole loads only':
+      qty>Number(input.max)?(Number(input.max)?'Max '+input.max:'Sold out'):
+      buying&&qty>freeLoads(m)?'Needs hold space':
+      buying&&total>balance?'Needs '+gp(total-balance)+' more':'';
+    button.disabled=!!error;
+    button.textContent=error||((buying?'Buy · ':'Sell · ')+gp(Math.abs(net)));
+    button.title=error||'Balance after trade · '+gp(balance+net);
+  }
+
   function render(){
     injectStyles();
     const panel = $('#voyage-panel');
@@ -653,7 +664,11 @@
     const html = cardHtml();
     if (card.__vcHtml !== html){
       card.__vcHtml = html;
+      const open=Array.from(card.querySelectorAll('details')).map(d=>d.open);
       card.innerHTML = html;
+      card.querySelectorAll('details').forEach((d,i)=>{if(!d.hidden && i!==1 && open[i]!=null)d.open=open[i];});
+      card.querySelectorAll('.vc-qty').forEach(quote);
+      window.GCCVoyage?.refreshShip?.();
     }
   }
 
@@ -692,6 +707,7 @@
   }
 
   function toast(msg){
+    if(voyageApi()?.state?.active && voyageApi().notice)return voyageApi().notice(msg);
     if (typeof window.showToast === 'function') window.showToast(msg);
     else {
       const node=document.querySelector('#gcc-voyage-cargo-card [role=status]');
@@ -701,6 +717,7 @@
   }
 
   function init(){
+    document.addEventListener('input',e=>{if(e.target.matches?.('#voyage-panel .vc-qty'))quote(e.target);});
     injectStyles();
     document.addEventListener('click', handleClick, true);
     document.addEventListener('gcc:finance:changed', queueRender);

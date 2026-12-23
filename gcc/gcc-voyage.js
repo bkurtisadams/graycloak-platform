@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.27.0 — Voyage V13, playthrough fixes
+// gcc-voyage.js v0.28.0 — Voyage V14, ship management and treasury workflow
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.27.0 loaded');
+  LOG('gcc-voyage.js v0.28.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.27.0';
+  const VOYAGE_VERSION = '0.28.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -782,7 +782,7 @@
     f.queued = true;
     saveVoyageState();
     renderVoyagePane();
-    setStatus(`Harbor fees queued to the Voyage Ledger — ${f.entrance + f.moorage + f.pilot} gp.`);
+    setStatus(`Harbor fees queued to the Treasury — ${f.entrance + f.moorage + f.pilot} gp.`);
   }
   function attemptSmuggle(){
     const v = state.voyage, pc = v?.portCall;
@@ -1559,6 +1559,74 @@
         font-size:14px; text-anchor:middle; dominant-baseline:central;
         fill:#ffeebb; stroke:#1a0f03; stroke-width:.4; paint-order:stroke;
       }
+      /* Ship management */
+      #voyage-panel[data-view] :is(.ve-strip-row,.day,.ve-hud .k,.ve-hud .v,.ve-hud small,.ve-banner,.ve-portcall,.pc-hdr,.ve-daycard,.ve-portstrip-lbls,.ve-feed,.ve-log-day,.ve-tl-stop,.ve-tl-leg,.ve-tl-meta,.ve-log-day div,.ve-feed div,.ve-legs div) {font:14px/1.4 system-ui!important}
+      #voyage-panel[data-view] :is(.ve-hud .k,.ve-strip-row>span:first-child,.ve-portstrip-lbls,.ve-feed>div,.ve-legs>div) {color:#e3c487!important}
+      #voyage-panel[data-view] :is(.ve-strip,.ve-banner) {position:static}
+      #voyage-panel[data-view] :is(.ve-banner,.pc-row) {flex-wrap:wrap}
+      #voyage-panel[data-view] :is(.ve-banner,.pc-row) .ve-btn {width:auto;font-size:14px!important}
+      #voyage-panel[data-view] :is(.ve-banner>span,.pc-row .tx) {min-width:145px}
+      #voyage-panel[data-view] .vc-lot-act .vc-qty {width:66px}
+      #voyage-panel[data-view] .vc-lot-act {margin-left:0}
+      #voyage-panel[data-view] .vc-lot-main {flex-basis:224px}
+      #voyage-panel[data-view] .vc-lot {padding:10px 0}
+      #voyage-panel[data-view] .vc-lot-title {flex-wrap:wrap}
+      #voyage-panel[data-view] .ship-stats span:first-child {flex:none}
+      #voyage-panel[data-view] .vf-pending-controls {display:flex;flex-wrap:wrap;gap:6px}
+      #voyage-panel[data-view] .vf-pending-controls > * {flex:1 1 90px}
+      #voyage-panel[data-view] .vf-pending-controls button {margin:0}
+      #voyage-panel[data-view] #ve-pane-voyage {scroll-behavior:auto}
+      #voyage-panel[data-view] #ve-helm-footer .btnrow button {min-width:78px}
+      #voyage-panel[data-view] .ve-hud {grid-template-columns:repeat(3,minmax(0,1fr))}
+      #voyage-panel[data-view] .ve-hud small {display:block}
+      #voyage-panel[data-view] .ve-strip-row {flex-wrap:wrap}
+      #voyage-panel[data-view] .ve-portstrip-lbls {gap:6px}
+      #voyage-panel[data-view] .ve-portstrip-lbls span {white-space:normal}
+      #voyage-panel[data-view] .ve-strip .ve-help {margin-bottom:0}
+      #voyage-panel[data-view] [data-vf-form] label {display:block}
+      #voyage-panel[data-view] .ve-input,#voyage-panel[data-view] .ve-select {line-height:1.25}
+      /* Each view shares the campaign lock on the voyage pane. */
+      #voyage-panel:not([data-view="voyage"]) #ve-voyage-body,
+      #voyage-panel:not([data-view="market"]) #gcc-voyage-cargo-card,
+      #voyage-panel:not([data-view="treasury"]) :is(#gcc-voyage-finance-voyage,#gcc-voyage-finance-settlement),
+      #voyage-panel [hidden], #voyage-panel #vs-status:empty {display:none!important}
+      #voyage-panel[data-view] {font:14px/1.4 system-ui,sans-serif;overflow-wrap:anywhere;background:#19130d}
+      #voyage-panel .ve-tabs {display:grid;grid-template-columns:repeat(6,1fr)}
+      #voyage-panel .ve-tabs .ve-tab {font:600 14px system-ui;letter-spacing:0;text-transform:none;padding:10px 1px;color:#e0cfaa}
+      #voyage-panel .ve-tabs .ve-tab.active {background:#49351b;color:#ffdb82;border-bottom:3px solid #edb74f}
+      #voyage-panel :is(button,input,select,summary):focus-visible {outline:2px solid #ffde85;outline-offset:-2px}
+      #voyage-panel .ve-hdr {font: bold 17px Georgia,serif}
+      #voyage-panel .ve-ver {font-size:12px;color:#d8bf94}
+      #voyage-panel #ve-feedback:not(:empty) {padding:8px 12px;color:#fff2cc;background:#42351d;border-left:4px solid #eeb851;max-height:15vh;overflow:auto}
+      #voyage-panel .ship-line,#voyage-panel .prep-step {display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+      #voyage-panel .ship-line :is(b,strong),#voyage-panel h3 {font:bold 18px Georgia,serif;color:#ffda88}
+      #voyage-panel h3 {margin:12px 0}
+      #voyage-panel .prep-step {padding:10px 0;border-bottom:1px solid #534125}
+      #voyage-panel .prep-step span:first-child {flex:1;min-width:90px}
+      #voyage-panel .prep-step button {min-width:128px}
+      #voyage-panel .ship-line button,#voyage-panel .prep-step button {width:auto;margin:0}
+      #voyage-panel[data-view] .ve-btn,#voyage-panel[data-view] .ve-close {font:600 14px/1.25 system-ui;letter-spacing:0;min-height:36px;padding:6px 10px}
+      #voyage-panel[data-view] button:disabled {opacity:.7;cursor:not-allowed}
+      #voyage-panel[data-view] .ve-btn.primary:enabled {background:#edbd62;color:#251703;border-color:#ffdb96}
+      #voyage-panel[data-view] .ve-btn.primary:enabled:hover {background:#ffdb96}
+      #voyage-panel[data-view] :is(.ve-input,.ve-select) {font:16px system-ui;min-height:38px;max-width:100%;box-sizing:border-box}
+      #voyage-panel[data-view] :is(.ve-help,.ve-lbl,.ve-status,.vf-muted,.vc-muted,.vc-warning,.vc-lot-meta,.vc-lot-sub,.vc-section summary,.vc-lot-title b,.vc-lot-price,.vc-profit,.vc-loss,.ve-log-sub,.ve-legs,.vf-pending,#vs-status) {font:14px/1.4 system-ui!important;text-transform:none;letter-spacing:0}
+      #voyage-panel[data-view] :is(.ve-help,.ve-lbl,.vf-muted,.vc-muted,.vc-lot-meta,.vc-lot-sub) {color:#e2cda7}
+      #voyage-panel[data-view] :is(.vc-card,.vf-card) {font:14px/1.4 system-ui;margin:8px;padding:12px}
+      #voyage-panel[data-view] .vc-section summary {padding:8px 0;color:#ffde93;font-weight:bold!important}
+      #voyage-panel .money-fields {display:grid;grid-template-columns:1.25fr 1fr;gap:8px;margin-bottom:8px}
+      #voyage-panel .money-fields label {min-width:0}
+      #voyage-panel [data-preview] {margin-top:8px;color:#ffda88}
+      #voyage-panel .vc-lot-act {max-width:100%;flex-wrap:wrap}
+      #voyage-panel[data-view] .vc-lot-act button {white-space:normal}
+      @container voyage-panel (max-width:480px){
+        #voyage-panel .ve-tabs {grid-template-columns:repeat(3,1fr)}
+        #voyage-panel .ve-row {flex-wrap:wrap}
+        #voyage-panel .ve-row > * {flex-basis:115px}
+        #voyage-panel .ship-line {gap:5px}
+        #voyage-panel[data-view] .ve-btn {min-height:40px}
+        #voyage-panel[data-view] :is(.vc-card,.vf-card) {padding:8px;margin:3px}
+      }
       #voyage-overlay .voyage-port {
         fill:#44aadd; stroke:#1a0f03; stroke-width:.5;
       }
@@ -1572,17 +1640,20 @@
     p.id = 'voyage-panel';
     p.innerHTML = `
       <div class="ve-hdr">
-        <span>⚓ Voyage Simulator <span class="ve-ver">v${VOYAGE_VERSION}</span></span>
+        <span>⚓ <span id="ve-title">Voyage Simulator</span> <span class="ve-ver">v${VOYAGE_VERSION}</span></span>
         <button class="ve-close" title="Exit (Esc)">✕</button>
       </div>
       <div class="ve-tabs">
-        <button class="ve-tab active" data-tab="setup">Setup</button>
+        <button class="ve-tab" data-tab="voyage">Overview</button>
         <button class="ve-tab" data-tab="route">Route</button>
-        <button class="ve-tab" data-tab="voyage">Voyage</button>
-        <button class="ve-tab" data-tab="log">Archive</button>
+        <button class="ve-tab" data-tab="market">Market</button>
+        <button class="ve-tab" data-tab="treasury">Treasury</button>
+        <button class="ve-tab" data-tab="log">Log</button>
+        <button class="ve-tab active" data-tab="setup">Setup</button>
       </div>
       <div id="vs-status" role="status" style="font:12px Georgia,serif;color:#ebca81;padding:3px 12px;overflow-wrap:anywhere"></div>
       <div class="ve-position-dock" id="ve-position-dock"></div>
+      <div id="ve-feedback" role="status" aria-live="polite"></div>
       <div class="ve-pane active" id="ve-pane-setup">${setupPaneHTML()}</div>
       <div class="ve-pane" id="ve-pane-route">${routePaneHTML()}</div>
       <div class="ve-pane" id="ve-pane-voyage">${voyagePaneHTML()}</div>
@@ -1635,6 +1706,12 @@
     wireRoutePane();
     renderPositionHeader();
     wireVoyagePane();
+    p.addEventListener('click',e=>{
+      const tab=e.target.closest('[data-go]')?.dataset.go;
+      if(tab)setActiveTab(tab);
+    });
+    document.addEventListener('gcc:finance:changed',()=>queueMicrotask(refreshShip));
+    setActiveTab(window.GCCFleet?.active||state.voyage?'voyage':'setup');
   }
 
   // Setup tab: captain, ship, crew, and departure date only.
@@ -1732,7 +1809,7 @@
     const waterOpts = WATER_TYPES.map(w => `<option value="${w.id}">${esc(w.label)}</option>`).join('');
 
     return `
-      <div class="ve-help">Legs are pathfound through painted water between any two ports; distance is measured along the route at ${MILES_PER_HEX} mi/hex. Estimates are for planning only. Sailing requires a continuous water or river route. All leg distances stay editable.</div>
+      <div class="ve-help">Choose the next stop and add a leg for each port. Sailing requires a continuous water or river route.</div>
 
       <div class="ve-row">
         <div>
@@ -1884,6 +1961,33 @@
     </div>`;
   }
 
+  function notice(text){
+    const node=state.panelEl?.querySelector('#ve-feedback');
+    if(node && node.textContent!==text)node.textContent=text;
+  }
+
+  function refreshShip(){
+    if(!state.panelEl || !window.GCCFleet?.active)return;
+    renderPositionHeader();
+    if(!state.voyage && state.activeTab==='voyage')renderVoyagePane();
+  }
+
+  function preparation(){
+    const ship=GCCFleet.active, a=ship.asset, hold=holdAppraisal();
+    const balance=window.GCCFinance?.getBalance('venture',a.linkedVentureId)||0;
+    const route=state.routeLegs.map(l=>l.to).join(' → ');
+    const crew=a.voyageCondition?.crewRequired?a.voyageCondition.crewAboard:(ship.setup?.complement||state.panelEl.querySelector('#ve-complement')?.value);
+    const captain=ship.setup?.capt||a.captain||state.panelEl.querySelector('#ve-capt')?.value;
+    const row=(done,label,tab,action)=>`<div class="prep-step"><span>${done?'✓':'○'} &nbsp;${esc(label)}</span><button class="ve-btn" data-go="${tab}">${action}</button></div>`;
+    return `<h3>Prepare for departure</h3>
+      <div class="prep-step ship-stats"><span>Hull <b>${esc(String(a.conditionPct??'—'))}%</b></span><span>Crew <b>${esc(String(crew||'Unspecified'))}</b></span><span>Cargo <b>${hold.loads} / ${hold.capacity} loads</b></span></div>
+      ${row(true,'Registered · '+(captain?'Captain '+captain:a.name),'setup','Ship setup')}
+      ${row(balance>0,balance?'Treasury funded':'Empty treasury','treasury',balance?'Manage funds':'Fund ship')}
+      ${row(hold.loads>0,hold.loads?'Cargo aboard':'Empty hold','market',hold.loads?'Manage cargo':'Buy cargo')}
+      ${row(!!route,route||'Choose a destination','route',route?'Review route':'Plan route')}
+      <p>Funding and trade are optional. To sail, choose a stop on Route, add the leg and select Start Voyage.</p>`;
+  }
+
   function renderPositionHeader(){
     const dock = state.panelEl?.querySelector('#ve-position-dock');
     if (!dock) return;
@@ -1891,12 +1995,22 @@
     if(route)route.disabled=shipLost();
     const settings=state.panelEl.querySelector('#ve-sailing-options');
     if(settings)settings.hidden=shipLost()&&!!window.GCCFleet?.active;
-    dock.innerHTML = positionHeaderHTML();
+    const a=window.GCCFleet?.active?.asset;
+    const title=state.panelEl.querySelector('#ve-title');
+    if(title)title.textContent=a?'Ship Management':'Voyage Simulator';
+    if(!a){dock.innerHTML=positionHeaderHTML();return;}
+    const v=state.voyage;
+    if(v)updateVoyageLocation('position-header');
+    const loc=v && voyageCurrentLocation(v);
+    const where=shipLost()?'Lost at sea':loc?.mode==='underway'?loc.label||'Underway':'In port · '+(loc?.port||a.location);
+    const balance=window.GCCFinance?.getBalance?.('venture',a.linkedVentureId);
+    dock.innerHTML=`<div class="ship-line"><div><b>${esc(a.name)}</b> · ${esc(where)}</div><strong>${balance?.toLocaleString()??'—'} gp</strong>
+      ${shipLost()?'':'<button class="ve-btn" data-ve-pos-action="center">Center map</button>'}</div>`;
   }
 
   function centerMapOnShip(){
     const v = state.voyage;
-    const pos = v ? (voyageCurrentLocation(v)?.currentHex || shipHexPosition()) : portHex(state.panelEl?.querySelector('#ve-from')?.value || '');
+    const pos = v ? (voyageCurrentLocation(v)?.currentHex || shipHexPosition()) : portHex(window.GCCFleet?.active?.asset.location || state.panelEl?.querySelector('#ve-from')?.value || '');
     if (!pos){ setStatus('No ship position is available to center on yet.', 'warn'); return; }
     if (typeof centerOnHex === 'function'){
       centerOnHex(pos.col, pos.row);
@@ -2075,12 +2189,30 @@
   // ── UI: TABS ──────────────────────────────────────────────────────────────
   function setActiveTab(tab){
     if(tab==='route'&&shipLost())tab='voyage';
+    const changed=state.activeTab!==tab;
+    if(changed)notice('');
     state.activeTab = tab;
     renderPositionHeader();
     const p = state.panelEl;
     p.querySelectorAll('.ve-tab').forEach(t => t.classList.toggle('active', t.dataset.tab===tab));
     p.querySelectorAll('.ve-pane').forEach(el => el.classList.remove('active'));
-    p.querySelector('#ve-pane-'+tab)?.classList.add('active');
+    // Keep all three views inside the same campaign save/conflict lock.
+    const shared=['market','treasury','voyage'].includes(tab);
+    const pane=p.querySelector('#ve-pane-'+(shared?'voyage':tab));
+    p.dataset.view=tab;
+    pane?.classList.add('active');
+    if(changed && pane)pane.scrollTop=0;
+    if(tab==='voyage' && window.GCCFleet?.active && (state.voyage?.pendingEncounter||state.voyage?.recovery))notice('Resolve the encounter or recovery below before continuing.');
+    p.querySelectorAll('.ve-tab').forEach(t=>t.setAttribute('aria-pressed',String(t.dataset.tab===tab)));
+    if(tab==='market'){
+      if(window.GCCVoyageCargo)window.GCCVoyageCargo.render();
+      else notice('Market unavailable. Reload the map to load the cargo module.');
+    }
+    if(tab==='treasury'){
+      if(window.GCCVoyageFinance)window.GCCVoyageFinance.render();
+      else notice('Treasury unavailable. Reload the map to load Finance.');
+    }
+    if(tab==='route' && state.voyage && window.GCCFleet?.active)notice('A voyage is active. Return to Overview to advance or end it.');
     if (tab==='route') renderLegsUI();   // ETAs track ship speed edits on Setup
     if (tab==='log') renderLog();
     if (tab==='voyage') renderVoyagePane();
@@ -2144,6 +2276,10 @@
   function renderLegsUI(){
     const list = state.panelEl.querySelector('#ve-legs');
     if (!list) return;
+    for(const id of ['ve-start','ve-clearroute']){
+      const button=state.panelEl.querySelector('#'+id);
+      if(button)button.disabled=!state.routeLegs.length || !!(id==='ve-start' && window.GCCFleet?.active && state.voyage);
+    }
     if (!state.routeLegs.length){
       list.innerHTML = '<div style="color:#8b6e45;font-style:italic;font-size:11px;padding:6px">No sailing plan yet. Pick a start port and next stop, then Add Leg. Add more legs to chain stopovers.</div>';
       return;
@@ -2214,7 +2350,7 @@
 
   function setStatus(msg, cls=''){
     const el = state.panelEl?.querySelector('#ve-status');
-    if (state.activeTab === 'voyage' && cls && typeof showToast === 'function') showToast(msg);
+    if(state.panelEl)notice(msg);
     if (el){ el.textContent = msg; el.style.color = cls==='warn' ? '#ff9944' : cls==='err' ? '#ff5544' : '#c8a96e'; }
   }
 
@@ -2288,7 +2424,7 @@
     renderLegsUI();
     renderRouteOverlay();
     if (overlayVoyage()){
-      setStatus('Planned route cleared. The active voyage\u2019s course stays on the map until it ends (End Voyage on the Voyage tab).');
+      setStatus('Planned route cleared. The active voyage\u2019s course stays on the map until it ends (End voyage on Overview).');
     } else {
       setStatus('Route cleared.');
     }
@@ -2305,7 +2441,7 @@
       const pending = unpostedSettlementItems(state.voyage);
       const pendingLabel = pendingText(pending);
       const pendTxt = pending.length
-        ? ` It has ${pending.length} unposted settlement item${pending.length===1?'':'s'} (${pendingLabel}) — post them in the Voyage Ledger first, or they are archived unposted.`
+        ? ` It has ${pending.length} unposted settlement item${pending.length===1?'':'s'} (${pendingLabel}) — post them in the Treasury first, or they are archived unposted.`
         : '';
       if (!state.voyage.finished){
         if (!(await confirmDialog('Replace active voyage',
@@ -2432,10 +2568,7 @@
     renderShip();
     renderTrailOverlay();
     renderVoyagePane();
-    // Auto-switch to Log if an interesting event happened
-    if (entry.events.some(e => ['port','damage','encounter'].includes(e.type))){
-      // Stay on voyage tab but re-render log in background
-    }
+    if(state.activeTab==='voyage')state.panelEl?.querySelector('#ve-pane-voyage')?.scrollTo?.(0,0);
   }
 
   async function advanceMany(n){
@@ -2446,13 +2579,14 @@
       // fire per port; sailing through a stopover skips the economic beat.
       const portEvt = entry.events.find(e => e.type === 'port');
       if (portEvt){
-        setStatus(`Halted: ${portEvt.text}`);
+        notice('');
         break;
       }
     }
     renderShip();
     renderTrailOverlay();
     renderVoyagePane();
+    if(state.activeTab==='voyage')state.panelEl?.querySelector('#ve-pane-voyage')?.scrollTo?.(0,0);
   }
 
   async function endVoyage(){
@@ -2468,7 +2602,7 @@
     const plan=state.voyage.shipSank?'The vessel remains lost.':campaignShip?'The next route starts at the arrival port.':'The planned itinerary remains.';
     const vPayNote=state.voyage.stores?.earned && state.voyage.assetId?'Unpaid crew wages carry forward. ':'';
     const msg = pending.length
-      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendingLabel}) are still unposted — post them from the Voyage Ledger first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
+      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendingLabel}) are still unposted — post them from the Treasury first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
       : 'The voyage log and settlement are saved to the archive. '+plan;
     if (!(await confirmDialog('End voyage', msg, { okText:'End Voyage', danger: pending.length > 0 }))) return;
     if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
@@ -2492,7 +2626,7 @@
   // planned destination. Mid-leg, the ship comes about and sails back
   // (charged at dailySail, min 1 day). Remaining legs are abandoned but
   // kept on the voyage for the record; pending settlement items survive so
-  // the Voyage Ledger can post repairs/fees at that port before End Voyage.
+  // the Treasury can post repairs/fees at that port before End Voyage.
   async function makePortEarly(){
     if (blocked()) return;
     const v = state.voyage;
@@ -2579,7 +2713,7 @@
     renderRouteOverlay();
     renderVoyagePane();
     renderLog();
-    setStatus(`Made port at ${port}. Post settlement in the Voyage Ledger, then End Voyage to archive.`);
+    setStatus(`Made port at ${port}. Post settlement in the Treasury, then End Voyage to archive.`);
   }
 
   // ── UI: VOYAGE PANE RENDER ────────────────────────────────────────────────
@@ -2594,7 +2728,7 @@
       body.innerHTML = shipLost()
         ? '<div class="ve-status">'+esc(GCCFleet.active.survivorReport||'Lost at sea. Review the ledger or archive.')+'</div>'
         : window.GCCFleet?.active
-        ? '<div class="ve-status">'+esc(GCCFleet.active.asset.name)+' · '+esc(GCCFleet.active.asset.location)+' · Trade here or plan a sailing on Route.</div>'
+        ? preparation()
         : '<div class="ve-status">No active voyage. Build a sailing plan on the Route tab.</div>';
       state.feedKey = null;
       renderHelmFooter();
@@ -2705,12 +2839,12 @@
     if (!alert){ slot.innerHTML = ''; return; }
     const gold = ['arrival','madeport'].includes(alert.kind);
     const jump = ['mast','leak','arrival','madeport'].includes(alert.kind)
-      ? `<button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Ledger</button>` : '';
+      ? `<button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Treasury</button>` : '';
     slot.innerHTML = `
       <div class="ve-banner ${gold?'gold':''}">
         <span style="flex:1">${gold?'⚓':'⚠'} ${esc(alert.text)}</span>
         ${jump}
-        <button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-ack="${esc(alert.id)}">✕</button>
+        <button class="ve-btn" style="font-size:9px;padding:2px 8px" aria-label="Dismiss alert" data-ve-ack="${esc(alert.id)}">✕</button>
       </div>`;
     slot.querySelector('[data-ve-ack]')?.addEventListener('click', e => {
       const a = (v.alerts || []).find(x => x.id === e.target.dataset.veAck);
@@ -2729,13 +2863,8 @@
     jumpToCard(shipLost()?'ledger':'market');
   }
   function jumpToCard(which){
-    const pane = state.panelEl?.querySelector('#ve-pane-voyage');
-    const target = which === 'market'
-      ? pane?.querySelector('#gcc-voyage-cargo-card')
-      : pane?.querySelector('#gcc-voyage-finance-settlement') || pane?.querySelector('#gcc-voyage-finance-voyage');
-    if (!target){ setStatus(which === 'market' ? 'Port market unavailable — cargo module not loaded.' : 'Voyage Ledger unavailable — finance module not loaded.', 'warn'); return; }
-    target.scrollIntoView({ behavior:'smooth', block:'start' });
-    target.classList.remove('ve-flash'); void target.offsetWidth; target.classList.add('ve-flash');
+    setActiveTab(which==='market'?'market':'treasury');
+    if(which==='ledger')state.panelEl.querySelector('#gcc-voyage-finance-settlement')?.scrollIntoView({block:'nearest'});
   }
 
   function renderPortCall(v){
@@ -2767,7 +2896,7 @@
         ${customsRow}
         ${row(false, `Trade — market open at ${esc(pc.port)}`, `<button class="ve-btn" data-pc="market">Open market</button>`)}
         ${dmg > 0 || repairItems.length
-          ? row(false, `Repairs — ${dmg} HP damaged${repairItems.length ? ` · ${repairItems.length} repair item${repairItems.length===1?'':'s'} (${repairGp} gp) unposted` : ''}`, `<button class="ve-btn" data-pc="ledger">Ledger</button>`)
+          ? row(false, `Repairs — ${dmg} HP damaged${repairItems.length ? ` · ${repairItems.length} repair item${repairItems.length===1?'':'s'} (${repairGp} gp) unposted` : ''}`, `<button class="ve-btn" data-pc="ledger">Treasury</button>`)
           : row(true, 'Repairs — hull sound')}
         ${pc.final
           ? row(false, v.endedAtPort ? 'Voyage ended here — settle up, then archive' : 'Voyage complete — settle up, then archive', `<button class="ve-btn danger" data-pc="end">End voyage</button>`)
@@ -2800,7 +2929,7 @@
     const w = e.weather || {}, wind = w.wind || {}, precip = w.precipitation || {};
     const evts = (e.events || []).map(x => `<div class="dc-evt ${esc(x.type)}">${esc(x.text)}</div>`).join('');
     const actions = types.includes('port')
-      ? `<div class="dc-actions"><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Ledger</button><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="market">Market</button></div>` : '';
+      ? `<div class="dc-actions"><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="ledger">Treasury</button><button class="ve-btn" style="font-size:9px;padding:2px 8px" data-ve-jump="market">Market</button></div>` : '';
     return `<div class="ve-daycard ${sev} ${isLatest?'':'old'}" data-day="${e.day}">
       <div class="dc-hdr"><b>Day ${e.day} · ${esc(e.date)}</b><span>${milesText(e.miles)} mi · ${milesText(e.distTotal)} total</span></div>
       <div class="dc-wx">${esc(wind.force || 'Wind')} ${wind.speed ?? 0} mph ${esc(wind.direction || '')} · ${esc(w.sky || '')} · ${esc(precip.type || '')}${e.speedInfo?.note ? ` — ${esc(e.speedInfo.note)}` : ''}</div>
@@ -3021,7 +3150,7 @@
       ${field('load','Add rations · one per hand per sailing day',0)}
       ${field('cost','Total new costs in gp · 0 if already paid',0)}
       ${field('rate','Pay per hand in gp per 30 days',v.stores?.rate??0)}
-      <p>Count everyone on the payroll, including the captain. Post costs and whole gp of pay in the Voyage Ledger. Fractions carry forward.</p>
+      <p>Count everyone on the payroll, including the captain. Post costs and whole gp of pay in the Treasury. Fractions carry forward.</p>
       ${port?'':'<label><input name="rescue" type="checkbox" required> I confirmed supplies or a rescue at the table.</label>'}
       <div role="alert" style="color:#ff995a"></div>
       <div class="ve-row"><button type="button" class="ve-btn">Cancel</button><button class="ve-btn primary">Save</button></div>
@@ -3059,7 +3188,7 @@
       const done=v.recovery.phase==='closed';
       const label=done?'Survivor report':v.recovery.phase==='setup'?'Recover survivors':v.recovery.phase==='report'?'Record survivors':'Resume recovery · R'+v.recovery.round;
       f.innerHTML='<div class="btnrow"><button class="ve-btn primary" id="vh-wreck">'+label+'</button>'+
-        (done?'<button class="ve-btn danger" id="vh-end">End</button>':'')+'</div>';
+        (done?'<button class="ve-btn danger" id="vh-end">End voyage</button>':'')+'</div>';
       f.querySelector('#vh-wreck').onclick=()=>openRecovery(v);
       f.querySelector('#vh-end')?.addEventListener('click',endVoyage);
       return;
@@ -3094,13 +3223,13 @@
       ${v.stores&&!v.shipSank?'<div style="font:14px Georgia;color:'+(short?'#ff995a':'#e5c890')+'">'+v.stores.rations+' rations · '+stores.days(v)+' full days · '+Math.floor(v.stores.earned/30)+' gp wages due'+(short?' · Resupply required':'')+'</div>':''}
       <div class="btnrow">
         <button class="ve-btn primary" id="vh-advance" ${v.finished||short?'disabled':''}>Advance 1 Day</button>
-        <button class="ve-btn" id="vh-advance7" ${v.finished||short?'disabled':''}>+7</button>
-        ${!v.finished && !v.shipSank && !v.returning ? '<button class="ve-btn" id="vh-makeport" title="End the voyage early at the last visited port. Pending settlement items are kept.">⚓ Port</button>' : ''}
+        <button class="ve-btn" id="vh-advance7" ${v.finished||short?'disabled':''}>+7 days</button>
+        ${!v.finished && !v.shipSank && !v.returning ? '<button class="ve-btn" id="vh-makeport" title="End the voyage early at the last visited port. Pending settlement items are kept.">Make port</button>' : ''}
         ${!v.shipSank && tracking ? '<button class="ve-btn" id="vh-staff">Crew &amp; stores</button>' : ''}
         ${!tracking && !v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
-        <button class="ve-btn danger" id="vh-end">End</button>
+        <button class="ve-btn danger" id="vh-end">End voyage</button>
       </div>
-      ${pending.length ? `<span class="ve-chip" data-ve-jump="ledger">⚖ ${pending.length} pending · ${pendingLabel}</span>` : ''}
+      ${pending.length ? `<span class="ve-chip" role="button" tabindex="0" data-ve-jump="ledger">⚖ ${pending.length} pending · ${pendingLabel}</span>` : ''}
     `;
     f.querySelector('#vh-advance')?.addEventListener('click', advanceDay);
     f.querySelector('#vh-advance7')?.addEventListener('click', () => advanceMany(7));
@@ -3115,7 +3244,11 @@
       }
     });
     f.querySelector('#vh-end')?.addEventListener('click', endVoyage);
-    f.querySelector('.ve-chip')?.addEventListener('click', () => jumpToCard('ledger'));
+    const chip=f.querySelector('.ve-chip');
+    chip?.addEventListener('click', () => jumpToCard('ledger'));
+    chip?.addEventListener('keydown',e=>{
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();chip.click();}
+    });
   }
 
   // ── UI: ARCHIVE PANE RENDER ───────────────────────────────────────────────
@@ -3135,7 +3268,7 @@
           <div class="ve-log-sub">Settlement: ${(r.settlement?.posted || []).length} posted${pendingN ? ` · <span style="color:#ff9944">${pendingN} unposted</span>` : ''}</div>
         </div>`;
       }).join('')
-      : '<div style="color:#8b6e45;font-style:italic;font-size:11px">No archived voyages yet. Completed and replaced voyages are stored here; the live log is on the Voyage tab.</div>';
+      : '<div style="color:#8b6e45;font-style:italic;font-size:11px">No archived voyages yet. Completed and replaced voyages are stored here; the live log is on Overview.</div>';
     el.innerHTML = `<div class="ve-log-hdr">Past Voyages (${archive.length})</div>` + past;
   }
 
@@ -3277,7 +3410,8 @@
     renderLegsUI();
     renderVoyagePane();
     renderLog();
-    setActiveTab(state.voyage || shipLost() ? 'voyage' : 'setup');
+    notice('');
+    setActiveTab(data || state.voyage ? 'voyage' : 'setup');
     document.dispatchEvent(new CustomEvent('gcc:voyage:changed',{detail:{reason:'ship-loaded',voyage:state.voyage}}));
   }
 
@@ -3357,7 +3491,7 @@
   else wire();
 
   window.GCCVoyage = {
-    openTrade, refreshAccounts(){if(state.voyage&&state.panelEl)renderHelmStrip(state.voyage);},
+    notice, setActiveTab, refreshShip, openTrade, refreshAccounts(){if(state.voyage&&state.panelEl)renderHelmStrip(state.voyage);},
     enter, exit, toggle, state, restoreShip, availablePortNames, ports, planStop, refreshTravel,
     get advancing(){ return advancing; },
     startVoyage, advanceMany, resolveEncounter,

@@ -252,6 +252,51 @@
         <div class="vf-muted">Selected: ${esc(venture?.name || '—')} · ${esc(asset?.name || '—')} · ${esc(currentPort() || 'No port')}</div>`;
   }
 
+  function treasuryHtml(fs,balance){
+    const recent=fs.transactions.slice(0,4).map(t=>
+      `<div class="prep-step"><span>${esc(t.memo||t.category)}</span><b>${t.amountGp>0?'+':''}${gp(t.amountGp)}</b></div>`).join('');
+    const choices=Object.entries(CATEGORY_PRESETS).filter(([k])=>
+      !['capital','distribution','cargo_sale','cargo_purchase','voyage_profit'].includes(k)
+      && (!lost()||!unavailableAfterLoss.includes(k)));
+    return `<div class="ship-line"><b>Ship treasury · ${gp(balance)}</b><button class="ve-btn" data-vf-books>View ledger</button></div>
+      <p>Record transfers agreed at the table. PC purses stay separate.</p>
+      <div data-vf-form="post" data-account="${esc(link.assetId)}">
+        <div class="money-fields">
+          <label>Action<select class="ve-select" name="category">
+            <option value="capital">Add funds</option>
+            <option value="distribution">Pay owners</option>
+            <optgroup label="Advanced · record only">${choices.map(([k,c])=>`<option value="${k}">${esc(c.label)}</option>`).join('')}</optgroup>
+          </select></label>
+          <label>Amount (gp)<input class="ve-input" type="number" name="amountGp" min="1" step="1" inputmode="numeric"></label>
+        </div>
+        <label>Memo (optional)<input class="ve-input" name="memo" maxlength="500"></label>
+        <input type="hidden" name="direction">
+        <div data-preview></div>
+        <button class="ve-btn primary" data-vf-post disabled>Enter an amount</button>
+      </div>
+      ${lost()?'':'<div class="ve-row"><button class="ve-btn" data-go="market">Buy cargo</button><button class="ve-btn" data-go="route">Plan route</button></div>'}
+      <h3>Recent transactions</h3>${recent||'No transactions yet.'}`;
+  }
+
+  function preview(form){
+    if(!form)return;
+    const category=form.querySelector('[name=category]').value;
+    const preset=CATEGORY_PRESETS[category];
+    const debit=preset.direction==='expense';
+    form.querySelector('[name=direction]').value=preset.direction;
+    const amount=Number(form.querySelector('[name=amountGp]').value);
+    const balance=financeApi().getBalance('venture',link.ventureId);
+    const next=balance+(debit?-amount:amount);
+    const error=!Number.isSafeInteger(amount)||amount<1?'Enter a positive whole number of gp.':
+      next<0?'Insufficient funds. Add funds first.':!Number.isSafeInteger(next)?'Amount too large.':'';
+    const verb=category==='capital'?'Add':category==='distribution'?'Pay owners':debit?'Record expense of':'Record income of';
+    const hint=['capital','distribution'].includes(category)?'':'Accounting only. Crew, stores, cargo and hull stay unchanged. ';
+    form.querySelector('[data-preview]').textContent=hint+(error||'Balance after transfer · '+gp(next));
+    const button=form.querySelector('[data-vf-post]');
+    button.disabled=!!error;
+    button.textContent=verb+(error?'':' '+gp(amount));
+  }
+
   function voyageCardHtml(){
     const fs = financeState();
     if (!fs) return financeMissingHtml();
@@ -265,15 +310,12 @@
     const preset = CATEGORY_PRESETS[link.lastCategory] || CATEGORY_PRESETS.repair;
     const account = selectedAccount();
     const balance = account.type && account.id ? financeApi()?.getBalance?.(account.type, account.id) : 0;
+    if(window.GCCFleet?.active)return treasuryHtml(fs,balance);
     const disabled = !link.account || !link.ventureId ? ' disabled' : '';
     return `
         <div class="vf-head"><b>💰 Voyage Ledger</b><span class="vf-pill">${esc(vf?.voyageId || 'no active voyage')}</span></div>
         <div role="status" class="vf-muted"></div>
         <div class="vf-muted">Account balance: <b>${gp(balance)}</b> · Port: <b>${esc(currentPort() || '—')}</b> · Date: ${esc(currentGameDate())}</div>
-        ${window.GCCFleet?.active?`<div class="vf-muted">${lost()?'Ship lost. Settle outstanding accounts.':'Use the market for cargo.'} Contributions and distributions record money moved at the table. PC purses stay separate.</div>
-        <div class="vf-actions"><button class="ve-btn" data-vf-preset="capital">Add capital</button>
-        <button class="ve-btn" data-vf-preset="distribution">Distribute</button>
-        <button class="ve-btn" data-vf-books>View ledger</button></div>`:''}
         <div class="vf-grid vf-post-grid" data-vf-form="post">
           <label class="ve-lbl">Category<select class="ve-select" data-vf-field="lastCategory" name="category">${categoryOptions()}</select></label>
           <label class="ve-lbl">Type<select class="ve-select" data-vf-field="lastDirection" name="direction">${directionOptions(link.lastDirection || preset.direction)}</select></label>
@@ -338,7 +380,7 @@
       <div class="vf-muted">Route: <b>${esc(summary?.route || routeLabel() || '—')}</b> · Port: <b>${esc(summary?.currentPort || currentPort() || '—')}</b></div>
       ${summary?.stormDays ? `<div class="vf-muted">Storm/gale days logged: <b>${summary.stormDays}</b>${summary.weatherDelayDays ? ` · Delay days: <b>${summary.weatherDelayDays}</b>` : ''}</div>` : ''}
       ${activePending.length ? `<div class="vf-pending-list">${activePending.map(pendingActionHtml).join('')}</div>` : `<div class="vf-muted">No pending settlement items.</div>`}
-      <div class="vf-actions vf-quick">
+      <div class="vf-actions vf-quick" ${window.GCCFleet?.active?'hidden':''}>
         ${repairEstimate&&!window.GCCFleet?.active ? `<button class="ve-btn" data-vf-quick="repair" data-vf-amount="${esc(repairEstimate)}" data-vf-memo="Repair ${esc(summary.currentHullLoss)} hull HP at ${esc(summary.currentPort || currentPort() || 'port')}.">Load Repair Estimate (${gp(repairEstimate)})</button>` : ''}
         <button class="ve-btn" data-vf-quick="port_fee">Port Fee</button>
         ${v.stores?'':'<button class="ve-btn" data-vf-quick="wages">Crew Wages</button>'}
@@ -419,7 +461,18 @@
         if (body) body.insertAdjacentElement('afterend', card);
         else voyagePane.appendChild(card);
       }
-      if (card.__vfHtml !== html){ card.__vfHtml = html; card.innerHTML = html; }
+      if (card.__vfHtml !== html){
+        const old=card.querySelector('[data-account]');
+        const draft=old && old.dataset.account===link.assetId ? formData() : null;
+        card.__vfHtml = html;
+        card.innerHTML = html;
+        const form=card.querySelector('[data-account]');
+        if(form && draft)for(const key of ['category','amountGp','memo']){
+          const input=form.querySelector('[name='+key+']');
+          if(key!=='category'||Array.from(input.options).some(o=>o.value===draft[key]))input.value=draft[key];
+        }
+        preview(form);
+      }
 
       let settle = $('#gcc-voyage-finance-settlement', voyagePane);
       const settleHtml = settlementCardHtml();
@@ -470,9 +523,9 @@
   }
 
   function handleClick(ev){
-    if(ev.target.closest?.('[data-vf-books]'))return financeApi().openPanel();
+    if(ev.target.closest?.('[data-vf-books]'))return financeApi().openPanel('ledger');
     if(ev.target.closest?.('[data-vf-treasury]')){
-      document.getElementById('gcc-voyage-finance-voyage')?.scrollIntoView({block:'start'});
+      voyageApi().setActiveTab('treasury');
       return;
     }
     if(ev.target.closest?.('[data-vf-legacy]')&&!window.GCCFleet?.active)return window.GCCVoyageTrade?.open();
@@ -516,7 +569,16 @@
     const postBtn = ev.target.closest?.('[data-vf-post]');
     if (postBtn){
       ev.preventDefault();
-      try{postVoyageTransaction();}catch(err){toast(err.message);}
+      try{
+        const form=postBtn.closest('[data-account]');
+        preview(form);
+        if(postBtn.disabled)return;
+        postVoyageTransaction();
+        if(form){
+          form.querySelector('[name=memo]').value='';
+          preview(form);
+        }
+      }catch(err){toast(err.message);}
       return;
     }
 
@@ -541,7 +603,7 @@
     if (!account.type || !account.id) throw new Error('Choose a Finance ledger account for this voyage.');
     if (!link.ventureId) throw new Error('Choose a venture for this voyage.');
 
-    const data = Object.assign({}, formData(), overrides || {});
+    const data = Object.assign({}, overrides.settlementType ? {} : formData(), overrides || {});
     const category = data.category || link.lastCategory || 'repair';
     if(lost()&&unavailableAfterLoss.includes(category)){
       // Previously incurred provisioning bills can still be settled.
@@ -602,7 +664,7 @@
     const amount = amountGp >= 0 ? `+${gp(amountGp)}` : `-${gp(Math.abs(amountGp))}`;
     toast(`Posted ${amount} to Finance: ${preset.label || category}.`);
     const amountInput = $('[data-vf-form="post"] input[name="amountGp"]');
-    if (amountInput) amountInput.value = '';
+    if (amountInput && !data.settlementType) amountInput.value = '';
     queueRender();
     return entry;
   }
@@ -633,7 +695,7 @@
       eventMeta: action.meta || {}
     });
     voyageApi()?.markPendingFinancePosted?.(id, entry?.id || '', { repairHull: !!repairEl?.checked });
-    toast(`Posted settlement item to Finance${repairEl?.checked ? ' and restored hull HP.' : '.'}`);
+    toast(`Posted ${gp(amount)} · ${action.memo||action.category}${repairEl?.checked ? ' Hull HP restored.' : ''}`);
     queueRender();
     return entry;
   }
@@ -663,6 +725,7 @@
   }
 
   function toast(msg){
+    if(voyageApi()?.state?.active && voyageApi().notice)return voyageApi().notice(msg);
     if (typeof window.showToast === 'function') window.showToast(msg);
     else {
       const node=document.querySelector('#gcc-voyage-finance-voyage [role=status]');
@@ -673,6 +736,10 @@
 
   function init(){
     injectStyles();
+    document.addEventListener('input',ev=>{
+      const form=ev.target.closest?.('[data-vf-form][data-account]');
+      if(form){voyageApi()?.notice?.('');preview(form);}
+    },true);
     document.addEventListener('change', handleChange, true);
     document.addEventListener('click', handleClick, true);
     document.addEventListener('gcc:finance:changed', queueRender);
@@ -684,6 +751,8 @@
   }
 
   function shipScope(scope,asset){
+    const previous=document.querySelector('#gcc-voyage-finance-voyage');
+    if(previous){ previous.__vfHtml=null; previous.replaceChildren(); }
     STORAGE_KEY = 'gcc.voyage.finance.v1' + scope;
     link=scope?{...DEFAULT_LINK,lastCategory:"capital",lastDirection:"income"}:loadLink();
     if (asset){
