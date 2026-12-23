@@ -91,11 +91,18 @@
   function sheet(s,data){
     selected={s,data};
     const c=data?fleet.card(data):s.card;
+    const condition=data?.voyage||data?.asset.voyageCondition;
+    const stores=condition?.stores;
     const names=s.ownerIds.map(ownerName).join(', ')||'Campaign';
     show(btn('back','‹ All ships')+'<h3>'+esc(s.name)+'</h3>'+
       '<dl>'+line('Owners',names)+(c?line('Status',c.status)+line('Location',c.port)+
       line('Vessel',vessel(c.vessel)?.name||c.vessel||'Unspecified')+line('Captain',c.captain)+
-      line('Hull',c.hull)+line('Crew',c.crew)+line('Sail rating',c.speed?c.speed+' mi/day':'Unknown'):'')+'</dl>'+
+      line('Hull',c.hull)+line('Crew',c.crew)+
+      (condition?.crewLost?line('Total lost',condition.crewLost):'')+
+      (stores?line('Rations',stores.rations+' · '+(condition.crewAboard?Math.floor(stores.rations/condition.crewAboard):0)+' full days')+
+        line('Pay due',Math.floor(stores.earned/30)+' gp'):'')+
+      (condition?.brokenMast?line('Mast','Broken'):'')+(condition?.leaking?line('Beams','Leaking'):'')+
+      line('Sail rating',c.speed?c.speed+' mi/day':'Unknown'):'')+'</dl>'+
       (c&&ports().some(p=>p.name===c.port)?'<button type="button" class="ship-secondary" data-ship-action="port" data-port="'+esc(c.port)+'">View port · '+esc(c.port)+'</button>':'')+
       routePicker(data)+
       (!c?'<small>A GM can publish the ship details by saving the sheet.</small>':'')+

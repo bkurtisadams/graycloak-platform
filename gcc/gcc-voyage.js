@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.20.0 — Voyage V6, MMO navigation and weather
+// gcc-voyage.js v0.21.0 — Voyage V7, crew and stores
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,12 +278,13 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.20.0 loaded');
+  LOG('gcc-voyage.js v0.21.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
     REPAIR_GP_PER_HULL, estimateRepairCost, shipConditionMods, checkLoss, hexDistance } = GCCSeafaring;
   const rules = GCCSeafaring.createRules();
+  const stores=window.GCCShipStores;
   const mmo=window.GCCVoyageMMO;
   function profile(v){
     const p=state.panelEl;
@@ -371,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.20.0';
+  const VOYAGE_VERSION = '0.21.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -949,13 +950,13 @@
     return start && end ? `${start} → ${end}` : '';
   }
 
-  function addPendingFinanceAction(data={}, v=state.voyage){
+  function addPendingFinanceAction(data={}, v=state.voyage, batch=false){
     const s = ensureSettlement(v);
     if (!s) return null;
     const category = data.category || 'repair';
     const hullDamage = Number(data.hullDamage || 0);
     const action = {
-      id: data.id || uid('vfp'),
+      id: data.id || (window.crypto?.randomUUID?.() ?? uid('vfp')),
       status: 'pending',
       createdAt: new Date().toISOString(),
       day: data.day || v.dayNumber || 0,
@@ -973,7 +974,7 @@
       meta: Object.assign({ location: voyageCurrentLocation(v) }, data.meta && typeof data.meta === 'object' ? data.meta : {})
     };
     s.pending.unshift(action);
-    if (!advancing) emitVoyageChanged('pending-finance-added');
+    if (!advancing && !batch) emitVoyageChanged('pending-finance-added');
     return action;
   }
 
@@ -983,6 +984,9 @@
     if (!s) return null;
     const action = s.pending.find(a => a.id === id);
     if (!action || action.status !== 'pending' || (v.shipSank && action.category === 'repair')) return null;
+    if (advancing || window.GCCFleet?.blocked() || v.pendingEncounter) return null;
+    if (action.category==='repair' && window.GCCFleet?.active && !v.location?.port) return null;
+    if (action.eventType==='crew_pay') v.stores.earned %= 30;
     action.status = 'posted';
     action.postedAt = new Date().toISOString();
     action.transactionId = txnId || action.transactionId || '';
@@ -1011,7 +1015,7 @@
     const s = ensureSettlement(state.voyage);
     if (!s) return false;
     const action = s.pending.find(a => a.id === id);
-    if (!action) return false;
+    if (action?.status!=='pending' || action.eventType==='crew_pay' || advancing) return false;
     action.status = 'dismissed';
     action.dismissedAt = new Date().toISOString();
     emitVoyageChanged('pending-finance-dismissed');
@@ -1047,7 +1051,7 @@
       totalDistance: v.totalDistance || 0,
       finished: !!v.finished,
       shipSank: !!v.shipSank,
-      crewLost: v.crewLost || 0, crewAboard:v.crewAboard, crewRequired:v.crewRequired,
+      stores:v.stores && {...v.stores}, crewLost: v.crewLost || 0, crewAboard:v.crewAboard, crewRequired:v.crewRequired,
       quality: v.quality || 'average',
       brokenMast: !!v.brokenMast,
       leaking: !!v.leaking,
@@ -1139,6 +1143,10 @@
       setStatus('Less than half crew. Restore the complement before sailing.', 'warn');
       return null;
     }
+    if (stores?.shortage(v)){
+      setStatus('Too few rations. Open Crew & stores to resupply.', 'warn');
+      return null;
+    }
     // Stage the day until weather and encounter decisions succeed. A failed
     // provider must not depart a port or consume a second calendar day.
     const calendar = calendarAdvance(v.calendar, 1);
@@ -1167,6 +1175,11 @@
     });
     if (!result || state.voyage !== v) return null;
     const { speedInfo, events, miles:milesThisDay, repairs, arrival } = result;
+    if(v.stores){
+      draft.stores=stores.charge(v);
+      const left=stores.days(draft);
+      events.push({type:'crew',text:v.crewAboard+' rations consumed · '+left+' full days left · '+Math.floor(draft.stores.earned/30)+' gp due.'});
+    }
     const departure = buildVoyageLocation({ ...v, dayNumber:draft.dayNumber, calendar, _forceUnderwayLocation:true });
     Object.assign(v, draft);
     for (const item of repairs) addPendingFinanceAction({ ...item, port:departure?.label, location:departure?.label,
@@ -1174,6 +1187,8 @@
     if (arrival && v.returning) v.endedAtPort=leg.to;
     if (arrival) ensureSettlement(v).notes.push(arrival);
     updateVoyageLocation('day-end');
+    if(v.stores)stores.payroll(v,item=>addPendingFinanceAction(item,v,true));
+    if(window.GCCFleet?.active)stores?.reconcile(v,item=>addPendingFinanceAction(item,v,true),estimateRepairCost);
     const pos = shipHexPosition();
     if (pos) v.hexTrail.push(pos);
     const entry = { day:v.dayNumber, date:dateStr, weather, speedInfo, miles:milesThisDay,
@@ -2322,6 +2337,7 @@
       crewRequired:prior?.crewRequired || required,
       crewAboard:prior?.crewRequired ? prior.crewAboard : required,
       crewLost:prior?.crewLost || 0,
+      ...(prior?.stores?{stores:{...prior.stores}}:{}),
       dailySail,
       dailyOar: Number(shipTpl.dailyOar || 0),
       crewQuality: crew,
@@ -2358,6 +2374,7 @@
     };
     updateVoyageLocation('voyage-started');
     const v = state.voyage;
+    if(v.stores)stores.payroll(v,item=>addPendingFinanceAction(item,v,true));
     if (v.hullCurrent < v.hullMax) addPendingFinanceAction({ hullDamage:v.hullMax-v.hullCurrent, memo:'Outstanding hull repairs' });
     if (v.brokenMast) addPendingFinanceAction({ amountGp:300, memo:'Replace broken mast', meta:{ brokenMast:true } });
     if (v.leaking) addPendingFinanceAction({ amountGp:200, memo:'Repair leaking beams', meta:{ leaking:true } });
@@ -2409,8 +2426,9 @@
     }
     const campaignShip=!!window.GCCFleet?.active;
     const plan=campaignShip?'The next route starts at the arrival port.':'The planned itinerary remains.';
+    const vPayNote=state.voyage.stores?.earned && state.voyage.assetId?'Unpaid crew wages carry forward. ':'';
     const msg = pending.length
-      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first, or they are archived unposted and never reach Finance. The voyage log and settlement are saved to the archive. ${plan}`
+      ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
       : 'The voyage log and settlement are saved to the archive. '+plan;
     if (!(await confirmDialog('End voyage', msg, { okText:'End Voyage', danger: pending.length > 0 }))) return;
     if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
@@ -2769,13 +2787,58 @@
     const result = GCCSeafaring.resolveBattle(v, outcome, damage, losses);
     if (!result) return false;
     v.log[v.log.length-1].events.push(...result.events);
-    if (result.repair) addPendingFinanceAction(result.repair);
+    if (result.repair) addPendingFinanceAction(result.repair,v,true);
     emitVoyageChanged('battle-resolved');
     v.log[v.log.length-1].location = v.location;
     saveVoyageState();
     renderVoyagePane();
     renderShip();
     return true;
+  }
+
+  function crewDialog(v){
+    if(blocked()||v!==state.voyage||v.shipSank)return;
+    const d=document.createElement('dialog');
+    d.id='vh-stores';
+    d.style.cssText='width:min(355px,85vw);max-height:80vh;overflow:auto;background:#20170e;color:#f4e4b8;border:1px solid #ad833d;border-radius:8px;font:15px/1.4 Georgia,serif;';
+    const port=v.location?.port;
+    const field=(name,label,value,min=0)=>`<label class="ve-lbl">${label}<input class="ve-input" name="${name}" type="number" required min="${min}" step="1" value="${value}"></label>`;
+    const due=v.stores?.earned||0;
+    d.innerHTML=`<form>
+      <b>Crew &amp; stores · ${esc(port||'At sea')}</b>
+      <p>${v.crewRequired?v.crewAboard+' / '+v.crewRequired+' aboard · ':''}${v.crewLost||0} lost overall<br>
+      ${v.stores?v.stores.rations+' rations · '+stores.days(v)+' full days left':'Save to start tracking from today.'}<br>
+      Pay due · ${Math.floor(due/30)} gp${due%30?' + '+due%30+'/30 gp':''}</p>
+      ${v.crewRequired?'':field('required','Full crew before losses',Math.max(1,v.crewLost||0),1)}
+      ${field('hire',port?'Hire replacements':'Rescued or transferred hands',0)}
+      ${field('load','Add rations · one per hand per sailing day',0)}
+      ${field('cost','Total new costs in gp · 0 if already paid',0)}
+      ${field('rate','Pay per hand in gp per 30 days',v.stores?.rate??0)}
+      <p>Count everyone on the payroll, including the captain. Post costs and whole gp of pay in the Voyage Ledger. Fractions carry forward.</p>
+      ${port?'':'<label><input name="rescue" type="checkbox" required> I confirmed supplies or a rescue at the table.</label>'}
+      <div role="alert" style="color:#ff995a"></div>
+      <div class="ve-row"><button type="button" class="ve-btn">Cancel</button><button class="ve-btn primary">Save</button></div>
+    </form>`;
+    state.panelEl.append(d);
+    d.onclose=()=>d.remove();
+    d.querySelector('button').onclick=()=>d.close();
+    d.querySelector('form').onsubmit=e=>{
+      e.preventDefault();
+      if(v!==state.voyage||blocked())return d.close();
+      const data=new FormData(e.target);
+      const args=Object.fromEntries(['required','load','hire','rate','cost'].map(k=>[k,Number(data.get(k))]));
+      args.rescue=data.has('rescue');
+      try{Object.assign(v,stores.change(v,args));}
+      catch(err){d.querySelector('[role=alert]').textContent=err.message;return;}
+      const memo=`${port||'Transfer at sea'} · +${args.hire} hands, +${args.load} rations · ${args.cost} gp`;
+      ensureSettlement(v).notes.push({day:v.dayNumber,text:memo});
+      if(args.cost)addPendingFinanceAction({category:args.load?'resupply':'wages',amountGp:args.cost,memo},v,true);
+      stores.reconcile(v,item=>addPendingFinanceAction(item,v,true),estimateRepairCost);
+      d.close();
+      emitVoyageChanged('crew-stores');
+      renderVoyagePane();
+    };
+    d.showModal();
   }
 
   function renderHelmFooter(){
@@ -2802,12 +2865,16 @@
     }
     const pending = unpostedSettlementItems(v);
     const pendGp = pending.reduce((s,a) => s + Math.max(0, Number(a.amountGp || 0)), 0);
+    const tracking=!!stores && (!!window.GCCFleet?.active || !!v.stores);
+    const short=stores?.shortage(v);
     f.innerHTML = `
+      ${v.stores&&!v.shipSank?'<div style="font:14px Georgia;color:'+(short?'#ff995a':'#e5c890')+'">'+v.stores.rations+' rations · '+stores.days(v)+' full days · '+Math.floor(v.stores.earned/30)+' gp wages due'+(short?' · Resupply required':'')+'</div>':''}
       <div class="btnrow">
-        <button class="ve-btn primary" id="vh-advance" ${v.finished?'disabled':''}>Advance 1 Day</button>
-        <button class="ve-btn" id="vh-advance7" ${v.finished?'disabled':''}>+7</button>
+        <button class="ve-btn primary" id="vh-advance" ${v.finished||short?'disabled':''}>Advance 1 Day</button>
+        <button class="ve-btn" id="vh-advance7" ${v.finished||short?'disabled':''}>+7</button>
         ${!v.finished && !v.shipSank && !v.returning ? '<button class="ve-btn" id="vh-makeport" title="End the voyage early at the last visited port. Pending settlement items are kept.">⚓ Port</button>' : ''}
-        ${!v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
+        ${!v.shipSank && tracking ? '<button class="ve-btn" id="vh-staff">Crew &amp; stores</button>' : ''}
+        ${!tracking && !v.shipSank && (v.crewLost || v.crewAboard < v.crewRequired) ? '<button class="ve-btn" id="vh-crew">Restore crew</button>' : ''}
         <button class="ve-btn danger" id="vh-end">End</button>
       </div>
       ${pending.length ? `<span class="ve-chip" data-ve-jump="ledger">⚖ ${pending.length} pending · ${pendGp} gp</span>` : ''}
@@ -2815,6 +2882,7 @@
     f.querySelector('#vh-advance')?.addEventListener('click', advanceDay);
     f.querySelector('#vh-advance7')?.addEventListener('click', () => advanceMany(7));
     f.querySelector('#vh-makeport')?.addEventListener('click', makePortEarly);
+    f.querySelector('#vh-staff')?.addEventListener('click',()=>crewDialog(v));
     f.querySelector('#vh-crew')?.addEventListener('click', async () => {
       if (await confirmDialog('Restore crew', 'Confirm that the missing crew have been replaced or rescued at the table.') && v === state.voyage && !blocked()){
         v.crewAboard = v.crewRequired || 0;

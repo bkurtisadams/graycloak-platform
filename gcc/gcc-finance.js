@@ -348,6 +348,7 @@
     if (!asset || asset.type !== 'ship') return;
     const { hullMax, hullCurrent, brokenMast, leaking, shipSank, crewRequired, crewAboard, crewLost } = v;
     asset.voyageCondition = { hullMax, hullCurrent, brokenMast, leaking, shipSank, crewRequired, crewAboard, crewLost };
+    if (v.stores) asset.voyageCondition.stores = { ...v.stores };
     asset.conditionPct = shipSank ? 0 : Math.round(100 * hullCurrent / hullMax);
     if (shipSank) asset.location = 'Lost at sea';
     else if (v.location?.port){

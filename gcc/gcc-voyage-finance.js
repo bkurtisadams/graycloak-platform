@@ -272,6 +272,8 @@
     const dismissed = action.status === 'dismissed';
     const amount = Math.abs(Number(action.amountGp || 0));
     const badge = posted ? 'posted' : dismissed ? 'dismissed' : 'pending';
+    const locked = action.category==='repair' && window.GCCFleet?.active && !activeVoyage()?.location?.port;
+    const payroll=action.eventType==='crew_pay';
     const restore = action.restoreHullAllowed && action.hullDamage > 0
       ? `<label class="vf-check"><input type="checkbox" data-vf-pending-repair="${esc(action.id)}" checked> restore ${Number(action.hullDamage)} hull HP</label>`
       : '';
@@ -282,11 +284,11 @@
       </div>
       <div class="vf-muted">${esc(action.memo || '')}</div>
       <div class="vf-muted">${esc(action.date || '')}${action.port ? ` · ${esc(action.port)}` : ''}${action.route ? ` · ${esc(action.route)}` : ''}</div>
-      ${posted || dismissed ? '' : `<div class="vf-pending-controls">
-        <label class="ve-lbl">Amount GP<input class="ve-input" type="number" min="0" data-vf-pending-amount="${esc(action.id)}" value="${esc(amount)}"></label>
+      ${posted || dismissed ? '' : locked ? '<div class="vf-muted">Repair in port · '+gp(amount)+'</div>' : `<div class="vf-pending-controls">
+        <label class="ve-lbl">Amount GP<input class="ve-input" type="number" min="0" ${payroll?'readonly':''} data-vf-pending-amount="${esc(action.id)}" value="${esc(amount)}"></label>
         ${restore}
         <button class="ve-btn primary" data-vf-pending-post="${esc(action.id)}">Post</button>
-        <button class="ve-btn" data-vf-pending-dismiss="${esc(action.id)}">Dismiss</button>
+        <button class="ve-btn" ${payroll?'hidden':''} data-vf-pending-dismiss="${esc(action.id)}">Dismiss</button>
       </div>`}
     </div>`;
   }
@@ -315,7 +317,7 @@
       <div class="vf-actions vf-quick">
         ${repairEstimate ? `<button class="ve-btn" data-vf-quick="repair" data-vf-amount="${esc(repairEstimate)}" data-vf-memo="Repair ${esc(summary.currentHullLoss)} hull HP at ${esc(summary.currentPort || currentPort() || 'port')}.">Load Repair Estimate (${gp(repairEstimate)})</button>` : ''}
         <button class="ve-btn" data-vf-quick="port_fee">Port Fee</button>
-        <button class="ve-btn" data-vf-quick="wages">Crew Wages</button>
+        ${v.stores?'':'<button class="ve-btn" data-vf-quick="wages">Crew Wages</button>'}
         <button class="ve-btn" data-vf-quick="resupply">Resupply</button>
         <button class="ve-btn" data-vf-quick="cargo_loss">Cargo Loss</button>
         <button class="ve-btn" data-vf-quick="voyage_profit">Profit</button>
@@ -447,7 +449,8 @@
     const pendingPost = ev.target.closest?.('[data-vf-pending-post]');
     if (pendingPost){
       ev.preventDefault();
-      postPendingSettlement(pendingPost.dataset.vfPendingPost);
+      try { postPendingSettlement(pendingPost.dataset.vfPendingPost); }
+      catch(err){toast(err.message);}
       return;
     }
 
@@ -567,9 +570,15 @@
     const action = pendingFinanceActions().find(a => a.id === id && a.status === 'pending');
     if (action?.category === 'repair' && activeVoyage()?.shipSank) throw new Error('A lost ship cannot be repaired.');
     if (!action) throw new Error('Pending settlement item not found.');
+    if(voyageApi()?.advancing || window.GCCFleet?.blocked() || activeVoyage()?.pendingEncounter)
+      throw Error('Finish the day, battle or ship reload before posting.');
+    if(action.category==='repair' && window.GCCFleet?.active && !activeVoyage()?.location?.port)
+      throw Error('Repairs require a port.');
     const amountEl = document.querySelector(`[data-vf-pending-amount="${id}"]`);
     const repairEl = document.querySelector(`[data-vf-pending-repair="${id}"]`);
-    const amount = Math.abs(Number(amountEl?.value || action.amountGp || 0));
+    if(action.eventType==='crew_pay' && Number(amountEl?.value)!==action.amountGp)
+      throw Error('Crew pay changed. Review the updated amount.');
+    const amount = action.eventType==='crew_pay'?action.amountGp:Math.abs(Number(amountEl?.value || action.amountGp || 0));
     if (!amount) throw new Error('Enter an amount greater than zero for this settlement item.');
     const entry = postVoyageTransaction({
       category: action.category || 'repair',
