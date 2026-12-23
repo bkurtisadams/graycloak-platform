@@ -31,7 +31,7 @@
     for (const pc of assigned) if (!excluded.has(pc.charId)&&(!pcs.has(pc.charId)||pc.name!=='Unnamed')) pcs.set(pc.charId,pc);
     return [...pcs.values()].sort((a,b)=>a.name.localeCompare(b.name));
   }
-  async function ownersFor(db,c,manager){
+  async function ownersFor(db,c,manager,includeStats=false){
     const snap=await db.collection('campaigns').doc(c).get();
     const records=[...(snap.data()?.characters||[])];
     if(manager){
@@ -42,7 +42,15 @@
         if(charId&&!known.has(String(charId)))records.push({...pc,_id:charId});
       });
     }
-    return candidates(records);
+    const rows=candidates(records);
+    if(manager&&includeStats)for(const row of rows){
+      const record=records.find(r=>String(r?._id||r?._ref?._id)===row.charId);
+      const pc={...record?._ref,...record};
+      row.hp=pc.hpCurrent??pc.hp??pc.hpMax;
+      row.ac=pc.ac;
+      row.thaco=pc.thac0??pc.thaco;
+    }
+    return rows;
   }
   function repository(db, campaign, uid, stamp, current){
     if (!validId(campaign) || !uid) throw Error('Select a campaign and sign in.');
@@ -349,7 +357,7 @@
     if (!valid()) return;
     const store=repository(db,c,uid,()=>firebase.firestore.FieldValue.serverTimestamp(),()=>identity()===pinned);
     const list=await store.list();
-    const pcs=manager ? await ownersFor(db,c,true) : [];
+    const pcs=manager ? await ownersFor(db,c,true,true) : [];
     if (!valid()) return;
     repo=store; ships=list; roster=pcs; admin=manager; render();
     if (!active) status(manager ? 'Local simulator · choose a campaign ship or register one.' : 'Campaign ship list · read only');
@@ -463,6 +471,7 @@
       bind(clone(data),otherStock);
   }
   root.GCCFleet={economyChanged,otherPurchases:k=>otherStock[k]||0,syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
+    deckPC:id=>admin?roster.find(row=>row.charId===id):null,
     get active(){return active;},
     blocked:()=>busy || !!(active && (queue?.failed || identity()!==key)),
     flush:()=>queue?.flush()||Promise.resolve(true)};

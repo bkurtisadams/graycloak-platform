@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.24.0 — Voyage V10, tactical naval combat
+// gcc-voyage.js v0.25.0 — Voyage V11, individual deck combat
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.24.0 loaded');
+  LOG('gcc-voyage.js v0.25.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.24.0';
+  const VOYAGE_VERSION = '0.25.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -2861,11 +2861,11 @@
       if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Setup to retry or reload.');
     };
     try{
-      const board=await import('./gcc-naval-board.js?v=dec735f1');
+      const board=await import('./gcc-naval-board.js?v=ad706ad2');
       await requireCurrent();
       if(document.getElementById('naval'))return;
       const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
-        charId:input.value,name:input.parentElement.textContent.trim()
+        ...fleet?.deckPC?.(input.value),charId:input.value,name:input.parentElement.textContent.trim()
       }));
       board.open({voyage:v,name:ship?.asset.name||v.shipType,roster,
         async commit(next){
@@ -2901,6 +2901,11 @@
     if (result.repair) addPendingFinanceAction(result.repair,v,true);
     if(tactical){
       const entry=v.log.at(-1);
+      if(battle.deckStarted){
+        for(const h of battle.heroes)if(h.hp<h.startHp)entry.events.push({
+          type:'damage',text:h.name+' · boarding wounds · '+h.startHp+' → '+h.hp+' HP. Update the character sheet.'
+        });
+      }
       entry.naval={rounds:tactical.rounds,log:battle.log,heroes:battle.heroes,captives:tactical.captives,prizes:tactical.prizes};
       entry.events.push({type:'encounter',text:'Naval combat · '+tactical.rounds+' rounds · '+losses+' crew lost.'+
         (tactical.prizes.length?' Prizes: '+tactical.prizes.join(', ')+'.':'')});

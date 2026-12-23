@@ -1,4 +1,53 @@
-import {create,step,result,orders,speed,dist,xy,moves,weapons} from './gcc-naval.js?v=c0ef27ad';
+import {terrain,tiles,strikeType} from './gcc-deck.js?v=1517bf3a';
+const deckCss=`
+#naval .planks{display:grid;grid-template-columns:repeat(15,1fr);grid-template-rows:repeat(9,1fr);flex:none;width:100%;max-width:165cqh;aspect-ratio:15/9;gap:1px;margin:auto;align-self:flex-start}
+#naval .ocean{container-type:size;display:flex;background:repeating-linear-gradient(170deg,#103844,#103844 10px,#143e4b 12px);overflow:auto}
+#naval .planks button{position:relative;border:0;border-radius:1px;padding:0;min-height:0;display:grid;place-items:center;background:repeating-linear-gradient(#705137,#705137 27%,#593f2b 31%,#79573a 33%);container-type:size}
+#naval .planks .plank{background:repeating-linear-gradient(90deg,#b28952,#b28952 20%,#7d5d37 23%)}
+#naval .planks button:disabled{opacity:1}
+#naval .planks button:enabled:hover{outline:2px solid #fff;z-index:1}
+#naval .planks .canMove{box-shadow:inset 0 0 0 2px #8ee4c9;background:#296956}
+#naval .planks .canHit{box-shadow:inset 0 0 0 3px #ffae78;background:#923c27}
+#naval .planks .chosen{background:#d5a054;box-shadow:inset 0 0 0 3px #ffe69a}
+#naval .pawn{display:grid;place-items:center;border-radius:100%;width:80%;height:80%;font:bold 33cqmin Georgia;background:#123539;color:#a4f0dc;border:2px solid;box-shadow:0 2px 3px #20170c}
+#naval .pawn.foe{background:#5d2820;color:#ffb08a}#naval .pawn.hero{background:#402c4f;color:#ffe19b}
+#naval .pawn.spent{opacity:.55}#naval .planks i{position:absolute;bottom:2%;left:10%;height:7%;background:#83ebb2}
+#naval .planks .cargo{background:#4c321e;color:#d1a16e;box-shadow:inset 0 0 0 3px #996e45;font-size:14px}
+#naval .planks .mast{background:radial-gradient(circle,#503420 46%,#c59a60 48%,#352117 56%,#79573a 60%)}
+#naval .pcStats{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}
+#naval .pcStats input,#naval .pcStats select{display:block;width:100%}
+@media(max-width:780px){#naval .planks{min-width:500px}#naval .sea.boarding{grid-template-rows:315px auto 82px}}
+`;
+const deckAlly=u=>!u.side&&u.hp>0&&!u.done;
+function deckView(b,a){
+  const d=b.deck,live=d.tokens.filter(u=>u.hp>0),ready=live.filter(deckAlly);
+  const steps=tiles(d,a),tag=u=>u.hero?'★'+(u.id+1):u.name.split(' ').pop();
+  const stats=u=>esc(u.name)+' · '+u.hp+'/'+u.max+' HP';
+  const cells=[];
+  for(let y=0;y<9;y++)for(let x=0;x<15;x++){
+    const type=terrain(x,y),u=live.find(t=>t.x===x&&t.y===y);
+    if(type==='water'){cells.push('<span></span>');continue;}
+    const can=steps.some(t=>t.x===x&&t.y===y),hit=strikeType(d,a,u);
+    const action=can?'data-key="deckMove" data-x="'+x+'" data-y="'+y+'"':
+      hit?'data-key="deckStrike" data-victim="'+u.id+'"':u&&deckAlly(u)?'data-pick="'+u.id+'"':'disabled';
+    const title=u?(hit?hit+' · ':'')+stats(u):can?'Move here':type;
+    cells.push(`<button ${action} title="${title}" aria-label="${title}" class="${type} ${can?'canMove':hit?'canHit':a&&a===u?'chosen':''}">
+      ${u?`<span class="pawn ${u.side?'foe':u.hero?'hero':''} ${u.done&&!u.side?'spent':''}">${tag(u)}</span><i style="width:${80*u.hp/u.max}%"></i>`:type==='cargo'?'×':''}</button>`);
+  }
+  return `<article><header><h2>Boarding · ${esc(b.units[0].name)}</h2><small>Deck round ${d.round} · Initiative ${d.ours} / ${d.theirs} · ${d.enemyFirst?'Enemy':'Allies'} first</small><span class="grow"></span><button data-close>Close</button></header>
+  <main><div class="sea boarding"><div class="ocean"><div class="planks">${cells.join('')}</div></div>
+  <div class="row helm"><small class="grow">${a?stats(a)+' · '+(a.moved?'Moved':'Ready'):'No actions left'} · 5 ft/square · Naval round paused</small>
+  <button data-key="deckGuard" ${a?'':'disabled'}>Guard +2</button></div>
+  <div class="log">${b.log.map(e=>'<div>'+esc(e.text)+'</div>').join('')}</div></div>
+  <aside><section><b>${esc(b.units[d.target].name)}</b><p>${b.units[0].crew} hands · ${b.units[d.target].crew} enemies</p>
+  <small>Pick a friendly token. Move up to four squares in green. Click an orange target to attack. Engaged fighters must fight or guard. Heroes can shoot before moving with a clear line.</small></section>
+  <section><b>Ready · ${ready.length}</b>
+  ${ready.map(u=>`<button class="order ${a===u?'sel':''}" data-pick="${u.id}">${u.hero?tag(u)+' ':''}${esc(u.name)}<small>${u.hp} HP · AC ${u.ac}</small></button>`).join('')}
+  </section><small>End round lets remaining allies move and fight automatically. Crossing onto the other deck costs 2 to attack and defense that round. A crew surrenders at 3 to 1.</small>
+  <p><button data-key="deckYield">Surrender ship</button></p></aside></main>
+  <footer><span class="grow" role="status">Saved · ${ready.length} ready</span><button class="primary" data-key="deckEnd">End round →</button></footer></article>`;
+}
+import {create,step,result,orders,speed,dist,xy,moves,weapons} from './gcc-naval.js?v=473446e6';
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const css=`
 #naval{color:#f3e9cf;background:#101d22;border:1px solid #95815b;border-radius:12px;width:min(1260px,96vw);height:min(850px,94dvh);max-width:98vw;max-height:98dvh;margin:auto;padding:0;box-shadow:0 18px 80px #0009;font:15px/1.36 Georgia,serif;color-scheme:dark}
@@ -97,25 +146,38 @@ export function open({voyage,name,roster,commit,finish}){
   d.onclose=()=>d.remove();
   d.oncancel=e=>{if(busy)e.preventDefault();};
   d.onkeydown=e=>e.stopPropagation();
+  let selected=null;
   function render(){
+    if(b.deck){
+      const ready=b.deck.tokens.filter(deckAlly);
+      const a=ready.find(t=>t.id===selected)||ready[0];
+      selected=a?.id;
+      const left=d.querySelector('.ocean')?.scrollLeft||0;
+      d.innerHTML='<style>'+css+deckCss+'</style>'+deckView(b,a);
+      d.querySelector('.ocean').scrollLeft=left;
+      return;
+    }
+    selected=null;
     const p=b.units[0],enemies=b.units.map((u,i)=>i&&living(u)?i:0).filter(Boolean);
     if(!enemies.includes(target))target=enemies[0]||0;
     const t=b.units[target],done=b.outcome,summary=done?result(b):null;
     const inactive=p.acted||p.turned||p.linked||done;
     const opts=roster.filter(pc=>!b.heroes.some(h=>h.id===pc.charId));
     const scroll=d.querySelector('aside')?.scrollTop||0;
-    d.innerHTML=`<style>${css}</style><article>
+    d.innerHTML=`<style>${css+deckCss}</style><article>
       <header><h2>${esc(name)}</h2><small>Round ${b.round} · ${esc(b.hex)} · ${esc(b.water||'sea')}</small>
         <span class="grow"></span><small>Wind from ${esc(b.wind.direction)} · ${b.wind.speed} mph</small><button data-close>Close</button></header>
       <main><div class="sea">${chart(b,target,arc)}
         <div class="row helm"><button data-key="port" ${inactive?'disabled':''}>↶ Port</button><button data-key="starboard" ${inactive?'disabled':''}>Starboard ↷</button>
-        <small class="grow">${p.acted?'Crew action spent':Math.max(0,speed(b,p)-p.spent)+' hexes left'} · ${p.linked?'Grappled':p.acted?'End round to continue':moves(b).length?'Select a green hex to move':'Turn or hold position'}</small>
+        <small class="grow">${p.acted?'Crew action spent':Math.max(0,speed(b,p)-p.spent)+' hexes left'} · ${p.linked?'Grappled · End round uses quick boarding':p.acted?'End round to continue':moves(b).length?'Select a green hex to move':'Turn or hold position'}</small>
         <select aria-label="Show firing arc" id="nav-arc">${Object.entries(weapons).filter(([k])=>k!=='stone'||p.catapult).map(([k,w])=>'<option value="'+k+'" '+(arc===k?'selected':'')+'>'+w.label+'</option>').join('')}</select></div>
         <div class="log">${b.log.map(e=>'<div><span>R'+e.round+'</span>'+esc(e.text)+'</div>').join('')}</div>
       </div><aside><section>${stats(p)}<br><small>${p.ammo} artillery rounds · ${p.ready>b.round?'Ready round '+p.ready:'Ready'}</small></section>
       ${done?`<h2>${esc(done)}</h2><p>${summary.damage} hull damage · ${summary.losses} crew lost</p>
         ${summary.captives?'<p>Prisoners · '+summary.captives+'</p>':''}
         ${summary.prizes.length?'<p>Prizes · '+esc(summary.prizes.join(', '))+'</p>':''}
+        ${b.heroes.filter(h=>h.hp!=null).map(h=>'<p>'+esc(h.name)+' · '+h.startHp+' → '+h.hp+' HP'+(!h.hp?' · down':'')+'</p>').join('')}
+        ${b.heroes.length?'<small>Record wounds on character sheets manually.</small>':''}
         ${done==='Won'?'<label>Appraised loot or prize sale (gp)<input type="number" style="width:100%" id="nav-loot" min="0" max="1000000" step="1" value="0"></label><small>Queued for posting in Voyage Ledger.</small>':''}
         ${done==='Ship lost'?'<p>Abandon ship. Resolve survivors, swimming and recovery at the table.</p>':''}
         <p>Apply once to record this outcome and return to Voyage.</p>`:`
@@ -124,20 +186,32 @@ export function open({voyage,name,roster,commit,finish}){
         <small>CREW ORDER · ${dist(p,t)*30} yd</small>
         ${orders(b,t).map(o=>'<button class="order" data-key="'+o.key+'" '+(o.why?'disabled':'')+'>'+esc(o.label)+'<small>'+esc(o.detail)+'</small></button>').join('')}
         <section style="margin-top:14px"><b>Heroes aboard</b>
-        ${b.heroes.map((hero,i)=>`<div>${esc(hero.name)} ${hero.used===b.round?'· acted':`<button data-hero="${i}" data-mode="shoot" ${dist(p,t)>6?'disabled':''}>Shoot</button> <button data-hero="${i}" data-mode="aid" ${p.fire||p.leak||p.disabled?'':'disabled'}>Aid</button>`}</div>`).join('')}
-        ${b.round===1&&opts.length?`<details><summary>Assign a PC on deck</summary><select aria-label="PC aboard" id="nav-pc" style="width:100%">${opts.map(pc=>'<option value="'+esc(pc.charId)+'">'+esc(pc.name)+'</option>').join('')}</select>
-          <label>THAC0 <input id="nav-thaco" type="number" min="1" max="25" value="20" style="width:65px"></label> <button data-add>Assign</button></details>`:''}
+        ${b.heroes.map((hero,i)=>`<div>${esc(hero.name)} ${hero.hp===0?'· down':hero.used===b.round?'· acted':`<button data-hero="${i}" data-mode="shoot" ${dist(p,t)>6?'disabled':''}>Shoot</button> <button data-hero="${i}" data-mode="aid" ${p.fire||p.leak||p.disabled?'':'disabled'}>Aid</button>`}</div>`).join('')}
+        ${b.round===1&&!b.deckStarted&&opts.length&&b.heroes.length<12?`<details><summary>Assign a PC on deck</summary><select aria-label="PC aboard" id="nav-pc" style="width:100%">${opts.map(pc=>'<option value="'+esc(pc.charId)+'">'+esc(pc.name)+'</option>').join('')}</select>
+          <small>Verify current stats before assigning.</small><div class="pcStats">
+          <label>THAC0<input required id="nav-thaco" type="number" min="1" max="25"></label>
+          <label>Current HP<input required id="nav-hp" type="number" min="1" max="999"></label>
+          <label>AC<input required id="nav-ac" type="number" min="-20" max="10"></label>
+          <label>Melee<select id="nav-die">${[4,6,8,10,12].map(n=>'<option value="'+n+'" '+(n===8?'selected':'')+'>1d'+n+'</option>').join('')}</select></label></div> <button data-add>Assign</button></details>`:''}
         <small>Bow or damage control once per round. Character sheets stay unchanged.</small></section>
         <details><summary>How to fight</summary><p>Move first, then issue one crew order. Turn 30° instead of shooting. The gold sector shows your bow arc. Choose the target by number. End Round lets opponents move and attack.</p>
-        <p>Ballista and bows hit crew. Catapults damage hull. Grapple at adjacent hexes to board. Boarding uses OSRIC attack rolls or BATTLESYSTEM for 20+ hands. Escape is harder at close range.</p></details>
+        <p>Ballista and bows hit crew. Catapults damage hull. Grapple at adjacent hexes to board. Choose Fight on deck for individual combat or Quick boarding for OSRIC attack rolls or BATTLESYSTEM for 20+ hands. Escape is harder at close range.</p></details>
         <button data-key="surrender">Surrender</button>`}
       </aside></main>
       <footer><span class="grow" role="status">${voyage.pendingEncounter.naval?'Orders saved with the ship.':'First order starts tactical play.'}</span>
         ${done?'<button class="primary" data-apply>Apply result</button>':'<button class="primary" data-key="end">End round →</button>'}</footer></article>`;
     d.querySelector('aside').scrollTop=done?0:scroll;
+    fillStats();
+  }
+  function fillStats(){
+    const field=d.querySelector('#nav-pc');
+    if(!field)return;
+    const pc=roster.find(x=>x.charId===field.value);
+    for(const k of ['hp','ac','thaco'])d.querySelector('#nav-'+k).value=pc?.[k]??({hp:8,ac:7,thaco:20})[k];
   }
   d.onchange=e=>{
     if(busy)return;
+    if(e.target.id==='nav-pc')fillStats();
     if(e.target.id==='nav-arc'){arc=e.target.value;render();}
     if(e.target.id==='nav-target'){target=Number(e.target.value);render();}
   };
@@ -147,7 +221,8 @@ export function open({voyage,name,roster,commit,finish}){
     const a=el.dataset;
     if('close' in a)return d.close();
     if(a.t){target=+a.t;return render();}
-    if(a.key==='surrender'&&!confirm('Surrender the ship?'))return;
+    if('pick' in a){selected=+a.pick;return render();}
+    if((a.key==='surrender'||a.key==='deckYield')&&!confirm('Surrender the ship?'))return;
     const status=d.querySelector('[role=status]');
     try{
       busy=true;status.textContent='Saving…';
@@ -158,12 +233,15 @@ export function open({voyage,name,roster,commit,finish}){
         d.close();return;
       }
       let next;
-      if('add' in a){
+      if(b.deck){
+        next=step(b,{key:a.key,actor:selected,x:+a.x,y:+a.y,victim:+a.victim});
+      }else if('add' in a){
         const pc=roster.find(x=>x.charId===d.querySelector('#nav-pc').value);
         const thaco=d.querySelector('#nav-thaco');
-        if(!pc||!thaco.reportValidity()||!thaco.value)throw Error('Check the PC and THAC0.');
+        const hp=d.querySelector('#nav-hp'),ac=d.querySelector('#nav-ac');
+        if(!pc||![thaco,hp,ac].every(el=>el.reportValidity()))throw Error('Check the PC stats.');
         next=structuredClone(b);
-        next.heroes.push({id:pc.charId,name:pc.name,thaco:thaco.valueAsNumber});
+        next.heroes.push({id:pc.charId,name:pc.name,thaco:thaco.valueAsNumber,hp:hp.valueAsNumber,startHp:hp.valueAsNumber,ac:ac.valueAsNumber,die:+d.querySelector("#nav-die").value});
       }else{
         const cmd='q' in a?{key:'move',q:+a.q,r:+a.r}:'hero' in a?
           {key:'hero',id:b.heroes[+a.hero].id,mode:a.mode,target}:{key:a.key,target};

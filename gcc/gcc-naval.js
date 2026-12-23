@@ -1,3 +1,4 @@
+import {embark,deckTurn} from './gcc-deck.js?v=1517bf3a';
 // V10. Serializable tactical state lives only inside the unresolved contact.
 // All commands operate on a draft. The host commits it with the ship revision.
 import {resolveAttackTarget} from './vendor/osric3-rules/combat.js';
@@ -28,16 +29,16 @@ export function create(v,name){
   legal(c&&!v.shipSank&&(!c.phase||c.phase==='battle'),'No battle pending.');
   const river=c.waterType==='river',distance=Math.max(1,Math.min(10,Math.ceil((c.range??300)/30)));
   const galley=/galley|dromond/.test(v.shipId),small=/rowboat|outrigger|sailing_boat/.test(v.shipId);
-  const p=unit(name,-Math.floor(distance/2),0,0,v.hullCurrent,v.crewRequired?v.crewAboard:Math.max(1,10-(v.crewLost||0)),
+  const p=unit(name,(-Math.floor(distance/2)||0),0,0,v.hullCurrent,v.crewRequired?v.crewAboard:Math.max(1,10-(v.crewLost||0)),
     galley?'galley':small?'boat':'ship');
   Object.assign(p,{max:v.hullMax,full:v.crewRequired||p.crew,mast:!!v.brokenMast,leak:!!v.leaking,
-    quality:v.quality,rate:globalThis.GCCVoyageMMO?.classes?.[v.shipId]|| (galley?'galley_large':small?'small_boat':'merchant_small'),
+    quality:v.quality??'average',rate:globalThis.GCCVoyageMMO?.classes?.[v.shipId]|| (galley?'galley_large':small?'small_boat':'merchant_small'),
     oars:!!v.dailyOar,catapult:galley||['longship','merchantman'].includes(v.shipId)});
   const wind=v.lastWeather?.wind||{},n=Math.max(1,Math.min(12,c.count||(/squadron/i.test(c.name)?3:1)));
   const b={water:c.waterType,precipitation:v.lastWeather?.precipitation||{},round:1,units:[p],log:[],river,hex:c.hex||'',startHull:p.hull,startCrew:p.crew,
     startRange:c.range??300,wind:{direction:wind.direction||'N',speed:Number(wind.speed)||0},heroes:[],outcome:null};
   for(let i=0;i<n;i++){
-    const r=(i%2?1:-1)*Math.ceil((i%7)/2),q=p.q+distance+Math.max(0,-r)+Math.floor(i/7)*2;
+    const r=(i%2?1:-1)*Math.ceil((i%7)/2)||0,q=p.q+distance+Math.max(0,-r)+Math.floor(i/7)*2;
     const shore=/on shore|toll collectors/i.test(c.name),beast=!shore&&!c.vessel&&!c.people&&!/pirate|ship|vessel|barge|raft|fleet/i.test(c.name);
     const foe=unit(c.name.split(' · ')[0]+(n>1?' '+(i+1):''),q,shore?-4:r,180,
       beast?16:shore?1:river?10:16,beast?1:river?8:12,shore?'shore':beast?'beast':'raider');
@@ -232,7 +233,8 @@ export function orders(b,t){
   });
   const add=(key,label,ok,detail)=>list.push({key,label,detail,why:(!ok||p.acted)?'Unavailable':''});
   if(t.linked){
-    add('board','Board',true,massBattle(b)?'BATTLESYSTEM':'OSRIC');
+    if(!massBattle(b))list.push({key:'deck',label:'Fight on deck',detail:'Individual tokens',why:''});
+    add('board','Quick boarding',true,massBattle(b)?'BATTLESYSTEM':'OSRIC');
     add('cut','Cut lines',true,'25%');
   }else if(!p.linked&&canLink){
     add('grapple','Grapple',near,'Adjacent · 2 in 6');
@@ -246,6 +248,15 @@ export function orders(b,t){
 export function step(state,cmd,rng=Math.random){
   legal(!state.outcome,'Battle already ended');
   const b=structuredClone(state),p=b.units[0],t=b.units[cmd.target],k=cmd.key;
+  if(b.deck||k==='deck'){
+    if(b.deck)deckTurn(b,cmd,rng);
+    else {
+      legal(!massBattle(b)&&Number.isInteger(cmd.target),'Use BATTLESYSTEM for large actions.');
+      embark(b,cmd.target,rng);
+    }
+    if(!b.deck)check(b);
+    return b;
+  }
   if(k==='move'){
     const tile=moves(b).find(s=>s.q===cmd.q&&s.r===cmd.r);
     legal(tile,'Illegal course');
@@ -259,7 +270,7 @@ export function step(state,cmd,rng=Math.random){
   else if(k==='surrender')b.outcome='Surrendered';
   else if(k==='hero'){
     const hero=b.heroes.find(h=>h.id===cmd.id);
-    legal(hero&&hero.used!==b.round&&alive(t)&&t!==p,'Choose an available hero and target');
+    legal(hero&&hero.hp!==0&&hero.used!==b.round&&alive(t)&&t!==p,'Choose an available hero and target');
     if(cmd.mode==='aid'){
       legal(p.fire||p.leak||p.disabled,'No emergency');
       const acted=p.acted;control(b,p);p.acted=acted;
