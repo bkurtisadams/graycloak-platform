@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.23.0 — Voyage V9, persistent naval contacts
+// gcc-voyage.js v0.24.0 — Voyage V10, tactical naval combat
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.23.0 loaded');
+  LOG('gcc-voyage.js v0.24.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.23.0';
+  const VOYAGE_VERSION = '0.24.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -2849,15 +2849,72 @@
     f.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>contactAction(b.dataset.contact,c));
   }
 
-  // V1 keeps combat at the table. Store the original contact and require
-  // a recorded result before either day control or diversion can proceed.
-  function resolveEncounter(outcome, damage=0, losses=0){
-    const v = state.voyage;
-    if (advancing || window.GCCFleet?.blocked() || !v?.pendingEncounter) return false;
+  async function openNaval(v){
+    const c=v.pendingEncounter, fleet=window.GCCFleet,ship=fleet?.active;
+    const current=()=>state.voyage===v && v.pendingEncounter===c && ship===fleet?.active && !advancing && !fleet?.blocked();
+    if(!c || !current() || document.getElementById('naval'))return;
+    const requireCurrent=async()=>{
+      if(!current() || (ship && !await fleet.flush()) || !current())
+        throw Error('Ship changed or unsaved. Close the board and check Setup.');
+    };
+    const flush=async()=>{
+      if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Setup to retry or reload.');
+    };
+    try{
+      const board=await import('./gcc-naval-board.js?v=dec735f1');
+      await requireCurrent();
+      if(document.getElementById('naval'))return;
+      const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
+        charId:input.value,name:input.parentElement.textContent.trim()
+      }));
+      board.open({voyage:v,name:ship?.asset.name||v.shipType,roster,
+        async commit(next){
+          await requireCurrent();
+          c.naval=next;
+          saveVoyageState();
+          renderHelmFooter();
+          await flush();
+        },
+        async finish(result,loot){
+          await requireCurrent();
+          if(!c.naval?.outcome||!Number.isSafeInteger(loot)||loot<0||loot>1000000)throw Error('Check the battle result.');
+          if(!resolveEncounter(result.outcome,result.damage,result.losses,{...result,loot}))
+            throw Error('Could not reconcile this battle.');
+          await flush();
+        }
+      });
+    }catch(error){
+      const message=state.panelEl?.querySelector('#vh-naval-status');
+      if(message)message.textContent=error.message;
+    }
+  }
+
+
+  function resolveEncounter(outcome, damage=0, losses=0, tactical=null){
+    const v=state.voyage;
+    if(advancing || window.GCCFleet?.blocked() || !v?.pendingEncounter)return false;
+    const battle=v.pendingEncounter.naval;
+    if(battle && (!tactical || !battle.outcome || battle.outcome!==outcome))return false;
     const result = GCCSeafaring.resolveBattle(v, outcome, damage, losses);
     if (!result) return false;
     v.log[v.log.length-1].events.push(...result.events);
     if (result.repair) addPendingFinanceAction(result.repair,v,true);
+    if(tactical){
+      const entry=v.log.at(-1);
+      entry.naval={rounds:tactical.rounds,log:battle.log,heroes:battle.heroes,captives:tactical.captives,prizes:tactical.prizes};
+      entry.events.push({type:'encounter',text:'Naval combat · '+tactical.rounds+' rounds · '+losses+' crew lost.'+
+        (tactical.prizes.length?' Prizes: '+tactical.prizes.join(', ')+'.':'')});
+      if(!v.shipSank){
+        v.brokenMast=tactical.mast;
+        v.leaking=tactical.leak;
+        if(!v.leaking)for(const a of ensureSettlement(v).pending){
+          if(a.status==='pending'&&a.meta?.leaking)a.status='superseded';
+        }
+        stores?.reconcile(v,item=>addPendingFinanceAction(item,v,true),estimateRepairCost);
+        if(outcome==='Won'&&tactical.loot)addPendingFinanceAction({category:'charter',direction:'income',
+          amountGp:tactical.loot,memo:'Naval prizes and salvage',eventType:'naval_prizes'},v,true);
+      }
+    }
     emitVoyageChanged('battle-resolved');
     v.log[v.log.length-1].location = v.location;
     saveVoyageState();
@@ -2920,13 +2977,19 @@
     f.style.display = 'block';
     if (v.pendingEncounter?.phase && v.pendingEncounter.phase!=='battle')return contactPanel(f,v);
     if (v.pendingEncounter){
-      f.innerHTML = `<b>Battle paused · ${esc(v.pendingEncounter.name)}</b>
+      const battle=v.pendingEncounter.naval;
+      f.innerHTML = `<b>Battle · ${esc(v.pendingEncounter.name)}</b>
+        <button class="ve-btn primary" id="vh-naval">${battle?(battle.outcome?'Review '+esc(battle.outcome):'Resume naval combat · Round '+battle.round):'Open naval combat'}</button>
+        <div id="vh-naval-status" role="status"></div>`;
+      f.querySelector('#vh-naval').onclick=()=>openNaval(v);
+      if(battle)return;
+      f.insertAdjacentHTML('beforeend',`<details><summary style="cursor:pointer;margin-top:6px">Record a tabletop result</summary>
         <form id="vh-result"><div class="btnrow">
         <select class="ve-select" name="outcome" required><option value="">Table result…</option>
         <option>Won</option><option>Escaped</option><option>Surrendered</option><option>Ship lost</option></select>
         <label>Hull damage <input style="width:4em" type="number" min="0" name="damage" value="0" required></label>
         <label>Crew lost <input style="width:4em" type="number" min="0" ${v.crewRequired ? 'max="'+v.crewAboard+'"' : ''} name="losses" value="0" required></label>
-        <button class="ve-btn primary">Record result</button></div></form>`;
+        <button class="ve-btn primary">Record result</button></div></form></details>`);
       f.querySelector('form').onsubmit = e => {
         e.preventDefault();
         const fields = e.currentTarget.elements;
@@ -3104,6 +3167,7 @@
   // ── LIFECYCLE ─────────────────────────────────────────────────────────────
   let localSetup;
   function restoreShip(data){
+    document.getElementById('naval')?.close();
     if (data && !localSetup) localSetup=Object.fromEntries([...state.panelEl.querySelectorAll('#ve-pane-setup [id^="ve-"]')]
       .filter(n=>n.matches('input,select')).map(n=>[n.id,n.value]));
     state.voyage=data?.voyage||null;
@@ -3164,7 +3228,7 @@
   function toggle(){ state.active ? exit() : enter(); }
 
   function onKey(e){
-    if (e.key === 'Escape' && state.active){
+    if (e.key === 'Escape' && state.active && !document.getElementById('naval')){
       if (state.placingPort) cancelPortPlacement();
       else exit();
       e.stopPropagation();
