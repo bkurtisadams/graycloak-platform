@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.25.0 — Voyage V11, individual deck combat
+// gcc-voyage.js v0.26.0 — Voyage V12, sinking and survivor recovery
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.25.0 loaded');
+  LOG('gcc-voyage.js v0.26.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.25.0';
+  const VOYAGE_VERSION = '0.26.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -669,6 +669,7 @@
         id: uid('varc'),
         archivedAt: new Date().toISOString(),
         endReason,
+        recovery: v.recovery||null,
         summary: getVoyageSummary(v),
         captain: v.captain || '',
         shipType: v.shipType || '',
@@ -1105,6 +1106,10 @@
   let advancing = false;
   function blocked(){
     if (window.GCCFleet?.blocked()) return true;
+    if(state.voyage?.recovery&&state.voyage.recovery.phase!=='closed'){
+      setStatus('Record survivors before ending the voyage.', 'warn');
+      return true;
+    }
     if (!advancing && !state.voyage?.pendingEncounter) return false;
     setStatus(advancing ? 'Day in progress.' : 'Resolve the encounter first.', 'warn');
     return true;
@@ -2425,7 +2430,7 @@
       return;
     }
     const campaignShip=!!window.GCCFleet?.active;
-    const plan=campaignShip?'The next route starts at the arrival port.':'The planned itinerary remains.';
+    const plan=state.voyage.shipSank?'The vessel remains lost.':campaignShip?'The next route starts at the arrival port.':'The planned itinerary remains.';
     const vPayNote=state.voyage.stores?.earned && state.voyage.assetId?'Unpaid crew wages carry forward. ':'';
     const msg = pending.length
       ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendGp} gp) are still unposted — post them from the Voyage Ledger first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
@@ -2849,6 +2854,38 @@
     f.querySelectorAll('[data-contact]').forEach(b=>b.onclick=()=>contactAction(b.dataset.contact,c));
   }
 
+  async function openRecovery(v){
+    const fleet=window.GCCFleet,ship=fleet?.active;
+    const current=()=>v===state.voyage&&v.shipSank&&ship===fleet?.active&&!advancing&&!fleet?.blocked();
+    const flush=async()=>{
+      if(!current()||(ship&&!await fleet.flush())||!current())
+        throw Error('Check the ship save on Setup and reopen recovery.');
+    };
+    try{
+      const recovery=await import('./gcc-shipwreck.js?v=d2fb0595');
+      await flush();
+      if(document.getElementById('wreck'))return;
+      const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
+        ...fleet?.deckPC?.(input.value),charId:input.value,name:input.parentElement.textContent.trim()
+      }));
+      recovery.open({v,roster,async commit(previous,next,apply){
+        await flush();
+        if(v.recovery!==previous)throw Error('Stale wreck. Reopen recovery.');
+        if(apply){
+          const text=recovery.apply(v,previous);
+          ensureSettlement(v).notes.push({day:v.dayNumber,text});
+          if(ship)ship.survivorReport=text;
+          emitVoyageChanged('survivors-recorded');
+        }else{
+          v.recovery=next;
+          saveVoyageState();
+        }
+        renderVoyagePane();
+        await flush();
+      }});
+    }catch(err){setStatus(err.message,'warn');}
+  }
+
   async function openNaval(v){
     const c=v.pendingEncounter, fleet=window.GCCFleet,ship=fleet?.active;
     const current=()=>state.voyage===v && v.pendingEncounter===c && ship===fleet?.active && !advancing && !fleet?.blocked();
@@ -2861,7 +2898,7 @@
       if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Setup to retry or reload.');
     };
     try{
-      const board=await import('./gcc-naval-board.js?v=ad706ad2');
+      const board=await import('./gcc-naval-board.js?v=f105a33d');
       await requireCurrent();
       if(document.getElementById('naval'))return;
       const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
@@ -2980,6 +3017,15 @@
     const onVoyageTab = state.activeTab === 'voyage';
     if (!v || !onVoyageTab){ f.style.display = 'none'; return; }
     f.style.display = 'block';
+    if(v.recovery){
+      const done=v.recovery.phase==='closed';
+      const label=done?'Survivor report':v.recovery.phase==='setup'?'Recover survivors':v.recovery.phase==='report'?'Record survivors':'Resume recovery · R'+v.recovery.round;
+      f.innerHTML='<div class="btnrow"><button class="ve-btn primary" id="vh-wreck">'+label+'</button>'+
+        (done?'<button class="ve-btn danger" id="vh-end">End</button>':'')+'</div>';
+      f.querySelector('#vh-wreck').onclick=()=>openRecovery(v);
+      f.querySelector('#vh-end')?.addEventListener('click',endVoyage);
+      return;
+    }
     if (v.pendingEncounter?.phase && v.pendingEncounter.phase!=='battle')return contactPanel(f,v);
     if (v.pendingEncounter){
       const battle=v.pendingEncounter.naval;
@@ -3172,6 +3218,7 @@
   // ── LIFECYCLE ─────────────────────────────────────────────────────────────
   let localSetup;
   function restoreShip(data){
+    document.getElementById('wreck')?.close();
     document.getElementById('naval')?.close();
     if (data && !localSetup) localSetup=Object.fromEntries([...state.panelEl.querySelectorAll('#ve-pane-setup [id^="ve-"]')]
       .filter(n=>n.matches('input,select')).map(n=>[n.id,n.value]));
@@ -3210,7 +3257,7 @@
     if (state.panelEl){ renderLegsUI(); renderVoyagePane(); }
     if (state.voyage){
       updateVoyageLocation('enter');
-      if (state.voyage.pendingEncounter) setActiveTab('voyage');
+      if (state.voyage.pendingEncounter||state.voyage.recovery) setActiveTab('voyage');
       renderShip();
       renderTrailOverlay();
     }
@@ -3233,7 +3280,7 @@
   function toggle(){ state.active ? exit() : enter(); }
 
   function onKey(e){
-    if (e.key === 'Escape' && state.active && !document.getElementById('naval')){
+    if (e.key === 'Escape' && state.active && !document.getElementById('naval') && !document.getElementById('wreck')){
       if (state.placingPort) cancelPortPlacement();
       else exit();
       e.stopPropagation();

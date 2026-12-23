@@ -179,7 +179,7 @@ export function open({voyage,name,roster,commit,finish}){
         ${b.heroes.filter(h=>h.hp!=null).map(h=>'<p>'+esc(h.name)+' · '+h.startHp+' → '+h.hp+' HP'+(!h.hp?' · down':'')+'</p>').join('')}
         ${b.heroes.length?'<small>Record wounds on character sheets manually.</small>':''}
         ${done==='Won'?'<label>Appraised loot or prize sale (gp)<input type="number" style="width:100%" id="nav-loot" min="0" max="1000000" step="1" value="0"></label><small>Queued for posting in Voyage Ledger.</small>':''}
-        ${done==='Ship lost'?'<p>Abandon ship. Resolve survivors, swimming and recovery at the table.</p>':''}
+        ${done==='Ship lost'?'<p>Abandon ship. Apply the result, then open survivor recovery on the Voyage tab.</p>':''}
         <p>Apply once to record this outcome and return to Voyage.</p>`:`
         <section><select id="nav-target" aria-label="Target" style="width:100%;margin-bottom:8px">${enemies.map(i=>'<option value="'+i+'" '+(target===i?'selected':'')+'>'+i+' · '+esc(b.units[i].name)+' · '+dist(p,b.units[i])*30+' yd</option>').join('')}</select>
         ${stats(t,true)}</section>

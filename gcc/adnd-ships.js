@@ -103,6 +103,7 @@
       line('Vessel',vessel(c.vessel)?.name||c.vessel||'Unspecified')+line('Captain',c.captain)+
       line('Hull',c.hull)+line('Crew',c.crew)+
       (contact?line('Contact',contact.name+(contact.range!=null?' · '+contact.range+' yd':'')):'')+
+      (data?.survivorReport?line('Survivors',data.survivorReport):'')+
       (condition?.crewLost?line('Total lost',condition.crewLost):'')+
       (stores?line('Rations',stores.rations+' · '+(condition.crewAboard?Math.floor(stores.rations/condition.crewAboard):0)+' full days')+
         line('Pay due',Math.floor(stores.earned/30)+' gp'):'')+
@@ -114,7 +115,7 @@
         (contact?'':btn('trade','Trade &amp; ledger')):'')+
       routePicker(data)+
       (!c?'<small>A GM can publish the ship details by saving the sheet.</small>':'')+
-      (manager?btn('launch',contact?'Resolve encounter':data.voyage?'Resume voyage':'Open Voyage',!!data.voyage)+btn('edit','Edit ship & owners')+
+      (manager?btn('launch',data.voyage?.recovery?(data.voyage.recovery.phase==='closed'?'Survivor report':'Recover survivors'):contact?'Resolve encounter':data.voyage?'Resume voyage':'Open Voyage',!!data.voyage)+btn('edit','Edit ship & owners')+
         (data.voyage&&!data.voyage.shipSank&&!data.previousPassage?btn('restart','Set a new starting port'):'')+
         (data.previousPassage&&!data.voyage?btn('undo','Restore previous voyage'):''):'')+
       '<small>Revision '+s.revision+'</small>');

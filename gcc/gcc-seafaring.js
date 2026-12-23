@@ -287,9 +287,13 @@
     events.push({ type:'crew', text:`${reason} — ${lost} crew lost.` });
   }
 
-  function checkLoss(v, events){
-    if (!v.shipSank && v.hullCurrent > 0) return false;
-    if (!v.shipSank) events.push({ type:'damage', text:'Hull destroyed. Abandon ship! Resolve the sinking and survivors at the table.' });
+  function checkLoss(v, events, capsize=false){
+    if (!capsize && !v.shipSank && v.hullCurrent > 0) return false;
+    if (!v.shipSank && !v.recovery){
+      const b=v.pendingEncounter?.naval;
+      v.recovery={phase:'setup',capsize,heroes:b?.heroes||[],hands:b?.units?.[0]?.crew??null};
+    }
+    if (!v.shipSank&&!capsize) events.push({ type:'damage', text:'Hull destroyed. Abandon ship! Open survivor recovery.' });
     v.shipSank = v.finished = true;
     v.hullCurrent = 0;
     v._forceUnderwayLocation = false;
@@ -305,12 +309,12 @@
         (v.crewRequired && losses > v.crewAboard)) return false;
     const events = [];
     events.push({ type:'encounter', text:`${v.pendingEncounter.name} — ${outcome}. Hull damage: ${damage}.` });
-    v.pendingEncounter = null;
     loseCrew(v, losses, events, 'Battle');
     v.hullCurrent = Math.max(0, v.hullCurrent - damage);
     v.hullDamageTaken = (v.hullDamageTaken || 0) + damage;
     if (outcome === 'Ship lost') v.hullCurrent = 0;
     const repair = !checkLoss(v, events) && damage ? { hullDamage:damage, memo:'Repair battle damage' } : null;
+    v.pendingEncounter = null;
     return { events, repair };
   }
 
@@ -339,8 +343,7 @@
       };
       const hit = key => (random() * 100) < pct(key);
       if (hit('capsize')){
-        v.shipSank = true;
-        v.finished = true;
+        checkLoss(v,events,true);
         events.push({ type:'damage', text:`☠ The ship CAPSIZES in the ${hazardLevel}! She goes down at once — all hands Save vs. Death or be trapped in the wreck.` });
         return;
       }
