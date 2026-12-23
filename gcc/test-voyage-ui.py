@@ -157,10 +157,42 @@ with sync_playwright() as pw:
         const river=document.querySelector('path.path-river[data-name="Velverdyva"]');
         return Array.from(route.points).slice(0,100).every(p=>river.isPointInStroke(p));
     }""")
+    # Simulate a published river ending at the last riverside cell.
+    # The next cell is open lake, and Dyvers is on the far shore.
+    def shorten_mouth(gap):
+        return ev("""gap=>{
+          const river=document.querySelector('path.path-river[data-name="Velverdyva"]');
+          const samples=[];
+          walkMapPath(river,(x,y)=>samples.push({x,y}));
+          const limit=samples.length-1;
+          let tip=limit;
+          for(;tip>0;tip--){
+            const a=samples[tip],b=samples[limit];
+            if(Math.hypot(a.x-b.x,a.y-b.y)>=gap)break;
+          }
+          river.setAttribute('d',samples.slice(0,tip+1).map((p,i)=>(i?'L':'M')+p.x+','+p.y).join(' '));
+          GCCVoyage.mapChanged();
+          return document.querySelector('#ve-chart-warning').textContent;
+        }""",gap)
+    assert not shorten_mouth(1.3), 'Adjacent lake should connect at river mouth'
+    before=switch_scale(1)['course']
+    assert 'Detailed map line unavailable' in shorten_mouth(12)
+    assert not p.locator('.voyage-route').count()
+    # Removing the actual MMO route must still prevent departure.
+    ev("()=>{window.savedRoute=GCCVoyageMMO.route;GCCVoyageMMO.route=()=>null}")
+    click('#ve-start')
+    assert not ev('!!GCCVoyage.state.voyage') and 'No connected water route' in read('#ve-feedback')
+    ev("()=>{GCCVoyageMMO.route=window.savedRoute}")
     click('#ve-start')
     check_layout('sail')
+    assert ev('!!GCCVoyage.state.voyage')
+    assert ev('GCCVoyage.state.voyage.legs[0].path.some(h=>getHexTerrain(h.col,h.row).startsWith("water"))')
+    assert p.locator('.voyage-ship').count()==1
+    assert switch_scale(1)['course']==before
     before=switch_scale(1)['ship']
+    shorten_mouth(12)
     click('#vh-advance')
+    assert ev('GCCVoyage.state.voyage.dayNumber===1')
     assert not errors,errors
     after=switch_scale(9.43)['ship']
     assert after!=before and after==switch_scale(1)['ship']

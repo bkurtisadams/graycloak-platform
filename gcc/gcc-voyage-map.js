@@ -68,24 +68,27 @@
       const box=el.getBBox();
       if(!centers.some(p=>p.x>=box.x-pad && p.x<=box.x+box.width+pad &&
         p.y>=box.y-pad && p.y<=box.y+box.height+pad))continue;
-      let prev,first;
+      let prev,first,atHead=true;
       walkMapPath(el,(x,y)=>{
         const m=stageToMap(x,y), c=sd.svgToAxial(m.x,m.y), h=sd.ownerOf(c.Q,c.R);
-        if(!h||!parents.has(key(h))){prev=null;return;}
+        if(!h||!parents.has(key(h))){prev=null;atHead=false;return;}
         const n=node({x,y},c,key(h)), k=cellKey(c);
-        first ||= n;join(prev,n);
+        if(atHead)first=n;
+        atHead=false;join(prev,n);
         join(n,water.get(k));
         const hits=streams.get(k)||[];
         for(const hit of hits)if(hit.el!==el && dist(n,hit.n)<.75)join(n,hit.n);
         hits.push({el,n});streams.set(k,hits);
         prev=n;
       });
-      // River ends may stop on the dry side of the shared shoreline.
+      // A mouth may terminate at the center of the final river cell.
+      // A neighboring lake center is sqrt(3) radii away. Only connect
+      // through a shared edge, never across an intervening dry cell.
       for(const tip of [prev,first]){
         if(!tip)continue;
         for(const [q,r] of sd.NEIGHBOR_DELTAS){
-          const sea=water.get((tip.c.Q+q)+','+(tip.c.R+r));
-          if(sea && dist(tip,sea)<=sd.SUB_R*1.2)join(tip,sea);
+          const wet=water.get((tip.c.Q+q)+','+(tip.c.R+r));
+          if(wet && dist(tip,wet)<=sd.SUB_R*2)join(tip,wet);
         }
       }
     }

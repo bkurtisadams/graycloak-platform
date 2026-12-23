@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.29.0 — Voyage V15, mapped waterways
+// gcc-voyage.js v0.29.1 — Voyage V15, mapped waterways
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.29.0 loaded');
+  LOG('gcc-voyage.js v0.29.1 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -372,7 +372,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.29.0';
+  const VOYAGE_VERSION = '0.29.1';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -1182,10 +1182,6 @@
         return null;
       }
       leg.path = path;
-    }
-    if(missingChart(leg)){
-      setStatus('Waterway disconnected. Check river links and harbor placement before advancing.', 'warn');
-      return null;
     }
     if (v.crewRequired && v.crewAboard * 2 < v.crewRequired){
       setStatus('Less than half crew. Restore the complement before sailing.', 'warn');
@@ -2498,9 +2494,6 @@
         return setStatus(`No connected water route from ${leg.from} to ${leg.to}. Check port placement and water or river links.`, 'warn');
       }
       leg.path = path;
-      if(missingChart(leg)){
-        return setStatus(`No continuous mapped waterway from ${leg.from} to ${leg.to}. Check the river or shoreline before departure.`, 'warn');
-      }
       if (leg.distanceSource !== 'manual'){
         leg.distance = (path.length - 1) * MILES_PER_HEX;
         leg.distanceSource = 'path';
@@ -3325,9 +3318,8 @@
     window.GCCVoyageMap?.reset();
     refreshOverlays();
   }
-  function missingChart(leg){
-    return window.GCCVoyageMap && window.GCCSubhexData && document.getElementById('path-overlay') && !chart(leg);
-  }
+  // The travel planner validates navigable edges. A drawing can be
+  // incomplete even for an approved river, lake and harbor passage.
   function chart(leg){
     return leg.path?.length>1 ? window.GCCVoyageMap?.trace(leg.path) : null;
   }
@@ -3362,10 +3354,22 @@
       if(cls==='route')draw('polyline','route-halo',{points:coords});
       draw('polyline',cls,{points:coords});
     }
-    let missing=false;
+    const uncharted=[];
     for(const [i,leg] of legs.entries()){
       const route=chart(leg);
-      if(!route){missing=true;continue;}
+      if(!route){
+        if(leg.path?.length>1){
+          uncharted.push(leg.from+' → '+leg.to);
+          if(v && (i===v.currentLegIdx || (v.finished && i===legs.length-1))){
+            const hex=shipHexPosition();
+            if(hex){
+              const pos=hexCenterDisplay(hex.col,hex.row);
+              displayPoint=mapToStage(pos.x,pos.y);
+            }
+          }
+        }
+        continue;
+      }
       const {pts,length}=route;
       const current=v && i===v.currentLegIdx;
       const done=v && (i<v.currentLegIdx || (v.finished&&!v.shipSank && !v.endedAtPort));
@@ -3395,7 +3399,8 @@
       mark(displayPoint,'ship','M-10 3 L10 3 L6 9 H-6 Z M0 1 V-12 L-8 1 Z M2 -9 L8 1 H2 Z');
     }
     const warning=state.panelEl?.querySelector('#ve-chart-warning');
-    if(warning)warning.textContent=missing?'No continuous mapped waterway for part of this course. Check river links and harbor placement.':'';
+    if(warning)warning.textContent=uncharted.length
+      ? 'Detailed map line unavailable for '+uncharted.join(', ')+'. Sailing uses the MMO water route. Ship position is approximate on this section.':'';
     mapZoom(g.getScreenCTM?.()?.a||zoom);
   }
 
