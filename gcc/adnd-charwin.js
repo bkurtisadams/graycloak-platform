@@ -858,7 +858,7 @@ const spAttr=v=>ESC(v).replaceAll('"','&quot;');
 function prepMode(name){
   const key=nkey(name);
   if(!Object.hasOwn(IMPL,key))return 'Reference only · ask the GM';
-  return key==='magic missile'||Object.hasOwn(CURES,key)?'Shared + solo':'Solo only';
+  return ['magic missile','shield','sleep','bless','hold person','protection from evil'].includes(key)||Object.hasOwn(CURES,key)?'Shared + solo':'Solo only';
 }
 function prepAllowed(p,name){
   return Object.hasOwn(IMPL,nkey(name))&&(!p.shared||prepMode(name)==='Shared + solo');
@@ -930,7 +930,7 @@ function prepTab(p){
   const bad=p.levels.some(x=>memUsed(d,x.cls,x.lv)>x.n);
   return '<div class="win-b sp-page" id="sp-prep"><div class="sp-tools"><strong>'+ESC(CLS_LABEL[cls])+' · '+(p.plan?'Plan next rest':p.override?'GM · Edit memorized spells':p.loaded?'Review saved plan':'Prepare spells')+'</strong>'+
     (!p.plan&&!p.override&&picks?'<button id="sp-book">'+(learn?'Back to known spells':'Learn spells · '+picks+' left')+'</button>':'')+'</div>'+
-    (!learn?'<div class="sp-tools"><label><input id="sp-shared" type="checkbox" '+(p.shared?'checked':'')+'> Shared only</label><span>Shared expeditions support Magic Missile and the three Cure Wounds spells.</span></div>':'')+
+    (!learn?'<div class="sp-tools"><label><input id="sp-shared" type="checkbox" '+(p.shared?'checked':'')+'> Shared only</label><span>Show spells usable in party expeditions. Only cures work outside combat.</span></div>':'')+
     (block?'<small role="status">'+ESC(block)+'</small>':'')+
     (p.warning?'<small role="alert">'+ESC(p.warning)+'</small>':'')+
     (p.plan?'<small>Saving replaces this caster’s plan. Review and apply it after resting.</small>':p.override?'<small>Correct selections without resting. Retained spells keep their spent uses.</small>':'')+

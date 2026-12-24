@@ -124,7 +124,7 @@ with sync_playwright() as pw:
                 print("PASS unsupported plan, empty draft and forced click")
             p.check("#sp-shared")
             if p == f:
-                assert p.locator("[data-edit=Add][data-name=Shield]").is_disabled()
+                assert p.locator("[data-edit=Add][data-name=Shield]").is_enabled()
             choice = "Magic Missile" if p == f else "Cure Light Wounds"
             for _ in range(2):
                 p.locator('[data-edit=Add][data-name="' + choice + '" i]').first.click()

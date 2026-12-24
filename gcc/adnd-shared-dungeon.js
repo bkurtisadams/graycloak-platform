@@ -52,9 +52,9 @@ function profile(){
  const w=curWeapon(),p=attackProfile(ME0,w,null,null);
  return {name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
   move:moveRate(),hit:p.hit,bonus:p.damage,weapon:w.name,dmg:w.dmg,large:w.dmgL,ranged:w.ranged,
-  spells:memList(CUR).map(e=>({key:nkey(e.name),count:left(e),level:spellInfo(CUR,e).L}))};
+  dex:CUR.acDexAdj||0,spells:memList(CUR).map(e=>({key:nkey(e.name),count:left(e),cls:spellInfo(CUR,e).cls,level:spellInfo(CUR,e).L}))};
 }
-const spells={'cure light wounds':[1,0],'cure serious wounds':[2,1],'cure critical wounds':[3,3],'magic missile':null};
+const spells={'cure light wounds':[1,0],'cure serious wounds':[2,1],'cure critical wounds':[3,3],'magic missile':null,sleep:null,shield:null,bless:null,'hold person':null,'protection from evil':null};
 function enlist(s,id,p,map,uid){
  check(!s.battle,'Wait for this fight to end.');
  const old=member(s,id);
@@ -66,12 +66,13 @@ function enlist(s,id,p,map,uid){
  check(at,'No room near the party.');
  const bounded=(d)=>typeof d==='string'&&/^\d{1,2}d\d{1,2}([+-]\d{1,2})?$/.test(d)?d:'1d3';
  const h={id,uid,...pos(at),active:true,name:String(p.name||id).slice(0,48),hp:clamp(p.hp,1,999),max:clamp(p.max,1,999),
-  ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
+  dex:clamp(p.dex,-5,0),ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
   weapon:p.ranged?'Fists':String(p.weapon).slice(0,48),dmg:p.ranged?'1d2':bounded(p.dmg),large:p.ranged?'1d2':bounded(p.large||p.dmg),
   slots:{},spent:old?.spent||{},xp:old?.xp||0,coins:old?.coins||{},kills:old?.kills||{},items:old?.items||[],defeats:old?.defeats||0};
  for(const e of p.spells||[])if(typeof e.key==='string'&&own(spells,e.key)&&e.count>0){
-  h.slots[e.key]??={n:0,level:clamp(e.level,1,20)};
-  h.slots[e.key].n+=clamp(e.count,1,20);
+  const key=slotKey(e.key,e.cls);
+  h.slots[key]??={cls:e.cls==='cleric'?'cleric':'magic-user',n:0,level:clamp(e.level,1,20)};
+  h.slots[key].n+=clamp(e.count,1,20);
  }
  if(old)Object.assign(old,h);else s.heroes.push(h);
  note(s,h.name+' joined the expedition.');
@@ -85,8 +86,103 @@ function create(map,enc,start){
  });
  return s;
 }
-function strike(s,a,b,th,hit,dmg,bonus,what){
- const gate=campaignTarget(th,b.ac-(b.guard?2:0)),roll=dice(20),ok=attackHits(gate,roll,roll+hit);
+// Effects belong to this encounter. Expiry is exclusive, including the casting round.
+const effects=(s,t)=>(s.battle?.effects||[]).filter(e=>e.id===t.id);
+const has=(s,t,k)=>effects(s,t).some(e=>e.key===k);
+const helplessFoe=(s,t)=>has(s,t,'sleep')||has(s,t,'hold person');
+const spellKey=k=>k.split('/')[0];
+function slotKey(k,cls){
+ return ['hold person','protection from evil'].includes(k)?k+'/'+(cls==='cleric'?'cleric':'magic-user'):k;
+}
+function expire(s){
+ const b=s.battle;
+ b.effects=(b.effects||[]).filter(e=>{
+  if(e.until>b.round)return true;
+  note(s,e.name+' · '+e.key+' ends');return false;
+ });
+}
+// Use the same legal choices for previews and for the leader's order validation.
+// Never accept a client-supplied area, modifier, level or list of secondary targets.
+function choices(s,lines,h,slot,t){
+ const b=s.battle,k=spellKey(slot),I=h.slots[slot],L=I.level,priest=I.cls==='cleric';
+ if(!b)return {why:'Combat only'};
+ if(b.moved)return {why:'Cast before moving'};
+ const inRange=(p,ft)=>distance(h,p)<=ft/5&&clear(lines,h,p);
+ const awake=group(s).filter(f=>!helplessFoe(s,f));
+ if(k==='shield')return {targets:[h],duration:5*L};
+ if(k==='bless'){
+  const targets=living(s).filter(p=>inRange(p,25)&&!awake.some(f=>distance(p,f)<=2.05&&clear(lines,p,f)));
+  return targets.length?{targets,duration:6}:{why:'No allies outside melee within 25 ft'};
+ }
+ if(k==='protection from evil')return living(s).includes(t)&&inRange(t,10)?
+  {targets:[t],duration:(priest?3:2)*L}:{why:'Touch a living ally within 10 ft with a clear path'};
+ if(!group(s).includes(t))return {why:'Select a living enemy'};
+ const ft=k==='sleep'?30+10*L:priest?60:120;
+ if(!inRange(t,ft))return {why:'Needs a clear line within '+ft+' ft'};
+ if(k==='sleep'){
+  const targets=awake.filter(f=>{
+   const M=ADNDMonsters.get(f.type);
+   return distance(f,t)<=3.05&&clear(lines,t,f)&&!M.undead&&!M.mindless&&!M.construct&&!M.elemental&&SPB.sleepBand(monHD(M));
+  }).sort((a,b)=>monHD(ADNDMonsters.get(a.type))-monHD(ADNDMonsters.get(b.type)));
+  return targets.length?{targets,duration:5*L}:{why:'No susceptible foes within 15 ft'};
+ }
+ const mods=holdMods(I);
+ const targets=awake.filter(f=>inRange(f,ft)&&holdable({M:ADNDMonsters.get(f.type)}))
+  .sort((a,b)=>distance(a,t)-distance(b,t)).slice(0,mods.length);
+ return targets[0]===t?{targets,mods,duration:priest?4+L:2*L}:{why:'Requires an awake, man-sized or smaller person'};
+}
+function enchant(s,lines,h,o){
+ const b=s.battle,k=spellKey(o.spell);
+ const t=(k==='protection from evil'?living(s):group(s)).find(x=>x.id===o.target);
+ const plan=choices(s,lines,h,o.spell,t);
+ check(!plan.why,plan.why);
+ let targets=plan.targets;
+ if(k==='hold person'){
+  check(Number.isInteger(o.count)&&o.count>=1&&o.count<=targets.length,'Choose a valid number of persons.');
+  targets=targets.slice(0,o.count);
+ }
+ note(s,h.name+' casts '+k+'.');
+ if(k==='sleep'){
+  const bands=new Map();
+  for(const f of targets){
+   const hd=monHD(ADNDMonsters.get(f.type)),key=SPB.sleepBand(hd).key;
+   if(!bands.has(key))bands.set(key,{hd,list:[]});
+   bands.get(key).list.push(f);
+  }
+  targets=[];
+  for(const {hd,list} of bands.values()){
+   const cap=SPB.sleepCreatureCapacity(hd);
+   note(s,'Sleep · '+cap.band.label+' · capacity '+cap.count);
+   targets.push(...list.slice(0,cap.count));
+  }
+ }
+ for(const p of targets){
+  if(k==='sleep'){
+   const M=ADNDMonsters.get(p.type),chance=ADNDChargen.RACIAL_ABILITIES[ADNDChargen.ancestry(M)]?.sleepCharmResist;
+   if(chance&&dice(100)<=chance){note(s,p.name+' resisted Sleep.');continue}
+  }
+  if(k==='hold person'){
+   const mod=plan.mods[o.count-1],roll=dice(20),need=monSave({...p,M:ADNDMonsters.get(p.type)});
+   const saved=roll+mod>=need;
+   note(s,p.name+' · save d20 '+roll+' ('+(mod>0?'+':'')+mod+') vs '+need+(saved?' · saved':' · failed'));
+   if(saved)continue;
+  }
+  b.effects??=[];
+  let e=effects(s,p).find(x=>x.key===k);
+  if(!e){e={id:p.id,name:p.name,key:k,until:0};b.effects.push(e)}
+  e.until=Math.max(e.until,b.round+plan.duration);
+  note(s,p.name+' · '+k+' · '+(e.until-b.round)+' rounds');
+ }
+}
+function threatened(s,lines,h){
+ return group(s).some(x=>!helplessFoe(s,x)&&distance(x,h)<=2.05&&clear(lines,h,x));
+}
+function strike(s,a,b,th,hit,dmg,bonus,what,ranged=false){
+ let ac=b.ac;
+ if(has(s,b,'shield'))ac=Math.min(ac,(ranged?(/axe|javelin|spear|rock|dart|knife/i.test(what)?2:3):4)+(b.dex||0));
+ if(has(s,a,'bless'))hit++;
+ if(has(s,b,'protection from evil')&&a.type&&evil({M:ADNDMonsters.get(a.type)}))hit-=2;
+ const gate=campaignTarget(th,ac-(b.guard?2:0)),roll=dice(20),ok=attackHits(gate,roll,roll+hit);
  const damage=ok?Math.max(1,ADNDMonsters.rollDice(dmg)+bonus):0;
  b.hp=Math.max(0,b.hp-damage);
  note(s,a.name+' → '+b.name+' · '+what+' · d20 '+roll+(hit?' ('+(hit>0?'+':'')+hit+')':'')+' vs '+gate.need+(ok?' · '+damage+' damage'+(!b.hp?' · down':''):' · miss'));
@@ -118,12 +214,13 @@ function award(s,enc){
 function enemies(s,map){
  const lines=barriers(map,s);
  for(const f of group(s)){
+  if(helplessFoe(s,f))continue;
   const targets=living(s);if(!targets.length)break;
   const M=ADNDMonsters.get(f.type),reach=t=>distance(t,f)<=2.05&&clear(lines,t,f);
   let target=targets.filter(reach).sort((a,b)=>distance(a,f)-distance(b,f))[0];
   if(!target){
    const near=targets.find(t=>M.ranged&&distance(t,f)<=M.ranged.squares&&clear(lines,t,f));
-   if(near){strike(s,f,near,monThac0(M),0,M.ranged.dmg,0,M.ranged.name);continue}
+   if(near){strike(s,f,near,monThac0(M),0,M.ranged.dmg,0,M.ranged.name,true);continue}
    const next=paths(map,s,f,18).find(p=>targets.some(t=>distance(p,t)<=1.5&&clear(lines,p,t)));
    if(next){
     let step=next;while(step.steps>Math.max(1,Math.floor(M.move/5)))step=step.prev;
@@ -140,7 +237,7 @@ function enemies(s,map){
  }
 }
 function round(s,map,first=false){
- const b=s.battle;b.round++;s.rounds++;
+ const b=s.battle;b.round++;s.rounds++;expire(s);
  let pc=dice(6),enemy=dice(6);
  while(pc===enemy){pc=dice(6);enemy=dice(6)}
  b.first=enemy<pc;
@@ -246,9 +343,17 @@ function act(s,map,enc,id,uid,o,leader){
   check(f&&(!b||f.group===b.group),'Choose a living foe in this encounter.');
   const why=targetReason(lines,b,h,f,'attack');check(!why,why);
   if(!b){s.battle={group:f.group,round:0};round(s,map,true);return}
-  strike(s,h,f,h.th,h.hit,ADNDMonsters.get(f.type).size==='L'?h.large:h.dmg,h.bonus,h.weapon);
+  const damage=ADNDMonsters.get(f.type).size==='L'?h.large:h.dmg;
+  if(!helplessFoe(s,f))strike(s,h,f,h.th,h.hit,damage,h.bonus,h.weapon);
+  else if(!threatened(s,lines,h)){
+   f.hp=0;note(s,h.name+' finishes helpless '+f.name+'.');
+  }else{
+   const blow=Math.max(1,maxDice(damage)+h.bonus),hits=f.hp>blow?2:1;
+   f.hp=Math.max(0,f.hp-hits*blow);
+   note(s,h.name+' strikes helpless '+f.name+' · '+hits+' × '+blow+' damage'+(!f.hp?' · down':''));
+  }
  }else if(o.kind==='cast'){
-  const k=o.spell;check(typeof k==="string"&&own(spells,k)&&h.slots[k]?.n>0&&!b?.moved,'No use remaining or already moved.');
+  const k=o.spell;check(typeof k==="string"&&own(spells,spellKey(k))&&own(h.slots,k)&&h.slots[k]?.n>0&&!b?.moved,'No use remaining or already moved.');
   const heal=spells[k];
   if(heal){
    const p=member(s,o.target);
@@ -256,12 +361,12 @@ function act(s,map,enc,id,uid,o,leader){
    const why=targetReason(lines,b,h,p,'heal');check(!why,why);
    const gain=Math.min(p.max-p.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
    p.hp+=gain;note(s,h.name+' · '+k+' · '+p.name+' +'+gain+' HP');
-  }else{
+  }else if(k==='magic missile'){
    const f=group(s).find(x=>x.id===o.target),L=h.slots[k].level;
    const why=targetReason(lines,b,h,f,k);check(!why,why);
    const n=Math.ceil(L/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
    f.hp=Math.max(0,f.hp-damage);note(s,h.name+' · magic missile · '+f.name+' −'+damage+' HP');
-  }
+  }else enchant(s,lines,h,o);
   h.slots[k].n--;h.spent[k]=(h.spent[k]||0)+1;
  }else{
   check(b&&['guard','end'].includes(o.kind),'Choose a valid action.');
@@ -286,7 +391,7 @@ function reflect(ctx,s,rev){
  if(h.defeats>(old.defeats||0))c.recoverUntil=nowAbs()+7*1440;
  for(const [k,n] of Object.entries(h.spent)){
   let used=n-(old.spent?.[k]||0);
-  for(const e of memList(c))if(nkey(e.name)===k&&used>0){
+  for(const e of memList(c))if(used>0&&slotKey(nkey(e.name),spellCls(c,e))===k){
    const count=Math.min(used,left(e));e.cast=(+e.cast||0)+count;used-=count;
   }
  }
@@ -452,16 +557,17 @@ function render(c){
  const target=seen.find(f=>f.id===c.target);
  const active=h?.active,missile=h?.slots['magic missile'];
  const reason=(t,k)=>targetReason(lines,b,h,t,k);
- const spellName=k=>k.replace(/\b[a-z]/g,l=>l.toUpperCase());
+ const spellName=k=>k.replace('/',' · ').replace(/\b[a-z]/g,l=>l.toUpperCase());
  const dist=t=>Math.round(distance(h,t)*5)+' ft';
- const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+' · '+p.hp+' HP')+'">'+ESC(label)+'</button>';
+ const badges=p=>effects(s,p).map(e=>' · '+spellName(e.key)+' ('+(e.until-b.round)+'r)').join('');
+ const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+' · '+p.hp+' HP'+badges(p))+'">'+ESC(label)+'</button>';
  html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
  '<span>'+ESC(b?'Round '+b.round+' · '+(mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
  '<div class="d2grid" data-d2="floor"></div>'+
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
  stairs(c.map,s).map(t=>token({...t,name:t.name,id:''},'stairs','⇅')).join('')+
- seen.map(f=>token(f,'foe',f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
+ seen.map(f=>token(f,'foe',has(s,f,'sleep')?'Zz':has(s,f,'hold person')?'Ⅱ':f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
  '</div></div></section><aside>';
  const next=b&&member(s,b.queue[1]);
  const heading=!active?'Before you join':!h.hp?'Down · awaiting aid':b?(mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
@@ -477,7 +583,7 @@ function render(c){
   html+='<p>Solo maps stay separate. HP, spell uses and rewards follow your PC. Keep the leader online.</p>';
   if(casterClasses(CUR).length){
    const usable=memList(CUR).filter(e=>own(spells,nkey(e.name))&&left(e));
-   html+='<h4>Shared spells</h4><p>'+ESC(usable.map(e=>e.name+' × '+left(e)).join(', ')||'None ready. Only Magic Missile and Cure Wounds spells work here.')+'</p>';
+   html+='<h4>Shared spells</h4><p>'+ESC(usable.map(e=>e.name+' × '+left(e)).join(', ')||'None ready. Use Shared only when preparing spells.')+'</p>';
    if(!b)html+=action('prepare','Review spells')+'<p>Reopen Party after reviewing your sheet.</p>';
   }
   html+=action('join','Join expedition','',!!b);
@@ -485,28 +591,51 @@ function render(c){
  if(active&&b){
   html+='<p>Attacking, casting or guarding ends your turn.</p>'+action('guard','Guard · AC improves by 2','',!mine)+action('end','End turn','',!mine);
  }
+ function castButtons(keys,t){
+  if(!b||!active)return '';
+  let out='';
+  for(const [slot,z] of Object.entries(h.slots)){
+   const key=spellKey(slot);
+   if(!z.n||!keys.includes(key))continue;
+   const {why,targets,mods,duration}=choices(s,lines,h,slot,t);
+   const label=spellName(slot)+' ('+z.n+' left)';
+   if(why){out+=action('effect',label,'',true)+'<small>'+ESC(why)+'</small>';continue}
+   for(let n=1;n<=(mods?targets.length:1);n++){
+    const names=(mods?targets.slice(0,n):targets).map(x=>x.name).join(', ');
+    const hint=mods?'save '+(mods[n-1]>0?'+':'')+mods[n-1]:key==='sleep'?'15 ft · possible targets':key==='bless'?'+1 to hit':key==='shield'?'AC 4 melee, 3 missile, 2 hurled':'evil attackers −2';
+    out+=action('effect',label+(mods?' · '+n+(n===1?' target':' targets'):'')+' → '+names,JSON.stringify([slot,t?.id||h.id,n]),!mine)+
+     '<small>'+ESC(hint+' · '+duration+' rounds')+'</small>';
+   }
+  }
+  return out;
+ }
+ if(active&&b)html+=castButtons(['bless','shield'],h);
  if(active&&seen.length){
   html+='<h4>Enemies · select a target</h4>';
+  if(b&&!target&&Object.keys(h.slots).some(k=>['sleep','hold person'].includes(spellKey(k))&&h.slots[k].n))
+   html+='<small>Select a foe to preview spell targets and saves.</small>';
   for(const f of seen){
    const melee=reason(f,'attack'),magic=missile?.n&&!reason(f,'magic missile');
    const hint=!melee?'Melee reach':magic?'Missile range':melee==='Line blocked'?melee:'Move closer';
-   html+=btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP · '+dist(f)+' · '+hint,f.id);
+   html+=btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP · '+dist(f)+' · '+hint+badges(f),f.id);
   }
   if(target){
    const melee=reason(target,'attack');
    html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+action('attack',b?'Attack':'Engage',target.id,!mine||!!melee)+
     (melee?'<small>'+ESC(melee)+'</small>':'');
+   if(helplessFoe(s,target))html+='<small>Cannot act. '+(threatened(s,lines,h)?'Melee deals up to two full-damage blows.':'A melee attack finishes this foe.')+'</small>';
    if(missile){
     const why=missile.n?reason(target,'magic missile'):'No uses left';
     html+=action('magic','Magic Missile × '+missile.n,target.id,!mine||!!why)+(why?'<small>'+ESC(why)+'</small>':'');
    }
-   html+='</div>';
+   html+=castButtons(['sleep','hold person'],target)+'</div>';
   }
  }
  html+='<h4>Party · '+pcs.length+' joined</h4>';
  for(const p of pcs){
   const status=!p.hp?'Down':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
-  html+='<div class="d2row"><span>'+ESC(p.name+(p===h?' (you)':'')+(status?' · '+status:''))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
+  html+='<div class="d2row"><span>'+ESC(p.name+(p===h?' (you)':'')+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
+  if(p.hp)html+=castButtons(['protection from evil'],p);
   if(active&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
    const why=reason(p,'heal');
    html+=action('heal',spellName(k)+' → '+p.name+' × '+z.n,JSON.stringify([p.id,k]),!mine||!!why)+
@@ -516,7 +645,7 @@ function render(c){
  if(active){
   const ready=Object.entries(h.slots).map(([k,z])=>spellName(k)+' × '+z.n);
   if(ready.length)html+='<p><b>Shared spells</b><br>'+ESC(ready.join(' · '))+'</p>';
-  html+='<p>'+ESC(h.weapon)+' · AC '+h.ac+' · '+h.xp+' expedition XP</p>';
+  html+='<p>'+ESC(h.weapon)+' · '+(has(s,h,'shield')?'melee AC '+Math.min(h.ac,4+(h.dex||0)):'AC '+h.ac)+' · '+h.xp+' expedition XP</p>';
   if(!b)html+=action('search','Search','',!mine)+action('leave','Return to solo');
  }
  if(lead&&b)html+='<h4>Party leader</h4>'+action('pass','Pass missing turn')+action('retreat','Withdraw party');
@@ -554,6 +683,7 @@ function click(c,e){
   return send(c,{kind:'move',x:Math.floor((e.clientX-r.left)*c.map.cols/r.width)+.5,y:Math.floor((e.clientY-r.top)*c.map.rows/r.height)+.5});
  }
  if(['pass','retreat'].includes(k)&&!confirm(k==='pass'?'Pass the current player’s turn?':'Withdraw all players? Downed PCs will need recovery.'))return;
+ if(k==='effect'&&id){const [spell,target,count]=JSON.parse(id);return send(c,{kind:'cast',spell,target,count})}
  if(k==='heal'){const [target,spell]=JSON.parse(id);return send(c,{kind:'cast',target,spell})}
  if(k==='magic')return send(c,{kind:'cast',target:id,spell:'magic missile'});
  send(c,{kind:k,target:k==='door'?Number(id):id});
