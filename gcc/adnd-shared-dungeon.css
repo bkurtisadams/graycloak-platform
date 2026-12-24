@@ -24,3 +24,14 @@
 #d2 .selected,#d2 .turn{outline:3px solid #ffc947}
 #d2 .d2load{padding:24px}
 @media(max-width:740px){#d2 .d2body{grid-template-columns:100%;grid-template-rows:52% 48%}#d2 header span{display:none}#d2 header{padding:4px 6px;font-size:14px}#d2 .d2tools{font-size:13px;gap:3px}#d2 .d2token{width:21px;height:21px}}
+#d2 .d3turn{position:sticky;top:-14px;background:#31291e;border-left:4px solid #a88c60;padding:9px 12px;z-index:1;font-size:14px}
+#d2 .d3turn.yours{background:#19352f;border-color:#76c8a2}
+#d2 .d3turn strong{font-size:17px}
+#d2 .d3turn [role=alert]{color:#ffb69b}
+#d2 aside small{display:block;font-size:13px;color:#d8c8ad}
+#d2 aside [data-d2=foe]{display:block;text-align:left;width:100%;font-size:14px;margin:4px 0}
+#d2 .d3target{padding:9px;background:#322717;border:1px solid #926935;border-radius:5px}
+#d2 .turn{outline:3px solid #66efc0}
+#d2 [data-d2=magic]:enabled{background:#b9dbf1;color:#122a41}
+#d2 .d2row{border-top:1px solid #503b24;padding:5px 0}
+@media(max-height:640px),(max-width:740px){#d2 .d3turn{position:static}}

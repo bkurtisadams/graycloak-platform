@@ -334,6 +334,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 #ct-body .trk.act small{color:#fff3dc}
 #ct-body .trk i{height:20px;width:20px;font-size:15px}
 #ct-body .trk.dim{opacity:.65}
+/* The detached tracker sits above the scene. Yield while the live spell sheet is open. */
+body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibility:hidden;pointer-events:none}
 .gcc-pane.live-tracker>.win-h{padding:3px 8px;min-height:0}
 .gcc-pane.live-tracker>.win-h .actor-min{padding:1px 7px;min-height:22px}
 .ct-body .trk i{font-variant-emoji:text}
@@ -569,7 +571,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="gcc-encounters.js?v=917cc309"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=198000"></script>
-<script src="adnd-combat-prompt.js?v=197500"></script>
+<script src="adnd-combat-prompt.js?v=1102800"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
 <script src="adnd-road.js?v=1100108"></script>
@@ -581,8 +583,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-dungeon.js?v=199913"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
-<link rel="stylesheet" href="adnd-shared-dungeon.css?v=102700">
-<script src="adnd-shared-dungeon.js?v=102700"></script>
+<link rel="stylesheet" href="adnd-shared-dungeon.css?v=1102800">
+<script src="adnd-shared-dungeon.js?v=1102800"></script>
 <script src="adnd-party.js?v=192200"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -1056,7 +1058,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.73.1';
+window.GCC_VERSION='adnd-game v0.74.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -4112,6 +4114,8 @@ function foeAct(f,surprise){
   CB.acted.add(f);
   if(helpless(f)||stuck(f))return;
   let halted=false;
+  if(f.dead&&f.diedRound===CB.round&&f.diedSeg===CB.seg)
+    sys('Simultaneous action · '+ESC(f.name)+' fell in this segment. Its action still resolves.');
   if(f.cmd){const c=f.cmd,by=f.cmdBy,nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';f.cmd=null;f.cmdBy=null;
     if(c==='flee'){routeAway(f,surprise);return;}
     if(c==='approach'){if(cmdApproach(f,by,surprise))return;}
@@ -7068,7 +7072,7 @@ function ensureHenchSpells(m){
         .forEach(n=>c.spells.push({name:n,level:1,qty:0,cast:0,memorized:false,cls:'magic-user'}));
     }
     x.slots.forEach((n,i)=>{const lv=i+1;if(!n)return;const prefs=(HENCH_PREFS[x.cls]||[]).filter(p=>knownSpells(c,x.cls,lv).some(k=>nkey(k)===nkey(p)));
-      const pool=prefs.length?prefs:knownSpells(c,x.cls,lv).filter(k=>nkey(k)!=='read magic');if(!pool.length)return;
+      const pool=(prefs.length?prefs:knownSpells(c,x.cls,lv)).filter(k=>Object.hasOwn(IMPL,nkey(k)));if(!pool.length)return;
       for(let s=0;s<n;s++)setMem(c,x.cls,lv,pool[s%pool.length],+1);});
   });
   c._spellsInit=true;c.canPrepare=true;saveRet();     // the player may change the first choice at once (v0.36.0)
@@ -7972,7 +7976,16 @@ function fightBar(row){
   const extra=$('combat-extra');
   if(!extra)return;
   extra.replaceChildren();
-  if(!w||CB.aim)return;
+  if(CB.aim){
+    const {w:caster,I}=CB.aim;
+    if(caster&&I?.impl){
+      const aim=I.impl.aim,who=aim==='ally'?'an ally or yourself':aim==='point'?'a point on the map':'a foe';
+      const range=I.range==='touch'?'within 10 ft':I.impl.cone?'within '+10*I.L+' ft':rangeFt(I)>0?'within '+rangeFt(I)+' ft':'in sight';
+      extra.textContent=nameOfW(caster)+' · '+I.name+' · Choose '+who+' '+range+'.';
+    }
+    return;
+  }
+  if(!w)return;
   if(insp){
     row.innerHTML='<button class="sb" id="sel-chip">Inspect · '+ESC(nameOfW(w))+'</button>';
     $('sel-chip').onclick=()=>sheetFor(idOfW(w));return;
@@ -8518,10 +8531,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=1100201"></script>
+<script src="adnd-charwin.js?v=1102800"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=1100201"></script>
+<script src="adnd-sheet-runtime.js?v=1102800"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

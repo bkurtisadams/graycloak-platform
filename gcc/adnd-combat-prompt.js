@@ -46,15 +46,26 @@ window.CombatPrompt=(()=>{
     actions(manual,aim);
     const w=manual&&!aim?actorNow():null;
     const dc=w&&declOf(w);
-    const hint=dc?.k==='move'?'Click a square':dc?.sub==='bind'?'Click the fallen ally':
+    let hint=dc?.k==='move'?'Click a square':dc?.sub==='bind'?'Click the fallen ally':
       dc?.sub==='door'?'Click the door':dc?.k==='none'?'End your turn':
       dc&&DK_ATK.has(dc.k)&&!CB.target?'Mark a foe':CB.inSurprise?'Surprise':'Segment '+(CB.seg||1);
+    if(dc){
+      const action=DK_LIST.find(([key])=>key===dc.k)?.[1];
+      if(dc.k==='cast')hint=dc.lost?'Spell lost · move or end turn':dc.begun?'Casting · end turn':'Cast '+dc.I.name+' (2)';
+      else if(DK_ATK.has(dc.k)){
+        const target=CB.target&&fighting(CB.target)?CB.target:null;
+        const reason=target&&attackGate(w,target).no;
+        hint=action+' · '+(!target?'Choose a foe':reason?'Check target':target.name);
+        box.title=reason||'';
+      }else if(action&&dc.k!=='none')hint=action+' · '+hint;
+    }
+    if(!dc||!DK_ATK.has(dc.k))box.title='';
     const label=box.firstElementChild;
     if(w){
       label.setAttribute('role','button');label.tabIndex=0;label.title='Open character sheet';
       label.onclick=()=>sheetFor(idOfW(w));
       label.onkeydown=e=>{if(e.key==='Enter')label.click()};
-      label.innerHTML=ESC(actor)+'<small>'+ESC(hint)+'</small>';
+      label.innerHTML=ESC(actor)+' · Your turn<small>'+ESC(hint)+'</small>';
     }else{
       label.setAttribute('role','status');label.removeAttribute('tabindex');label.title='';
       label.onclick=label.onkeydown=null;

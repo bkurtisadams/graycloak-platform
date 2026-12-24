@@ -168,6 +168,18 @@ function engage(s,map,enc){
  const f=foes(s).find(f=>living(s).some(h=>distance(f,h)<=enc.groups.find(g=>g.id===f.group).aggro&&clear(lines,f,h)));
  if(f){s.battle={group:f.group,round:0};note(s,enc.groups.find(g=>g.id===f.group).intro);round(s,map,true)}
 }
+// Render and resolve the same reach, obstruction and casting checks.
+function targetReason(lines,b,h,t,kind){
+ if(!t)return 'Choose a target';
+ const magic=kind==='magic missile',heal=kind==='heal';
+ if(magic&&!b)return 'Combat only';
+ if((magic||heal)&&b?.moved)return 'Cast before moving';
+ if(heal&&t.hp>=t.max)return 'Full HP';
+ if(!clear(lines,h,t))return 'Line blocked';
+ const feet=magic?60+10*h.slots['magic missile'].level:10;
+ if(distance(h,t)>(kind==='attack'?2.05:feet/5))return 'Out of reach · '+feet+' ft maximum';
+ return '';
+}
 function act(s,map,enc,id,uid,o,leader){
  const h=member(s,id),b=s.battle,lines=barriers(map,s);
  if(o.kind==='join')return enlist(s,id,o.profile,map,uid);
@@ -231,7 +243,8 @@ function act(s,map,enc,id,uid,o,leader){
   note(s,h.name+(found?' discovered a hidden door.':' found nothing.'));
  }else if(o.kind==='attack'){
   const f=foes(s).find(x=>x.id===o.target);
-  check(f&&(!b||f.group===b.group)&&distance(f,h)<=2.05&&clear(lines,h,f),'Get within 10 ft with a clear line.');
+  check(f&&(!b||f.group===b.group),'Choose a living foe in this encounter.');
+  const why=targetReason(lines,b,h,f,'attack');check(!why,why);
   if(!b){s.battle={group:f.group,round:0};round(s,map,true);return}
   strike(s,h,f,h.th,h.hit,ADNDMonsters.get(f.type).size==='L'?h.large:h.dmg,h.bonus,h.weapon);
  }else if(o.kind==='cast'){
@@ -239,12 +252,13 @@ function act(s,map,enc,id,uid,o,leader){
   const heal=spells[k];
   if(heal){
    const p=member(s,o.target);
-   check(p?.active&&p.hp<p.max&&distance(p,h)<=2&&clear(lines,h,p),'Choose a wounded companion within 10 ft.');
+   check(p?.active,'Choose a party member.');
+   const why=targetReason(lines,b,h,p,'heal');check(!why,why);
    const gain=Math.min(p.max-p.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
    p.hp+=gain;note(s,h.name+' · '+k+' · '+p.name+' +'+gain+' HP');
   }else{
    const f=group(s).find(x=>x.id===o.target),L=h.slots[k].level;
-   check(b&&f&&distance(f,h)*5<=60+10*L&&clear(lines,h,f),'Choose a visible foe in the fight.');
+   const why=targetReason(lines,b,h,f,k);check(!why,why);
    const n=Math.ceil(L/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
    f.hp=Math.max(0,f.hp-damage);note(s,h.name+' · magic missile · '+f.name+' −'+damage+' HP');
   }
@@ -436,34 +450,80 @@ function render(c){
  const seen=b?group(s):foes(s).filter(visible);
  if(!seen.some(f=>f.id===c.target))c.target=null;
  const target=seen.find(f=>f.id===c.target);
+ const active=h?.active,missile=h?.slots['magic missile'];
+ const reason=(t,k)=>targetReason(lines,b,h,t,k);
+ const spellName=k=>k.replace(/\b[a-z]/g,l=>l.toUpperCase());
+ const dist=t=>Math.round(distance(h,t)*5)+' ft';
  const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+' · '+p.hp+' HP')+'">'+ESC(label)+'</button>';
  html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
- '<span>'+ESC(b?'Round '+b.round+' · '+(mine?'Your turn':turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
+ '<span>'+ESC(b?'Round '+b.round+' · '+(mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
  '<div class="d2grid" data-d2="floor"></div>'+
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
  stairs(c.map,s).map(t=>token({...t,name:t.name,id:''},'stairs','⇅')).join('')+
  seen.map(f=>token(f,'foe',f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
  '</div></div></section><aside>';
- html+='<strong>'+ESC(c.blocked?c.message:c.pending?'Waiting for the leader…':c.message||(!h?.active?'Join to control your PC.':mine?'Choose a square or foe.':'Waiting for '+(turn?.name||'help')+'.'))+'</strong>';
- if(lead&&pcs.length>1)html+='<p>Keep this window open to resolve party actions.</p>';
- if(!h?.active)html+='<p>Each player opens Party here and joins. The leader keeps this window open. Solo maps stay separate. HP, spell uses and rewards affect your character.</p>'+action('join','Join expedition','',!!b);
+ const next=b&&member(s,b.queue[1]);
+ const heading=!active?'Before you join':!h.hp?'Down · awaiting aid':b?(mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
+ const prompt=!active?(b?'Join after this fight.':'Check your spells and weapon, then join.'):
+  !h.hp?'A companion can heal you.':!mine?'Wait for your turn. You can inspect enemies.':
+  b?(b.moved?'Movement used. Attack, guard or end turn.':'Move up to '+Math.max(1,Math.floor(h.move/2))*5+' ft or act now. Cast before moving.'):
+  'Click a square to move up to 60 ft. Click a nearby door to use it.';
+ html+='<div class="d3turn'+(mine?' yours':'')+'" aria-live="polite"><strong>'+ESC(c.pending?'Waiting for the leader…':heading)+'</strong>'+
+   (c.message?'<div role="alert">'+ESC(c.message)+'</div>':'')+
+   '<div>'+ESC(prompt)+'</div>'+
+   (b?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
+ if(!active){
+  html+='<p>Solo maps stay separate. HP, spell uses and rewards follow your PC. Keep the leader online.</p>';
+  if(casterClasses(CUR).length){
+   const usable=memList(CUR).filter(e=>own(spells,nkey(e.name))&&left(e));
+   html+='<h4>Shared spells</h4><p>'+ESC(usable.map(e=>e.name+' × '+left(e)).join(', ')||'None ready. Only Magic Missile and Cure Wounds spells work here.')+'</p>';
+   if(!b)html+=action('prepare','Review spells')+'<p>Reopen Party after reviewing your sheet.</p>';
+  }
+  html+=action('join','Join expedition','',!!b);
+ }
+ if(active&&b){
+  html+='<p>Attacking, casting or guarding ends your turn.</p>'+action('guard','Guard · AC improves by 2','',!mine)+action('end','End turn','',!mine);
+ }
+ if(active&&seen.length){
+  html+='<h4>Enemies · select a target</h4>';
+  for(const f of seen){
+   const melee=reason(f,'attack'),magic=missile?.n&&!reason(f,'magic missile');
+   const hint=!melee?'Melee reach':magic?'Missile range':melee==='Line blocked'?melee:'Move closer';
+   html+=btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP · '+dist(f)+' · '+hint,f.id);
+  }
+  if(target){
+   const melee=reason(target,'attack');
+   html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+action('attack',b?'Attack':'Engage',target.id,!mine||!!melee)+
+    (melee?'<small>'+ESC(melee)+'</small>':'');
+   if(missile){
+    const why=missile.n?reason(target,'magic missile'):'No uses left';
+    html+=action('magic','Magic Missile × '+missile.n,target.id,!mine||!!why)+(why?'<small>'+ESC(why)+'</small>':'');
+   }
+   html+='</div>';
+  }
+ }
  html+='<h4>Party · '+pcs.length+' joined</h4>';
  for(const p of pcs){
-  html+='<div class="d2row">'+ESC((p===turn?'▶ ':'')+p.name+(p===h?' (you)':''))+' <b>'+p.hp+'/'+p.max+' HP</b></div>';
-  if(mine&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n)html+=action('heal',k+' → '+p.name+' ('+z.n+')',JSON.stringify([p.id,k]),b?.moved||distance(h,p)>2||!clear(lines,h,p));
+  const status=!p.hp?'Down':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
+  html+='<div class="d2row"><span>'+ESC(p.name+(p===h?' (you)':'')+(status?' · '+status:''))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
+  if(active&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
+   const why=reason(p,'heal');
+   html+=action('heal',spellName(k)+' → '+p.name+' × '+z.n,JSON.stringify([p.id,k]),!mine||!!why)+
+    (why?'<small>'+ESC(dist(p)+' · '+why)+'</small>':'');
+  }
  }
- if(h?.active){
+ if(active){
+  const ready=Object.entries(h.slots).map(([k,z])=>spellName(k)+' × '+z.n);
+  if(ready.length)html+='<p><b>Shared spells</b><br>'+ESC(ready.join(' · '))+'</p>';
   html+='<p>'+ESC(h.weapon)+' · AC '+h.ac+' · '+h.xp+' expedition XP</p>';
-  if(seen.length)html+='<h4>Enemies</h4>'+seen.map(f=>btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP',f.id)).join('');
-  if(target)html+='<p>'+ESC(target.name)+' · '+Math.round(distance(h,target)*5)+' ft'+(!clear(lines,h,target)?' · Line blocked':distance(h,target)>2.05?' · Outside melee reach':'')+'</p>'+action('attack',b?'Attack':'Engage',target.id,!mine||distance(h,target)>2.05||!clear(lines,h,target))+
-    (b&&h.slots['magic missile']?.n?action('magic','Magic Missile ('+h.slots['magic missile'].n+')',target.id,!mine||b.moved||!clear(lines,h,target)||distance(h,target)*5>60+10*h.slots['magic missile'].level):'');
-  if(b)html+='<p>Move up to '+Math.max(1,Math.floor(h.move/2))*5+' ft, then strike or guard. Cast before moving.</p>'+action('guard','Guard','',!mine)+action('end','End turn','',!mine);
-  else html+='<p>Move up to 60 ft. Click a nearby door to toggle it. The leader can take the stairs.</p>'+action('search','Search')+action('leave','Return to solo');
+  if(!b)html+=action('search','Search','',!mine)+action('leave','Return to solo');
  }
- if(lead&&b)html+=action('pass','Pass missing turn')+action('retreat','Withdraw party');
+ if(lead&&b)html+='<h4>Party leader</h4>'+action('pass','Pass missing turn')+action('retreat','Withdraw party');
  html+='<h4>Expedition log</h4>'+s.log.slice().reverse().map(x=>'<div class="d2line">'+ESC(x)+'</div>').join('')+'</aside></div>';
- const side=d.querySelector('aside')?.scrollTop||0;
+ const focusKey=JSON.stringify([turn?.id,b?.round,!!active,c.target]);
+ const side=c.focusKey===focusKey?d.querySelector('aside')?.scrollTop||0:0;
+ c.focusKey=focusKey;
  d.innerHTML=html;
  const view=d.querySelector('.d2view'),board=d.querySelector('.d2map'),at=h?.active?h:s.entry;
  if(scroll&&!c.center&&c.floor===s.floor)view.scrollTo(...scroll);
@@ -482,6 +542,13 @@ function click(c,e){
   return render(c);
  }
  if(c.blocked)return;
+ if(k==='prepare'&&!c.pending&&!member(c.state,c.id)?.active){
+  stop();spellsWin('pc');return;
+ }
+ if(['floor','stairs','door'].includes(k)){
+  const h=member(c.state,c.id),b=c.state.battle;
+  if(!h?.active||!h.hp||b&&b.queue[0]!==c.id||k==='floor'&&b?.moved)return;
+ }
  if(k==='floor'){
   const r=el.getBoundingClientRect();
   return send(c,{kind:'move',x:Math.floor((e.clientX-r.left)*c.map.cols/r.width)+.5,y:Math.floor((e.clientY-r.top)*c.map.rows/r.height)+.5});

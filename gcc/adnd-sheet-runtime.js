@@ -69,6 +69,9 @@ s.textContent+=`
 .sp-page button,.sp-tools button{font:inherit;color:var(--tx);background:var(--chip);border:1px solid var(--brd);border-radius:4px;padding:5px 9px;cursor:pointer}
 .sp-page button:hover,.sp-tools button:hover,.sp-page [aria-pressed=true]{color:var(--gold);border-color:var(--gold);background:#49351e}
 .sp-page button:disabled,.sp-tools button:disabled{opacity:.45;cursor:default}
+.sp-use{display:block;color:var(--tx3);font:12px/1.45 system-ui;text-transform:none;letter-spacing:normal}
+.sp-use[data-shared=true]{color:#9ad8bf}
+#sp-prep [role=status]{display:block;color:#efc481;padding:3px 0}
 .sp-tools,.sp-levels,.sp-item,.sp-cat{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sp-tools,.sp-levels{padding:6px 0;font-size:14px}
 .win-f.sp-tools{padding:9px 14px}
@@ -2445,7 +2448,7 @@ function ensureHenchSpells(m) {
       const lv = i + 1;
       if (!n) return;
       const prefs = (HENCH_PREFS[x.cls] || []).filter((p) => knownSpells(c, x.cls, lv).some((k) => nkey(k) === nkey(p)));
-      const pool = prefs.length ? prefs : knownSpells(c, x.cls, lv).filter((k) => nkey(k) !== "read magic");
+      const pool = (prefs.length ? prefs : knownSpells(c, x.cls, lv)).filter((k) => Object.hasOwn(IMPL, nkey(k)));
       if (!pool.length) return;
       for (let s = 0; s < n; s++) setMem(c, x.cls, lv, pool[s % pool.length], 1);
     });
@@ -3953,6 +3956,24 @@ function spellCard(I, R) {
 }
 var SP_ORD = ["", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"];
 var spAttr = (v) => ESC(v).replaceAll('"', "&quot;");
+function prepMode(name) {
+  const key = nkey(name);
+  if (!Object.hasOwn(IMPL, key)) return "Reference only \xB7 ask the GM";
+  return key === "magic missile" || Object.hasOwn(CURES, key) ? "Shared + solo" : "Solo only";
+}
+function prepAllowed(p, name) {
+  return Object.hasOwn(IMPL, nkey(name)) && (!p.shared || prepMode(name) === "Shared + solo");
+}
+function prepBlock(p) {
+  const rows = memList(p.draft);
+  if (!rows.length && !p.plan && !p.override) return "Select at least one spell.";
+  if (rows.some((e) => !Object.hasOwn(IMPL, nkey(e.name)))) return "Remove reference-only spells before saving.";
+  if (p.shared && rows.some((e) => !prepAllowed(p, e.name))) return "Remove solo spells or turn off Shared only.";
+  return "";
+}
+function prepLabel(name) {
+  return '<small class="sp-use" data-shared="' + (prepMode(name) === "Shared + solo") + '">' + ESC(prepMode(name)) + "</small>";
+}
 function prepStamp(c) {
   return JSON.stringify([c.spells, c._bookPick, c._memBase, c.canPrepare, c._spellPlan, casterClasses(c)]);
 }
@@ -3974,6 +3995,10 @@ function loadSpellPlan(p) {
   }
   for (const row of rows) {
     const level = p.levels.find((x) => x.cls === row?.cls && x.lv === row?.level);
+    if (!Object.hasOwn(IMPL, nkey(row?.name))) {
+      p.warning = "Saved plan contains a reference-only spell. Current selections kept. Edit the plan to replace it.";
+      return;
+    }
     if (!level || !Number.isInteger(row.qty) || row.qty < 1 || memUsed(d2, row.cls, row.level) + row.qty > level.n || !knownSpells(d2, row.cls, row.level).includes(row.name)) {
       p.warning = "Saved plan no longer fits this caster. Showing current spells instead.";
       return;
@@ -3997,15 +4022,17 @@ function prepTab(p) {
   const choices = picks ? bookChoices(d2, casterClasses(d2).find((x) => x.cls === cls)).find((x) => x.lv === lv)?.names || [] : [];
   const learn = p.book && picks;
   const available = (learn ? choices : list).filter((name) => name.toLowerCase().includes(p.q.toLowerCase().trim()));
+  if (learn || p.shared || !BOOK_CLS.has(cls)) available.sort((a, b) => Number(prepAllowed(p, b)) - Number(prepAllowed(p, a)));
+  const block = prepBlock(p);
   const add = (name, op, label, disabled) => '<button data-edit="' + op + '" data-name="' + spAttr(name) + '" aria-label="' + op + " " + spAttr(name) + '" ' + (disabled ? "disabled" : "") + ">" + label + "</button>";
   if (p.manage) {
     const left2 = bookPicks(d2, cls);
-    const renderNames = (names, learn2) => names.filter((n2) => n2.toLowerCase().includes(p.q.trim().toLowerCase())).map((name) => '<div class="sp-item"><span>' + ESC(name) + "</span>" + (learn2 ? add(name, "Learn", "Learn", false) : "") + "</div>").join("");
+    const renderNames = (names, learn2) => names.filter((n2) => n2.toLowerCase().includes(p.q.trim().toLowerCase())).map((name) => '<div class="sp-item"><span>' + ESC(name) + prepLabel(name) + "</span>" + (learn2 ? add(name, "Learn", "Learn", false) : "") + "</div>").join("");
     return '<div class="win-b sp-page" id="sp-prep"><strong>Manage spellbook \xB7 ' + ESC(CLS_LABEL[cls]) + '</strong><div class="sp-levels">' + tabs + '</div><input type="search" id="sp-find" placeholder="Search spells\u2026" aria-label="Search spells" value="' + spAttr(p.q) + '"><div class="sp-columns"><div><div class="sp-cat">In spellbook</div>' + (renderNames(list, false) || "No spells here.") + '</div><div><div class="sp-cat">Learn spells \xB7 ' + left2 + " left</div>" + (left2 ? renderNames(choices, true) || "No matching choices." : "No spell choices remaining.") + '</div></div></div><div class="win-f sp-tools"><button id="sp-cancel">Cancel</button><button id="sp-done" class="buy">Save spellbook</button></div>';
   }
   const empty = p.plan && !memList(d2).length;
   const bad = p.levels.some((x) => memUsed(d2, x.cls, x.lv) > x.n);
-  return '<div class="win-b sp-page" id="sp-prep"><div class="sp-tools"><strong>' + ESC(CLS_LABEL[cls]) + " \xB7 " + (p.plan ? "Plan next rest" : p.override ? "GM \xB7 Edit memorized spells" : p.loaded ? "Review saved plan" : "Prepare spells") + "</strong>" + (!p.plan && !p.override && picks ? '<button id="sp-book">' + (learn ? "Back to known spells" : "Learn spells \xB7 " + picks + " left") + "</button>" : "") + "</div>" + (p.warning ? '<small role="alert">' + ESC(p.warning) + "</small>" : "") + (p.plan ? "<small>Saving replaces this caster\u2019s plan. Review and apply it after resting.</small>" : p.override ? "<small>Correct selections without resting. Retained spells keep their spent uses.</small>" : "") + '<div class="sp-levels">' + tabs + '</div><div class="sp-columns"><div><div class="sp-cat">' + (learn ? "Add to spellbook" : BOOK_CLS.has(cls) ? "In spellbook" : "Available spells") + '</div><input type="search" id="sp-find" placeholder="Search spells\u2026" aria-label="Search available spells" value="' + spAttr(p.q) + '">' + (available.map((name) => '<div class="sp-item"><span>' + ESC(name) + (!IMPL[nkey(name)] ? " <small>Unavailable</small>" : "") + "</span>" + add(name, learn ? "Learn" : "Add", learn ? "Learn" : "+", !learn && used >= n) + "</div>").join("") || "<p>No matching spells.</p>") + '</div><div><div class="sp-cat">' + (p.plan ? "Planned" : "Memorized") + " \xB7 " + used + " / " + n + "</div>" + (mem.map((e) => '<div class="sp-item"><span>' + ESC(e.name) + "</span>" + add(e.name, "Remove", "\u2212", false) + "<b>" + e.qty + "</b>" + add(e.name, "Add", "+", used >= n) + "</div>").join("") || "<p>No spells selected.</p>") + '</div></div></div><div class="win-f sp-tools"><button id="sp-reset">Use current spells</button><span>' + (bad ? "Too many spells selected" : p.plan ? "No time spent" : p.override ? "GM \xB7 No time spent" : "Study \xB7 " + prepMinutes(d2) + " min") + '</span><button id="sp-cancel">Cancel</button><button class="buy" id="sp-done" ' + (bad || empty && !p.ch._spellPlan?.length ? "disabled" : "") + ">" + (empty ? "Clear plan" : p.plan ? "Save plan" : p.override ? "Save correction" : "Memorize") + "</button></div>";
+  return '<div class="win-b sp-page" id="sp-prep"><div class="sp-tools"><strong>' + ESC(CLS_LABEL[cls]) + " \xB7 " + (p.plan ? "Plan next rest" : p.override ? "GM \xB7 Edit memorized spells" : p.loaded ? "Review saved plan" : "Prepare spells") + "</strong>" + (!p.plan && !p.override && picks ? '<button id="sp-book">' + (learn ? "Back to known spells" : "Learn spells \xB7 " + picks + " left") + "</button>" : "") + "</div>" + (!learn ? '<div class="sp-tools"><label><input id="sp-shared" type="checkbox" ' + (p.shared ? "checked" : "") + "> Shared only</label><span>Shared expeditions support Magic Missile and the three Cure Wounds spells.</span></div>" : "") + (block ? '<small role="status">' + ESC(block) + "</small>" : "") + (p.warning ? '<small role="alert">' + ESC(p.warning) + "</small>" : "") + (p.plan ? "<small>Saving replaces this caster\u2019s plan. Review and apply it after resting.</small>" : p.override ? "<small>Correct selections without resting. Retained spells keep their spent uses.</small>" : "") + '<div class="sp-levels">' + tabs + '</div><div class="sp-columns"><div><div class="sp-cat">' + (learn ? "Add to spellbook" : BOOK_CLS.has(cls) ? "In spellbook" : "Available spells") + '</div><input type="search" id="sp-find" placeholder="Search spells\u2026" aria-label="Search available spells" value="' + spAttr(p.q) + '">' + (available.map((name) => '<div class="sp-item"><span>' + ESC(name) + prepLabel(name) + "</span>" + add(name, learn ? "Learn" : "Add", learn ? "Learn" : "+", !learn && (used >= n || !prepAllowed(p, name))) + "</div>").join("") || "<p>No matching spells.</p>") + '</div><div><div class="sp-cat">' + (p.plan ? "Planned" : "Memorized") + " \xB7 " + used + " / " + n + "</div>" + (mem.map((e) => '<div class="sp-item"><span>' + ESC(e.name) + prepLabel(e.name) + "</span>" + add(e.name, "Remove", "\u2212", false) + "<b>" + e.qty + "</b>" + add(e.name, "Add", "+", used >= n || !prepAllowed(p, e.name)) + "</div>").join("") || "<p>No spells selected.</p>") + '</div></div></div><div class="win-f sp-tools"><button id="sp-reset">Use current spells</button><span>' + (bad ? "Too many spells selected" : p.plan ? "No time spent" : p.override ? "GM \xB7 No time spent" : "Study \xB7 " + prepMinutes(d2) + " min") + '</span><button id="sp-cancel">Cancel</button><button class="buy" id="sp-done" ' + (bad || block || empty && !p.ch._spellPlan?.length ? "disabled" : "") + ">" + (empty ? "Clear plan" : p.plan ? "Save plan" : p.override ? "Save correction" : "Memorize") + "</button></div>";
 }
 function bindPrep(w, re) {
   const p = SP_UI.prep, d2 = p.draft, c = p.ch, { cls, lv, n } = p.levels[p.idx];
@@ -4025,6 +4052,10 @@ function bindPrep(w, re) {
       next.setSelectionRange(pos, pos);
     }
   };
+  if ($("sp-shared")) $("sp-shared").onchange = (e) => {
+    p.shared = e.target.checked;
+    re();
+  };
   if ($("sp-book")) $("sp-book").onclick = () => {
     p.book = !p.book;
     p.q = "";
@@ -4041,14 +4072,14 @@ function bindPrep(w, re) {
       p.q = "";
     } else {
       if (!p.plan && !p.override && c.canPrepare === false) return;
-      if (edit === "Add" && (memUsed(d2, cls, lv) >= n || !knownSpells(d2, cls, lv).includes(name))) return;
+      if (edit === "Add" && (!prepAllowed(p, name) || memUsed(d2, cls, lv) >= n || !knownSpells(d2, cls, lv).includes(name))) return;
       setMem(d2, cls, lv, name, edit === "Add" ? 1 : -1);
     }
     re();
   });
   if ($("sp-reset")) $("sp-reset").onclick = () => {
     startPrep(c);
-    Object.assign(SP_UI.prep, { idx: p.idx, plan: p.plan, override: p.override });
+    Object.assign(SP_UI.prep, { idx: p.idx, plan: p.plan, override: p.override, shared: p.shared });
     re();
   };
   $("sp-cancel").onclick = () => {
@@ -4062,7 +4093,7 @@ function bindPrep(w, re) {
       re();
       return;
     }
-    if (!p.manage && p.levels.some((x) => memUsed(d2, x.cls, x.lv) > x.n)) return;
+    if (!p.manage && (prepBlock(p) || p.levels.some((x) => memUsed(d2, x.cls, x.lv) > x.n))) return;
     if (p.plan) {
       const rows = memList(d2).map((e) => ({ name: e.name, level: +e.level, cls: spellCls(d2, e), qty: +e.qty }));
       if (rows.length) c._spellPlan = rows;
@@ -4219,7 +4250,7 @@ function spellsTab(c, w) {
         if (mine && dc.lost) act = "Lost";
         else if (mine && dc.begun) act = CB.pending?.some((p) => p.w === w && p.e === e && !p.lost) ? "Casting\u2026" : "Cast";
         else if (!nl) act = "\u2014";
-        else if (!I.impl) act = "Unavailable";
+        else if (!I.impl) act = "Reference only";
         else if (CB) {
           if (CB.phase === "declare" && choices.length) {
             can = true;
@@ -4237,7 +4268,7 @@ function spellsTab(c, w) {
         if (q && !I.name.toLowerCase().includes(q) || now && !can) continue;
         shown++;
         const expanded = SP_UI.card === String(k);
-        rows += '<div class="sp-line"><button data-spcard="' + k + '" aria-expanded="' + expanded + '">' + ESC(I.name) + '</button><span class="sp-ready' + (!nl ? " sp-empty" : "") + '">' + (e.qty ? nl + "/" + e.qty : "\u2014") + "</span><span>" + ESC(R.t === "Fast" ? "1 seg" : R.t) + '</span><span title="' + spAttr(R.r) + '">' + ESC(spRange(I, R)) + '</span><span class="sp-act">' + act + (gmUses && e.qty ? '<button data-spuses="' + k + '" aria-label="GM uses for ' + spAttr(I.name) + '">\u22EE</button>' : "") + "</span></div>";
+        rows += '<div class="sp-line"><div><button data-spcard="' + k + '" aria-expanded="' + expanded + '">' + ESC(I.name) + "</button>" + prepLabel(I.name) + '</div><span class="sp-ready' + (!nl ? " sp-empty" : "") + '">' + (e.qty ? nl + "/" + e.qty : "\u2014") + "</span><span>" + ESC(R.t === "Fast" ? "1 seg" : R.t) + '</span><span title="' + spAttr(R.r) + '">' + ESC(spRange(I, R)) + '</span><span class="sp-act">' + act + (gmUses && e.qty ? '<button data-spuses="' + k + '" aria-label="GM uses for ' + spAttr(I.name) + '">\u22EE</button>' : "") + "</span></div>";
         if (choices.length > 1) rows += '<div class="sp-tools"><select data-variant="' + k + '" aria-label="' + spAttr(I.name) + ' options">' + choices.map((o, j) => '<option value="' + j + '" ' + (mine && dc.word === o.word ? "selected" : "") + ">" + ESC(o.label.replace(I.name + ": ", "")) + "</option>").join("") + "</select></div>";
         if (expanded) rows += spDetail(I, R);
       }
