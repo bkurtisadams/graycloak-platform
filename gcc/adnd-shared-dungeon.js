@@ -50,7 +50,7 @@ function paths(map,s,unit,limit){
 }
 function profile(){
  const w=curWeapon(),p=attackProfile(ME0,w,null,null);
- return {name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
+ return {...spellDefence(CUR),name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
   move:moveRate(),hit:p.hit,bonus:p.damage,weapon:w.name,dmg:w.dmg,large:w.dmgL,ranged:w.ranged,
   dex:CUR.acDexAdj||0,spells:memList(CUR).map(e=>({key:nkey(e.name),count:left(e),cls:spellInfo(CUR,e).cls,level:spellInfo(CUR,e).L}))};
 }
@@ -66,7 +66,8 @@ function enlist(s,id,p,map,uid){
  check(at,'No room near the party.');
  const bounded=(d)=>typeof d==='string'&&/^\d{1,2}d\d{1,2}([+-]\d{1,2})?$/.test(d)?d:'1d3';
  const h={id,uid,...pos(at),active:true,name:String(p.name||id).slice(0,48),hp:clamp(p.hp,1,999),max:clamp(p.max,1,999),
-  dex:clamp(p.dex,-5,0),ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
+  gear:clamp(p.gear,-10,10),stalwart:clamp(p.stalwart,0,5),familiar:clamp(p.familiar,0,2),
+  saveSpell:clamp(p.saveSpell||15,1,25),mental:clamp(p.mental,-5,5),dex:clamp(p.dex,-5,0),ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
   weapon:p.ranged?'Fists':String(p.weapon).slice(0,48),dmg:p.ranged?'1d2':bounded(p.dmg),large:p.ranged?'1d2':bounded(p.large||p.dmg),
   slots:{},spent:old?.spent||{},xp:old?.xp||0,coins:old?.coins||{},kills:old?.kills||{},items:old?.items||[],defeats:old?.defeats||0};
  for(const e of p.spells||[])if(typeof e.key==='string'&&own(spells,e.key)&&e.count>0){
@@ -211,10 +212,130 @@ function award(s,enc){
  for(const h of players)delete h.guard;
  s.battle=null;
 }
+// Only authored encounter members can cast. Attach once, including for older
+// expeditions entering a new fight. Spent preparations survive withdrawal.
+const casterRoles={
+ acolyte:{name:'Bandit acolyte',level:3,book:['hold person','cure light wounds','bless']},
+ apprentice:{name:'Apprentice mage',level:2,book:['shield','magic missile']}
+};
+function beginBattle(s,map,enc,f){
+ const g=enc.groups.find(x=>x.id===f.group);
+ s.battle={group:f.group,round:0};
+ for(const [i,m] of g.members.entries()){
+  if(!own(casterRoles,m.sharedCaster))continue;
+  const p=group(s).find(x=>x.id===g.id+'-'+i&&x.type===m.type);
+  if(!p||p.casting)continue;
+  const role=casterRoles[m.sharedCaster];
+  p.name=role.name+' '+(i+1);
+  p.casting={level:role.level,book:role.book.slice()};
+ }
+ note(s,g.intro);
+ round(s,map,true);
+}
+function spellDefence(c){
+ let save=+c.saveSpell,mental=0;
+ if(!save){
+  const levels=trainedLevels(c);
+  for(const [i,cls] of clsList(c).entries()){
+   try{
+    const n=RULES.getSavingThrows(cls,levels[i])[4];
+    if(n>0&&(!save||n<save))save=n;
+   }catch{}
+  }
+ }
+ const wis=+c.wis||10;
+ try{mental=wis>=19?5:RULES.getWisdomDisplayProfile(wis).magicalAttackAdjustment}catch{}
+ const gear=protectionOf(c);
+ return {saveSpell:save||15,mental:+mental||0,gear:(gear.ringSave||0)+(gear.extraSave||0),
+  stalwart:ADNDChargen.stalwartBonus(c),familiar:famSaveBonus()};
+}
+const held=(s,p)=>has(s,p,'hold person');
+const spellTitle=k=>k.replace(/\b[a-z]/g,l=>l.toUpperCase());
+const castingLine=(f,k,t)=>f.name+' prepares '+spellTitle(k)+' → '+t.name;
+function blessTargets(s,lines,f){
+ return group(s).filter(p=>!helplessFoe(s,p)&&distance(p,f)<=5&&clear(lines,f,p)&&
+  !living(s).some(h=>!held(s,h)&&distance(h,p)<=2.05&&clear(lines,p,h)));
+}
+// Declarations cost the monster's whole action. Everyone gets one party
+// phase to respond, even on an enemy initiative win.
+function declareCasts(s,map){
+ const b=s.battle,lines=barriers(map,s),party=living(s);
+ b.casts=[];
+ for(const f of group(s)){
+  if(!f.casting?.book.length||helplessFoe(s,f))continue;
+  const foes=party.filter(p=>!held(s,p)&&clear(lines,f,p)).sort((a,z)=>distance(a,f)-distance(z,f));
+  for(const [i,k] of f.casting.book.entries()){
+   let t;
+   if(k==='hold person'){
+    // Never deliberately lock down the last free player.
+    const free=party.filter(p=>!held(s,p)&&!b.casts.some(c=>c.key===k&&c.target===p.id));
+    if(free.length>1)t=foes.find(p=>free.includes(p)&&distance(f,p)<=12);
+   }else if(k==='magic missile')t=foes.find(p=>distance(f,p)<=12+2*f.casting.level);
+   else if(k==='shield'&&!has(s,f,k))t=f;
+   else if(k==='cure light wounds')t=group(s).filter(p=>p.hp<p.max&&distance(p,f)<=2&&clear(lines,f,p))
+    .sort((a,z)=>(z.max-z.hp)-(a.max-a.hp))[0];
+   else if(k==='bless'&&blessTargets(s,lines,f).some(p=>!has(s,p,k)))t=f;
+   if(!t)continue;
+   f.casting.book.splice(i,1);
+   b.casts.push({id:f.id,key:k,target:t.id,hp:f.hp});
+   note(s,castingLine(f,k,t));break;
+  }
+ }
+}
+function breakCasts(s){
+ for(const c of s.battle.casts||[]){
+  const f=s.monsters.find(x=>x.id===c.id);
+  if(!c.broken&&(f.hp<c.hp||helplessFoe(s,f))){
+   c.broken=true;
+   note(s,f.name+' lost '+spellTitle(c.key)+' · interrupted.');
+  }
+ }
+}
+function resolveCasts(s,map){
+ const b=s.battle,lines=barriers(map,s);
+ for(const c of b.casts||[]){
+  if(c.broken)continue;
+  const f=group(s).find(x=>x.id===c.id),k=c.key;
+  if(!f)continue;
+  const L=f.casting.level,hostile=k==='hold person'||k==='magic missile';
+  const t=(hostile?living(s):group(s)).find(x=>x.id===c.target);
+  const reach=k==='hold person'?12:k==='magic missile'?12+2*L:2;
+  if(!t||!clear(lines,f,t)||distance(f,t)>reach){
+   note(s,f.name+' lost '+spellTitle(k)+' · target gone or out of sight or range.');continue;
+  }
+  const label=f.name+' casts '+spellTitle(k)+' → '+t.name;
+  const apply=(p,n)=>{
+   b.effects=b.effects.filter(e=>e.id!==p.id||e.key!==k);
+   b.effects.push({key:k,id:p.id,name:p.name,until:b.round+1+n});
+   note(s,p.name+' · '+spellTitle(k)+' · '+n+' rounds');
+  };
+  if(k==='hold person'){
+   const roll=dice(20),mod=holdMods({cls:'cleric'})[0],wis=t.mental||0,need=t.saveSpell||15;
+   const ward=has(s,t,'protection from evil')&&evil({M:ADNDMonsters.get(f.type)})?2:0;
+   const result=ADNDProtection.save(roll,need,{extraSave:t.gear||0},{
+    'single target':mod,Wisdom:wis,Stalwart:t.stalwart||0,familiar:t.familiar||0,protection:ward
+   });
+   note(s,label+' · save '+result.text.replace(/<[^>]+>/g,'')+(result.ok?' · saved':' · failed'));
+   if(!result.ok){delete t.guard;apply(t,4+L)}
+  }else if(k==='magic missile'){
+   const n=Math.ceil(L/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
+   t.hp=Math.max(0,t.hp-damage);note(s,label+' · '+damage+' damage'+(!t.hp?' · down':''));
+  }else if(k==='cure light wounds'){
+   const gain=Math.min(t.max-t.hp,dice(8));t.hp+=gain;note(s,label+' · +'+gain+' HP');
+  }else if(k==='shield'){note(s,label);apply(f,5*L)}
+  else if(k==='bless'){
+   const allies=blessTargets(s,lines,f);
+   note(s,f.name+' casts Bless · '+allies.length+' eligible');
+   for(const p of allies)apply(p,6);
+  }
+ }
+ b.casts=[];
+ checkDefeat(s);
+}
 function enemies(s,map){
  const lines=barriers(map,s);
  for(const f of group(s)){
-  if(helplessFoe(s,f))continue;
+  if(helplessFoe(s,f)||s.battle.casts?.some(c=>c.id===f.id))continue;
   const targets=living(s);if(!targets.length)break;
   const M=ADNDMonsters.get(f.type),reach=t=>distance(t,f)<=2.05&&clear(lines,t,f);
   let target=targets.filter(reach).sort((a,b)=>distance(a,f)-distance(b,f))[0];
@@ -230,6 +351,9 @@ function enemies(s,map){
   }
   for(const a of M.attacks){if(!target.hp)break;strike(s,f,target,monThac0(M),0,a.dmg,0,a.name)}
  }
+ checkDefeat(s);
+}
+function checkDefeat(s){
  if(!living(s).length){
   note(s,'Party defeated. Return to the entrance and recover.');
   for(const h of s.heroes)if(h.active){h.hp=1;h.active=false;h.defeats++;delete h.guard}
@@ -248,22 +372,29 @@ function round(s,map,first=false){
   if((ours<=surprise)!==(theirs<=2))b.first=ours<=surprise;
  }
  note(s,'Round '+b.round+' · initiative '+pc+' / '+enemy+' · '+(b.first?'enemies':'party')+' first');
+ declareCasts(s,map);
  if(b.first)enemies(s,map);
- if(s.battle){b.queue=living(s).map(h=>h.id);b.moved=false}
+ if(s.battle){
+  const free=living(s).filter(h=>!held(s,h));
+  b.queue=(free.length?free:[living(s)[0]]).map(h=>h.id);b.moved=false;
+  for(const p of living(s))if(held(s,p))note(s,p.name+' is held and cannot act.');
+ }
 }
 function next(s,map,enc){
  const b=s.battle;
+ breakCasts(s);
  if(!group(s).length)return award(s,enc);
  b.queue.shift();b.moved=false;
  if(!b.queue.length){
   if(!b.first)enemies(s,map);
+  if(s.battle)resolveCasts(s,map);
   if(s.battle)round(s,map);
  }
 }
 function engage(s,map,enc){
  const lines=barriers(map,s);
  const f=foes(s).find(f=>living(s).some(h=>distance(f,h)<=enc.groups.find(g=>g.id===f.group).aggro&&clear(lines,f,h)));
- if(f){s.battle={group:f.group,round:0};note(s,enc.groups.find(g=>g.id===f.group).intro);round(s,map,true)}
+ if(f)beginBattle(s,map,enc,f);
 }
 // Render and resolve the same reach, obstruction and casting checks.
 function targetReason(lines,b,h,t,kind){
@@ -299,6 +430,7 @@ function act(s,map,enc,id,uid,o,leader){
   s.battle=null;note(s,'Party withdrew. Enemies retain their injuries.');return;
  }
  check(h.hp>0&&(!b||b.queue[0]===id),'Wait for your turn.');
+ check(!held(s,h)||o.kind==='end','Held · wait for the spell to end.');
  delete h.guard;
  if(o.kind==='move'){
   check(!b||!b.moved,'Already moved. Attack, guard or end turn.');
@@ -342,7 +474,7 @@ function act(s,map,enc,id,uid,o,leader){
   const f=foes(s).find(x=>x.id===o.target);
   check(f&&(!b||f.group===b.group),'Choose a living foe in this encounter.');
   const why=targetReason(lines,b,h,f,'attack');check(!why,why);
-  if(!b){s.battle={group:f.group,round:0};round(s,map,true);return}
+  if(!b)return beginBattle(s,map,enc,f);
   const damage=ADNDMonsters.get(f.type).size==='L'?h.large:h.dmg;
   if(!helplessFoe(s,f))strike(s,h,f,h.th,h.hit,damage,h.bonus,h.weapon);
   else if(!threatened(s,lines,h)){
@@ -542,7 +674,7 @@ function resume(){
 const btn=(action,label,id='',disabled=false)=>'<button type="button" data-d2="'+action+'" data-id="'+ESC(id)+'" '+(disabled?'disabled':'')+'>'+ESC(label)+'</button>';
 function render(c){
  const d=c.dialog,s=c.state,lead=ptyAmLeader(),h=s&&member(s,c.id),b=s?.battle;
- const lock=c.pending||c.blocked,turn=b&&member(s,b.queue[0]),mine=h?.active&&h.hp>0&&(!b||turn===h);
+ const lock=c.pending||c.blocked,turn=b&&member(s,b.queue[0]),mine=h?.active&&h.hp>0&&!held(s,h)&&(!b||turn===h);
  const prev=d.querySelector('.d2view'),scroll=prev&&[prev.scrollLeft,prev.scrollTop];
  const title=SCENES[c.site].name;
  const action=(k,label,id='',off=false)=>btn(k,label,id,!!lock||off);
@@ -570,15 +702,21 @@ function render(c){
  seen.map(f=>token(f,'foe',has(s,f,'sleep')?'Zz':has(s,f,'hold person')?'Ⅱ':f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
  '</div></div></section><aside>';
  const next=b&&member(s,b.queue[1]);
- const heading=!active?'Before you join':!h.hp?'Down · awaiting aid':b?(mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
+ const heading=!active?'Before you join':!h.hp?'Down · awaiting aid':b?(held(s,h)?'Held · '+h.name:mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
  const prompt=!active?(b?'Join after this fight.':'Check your spells and weapon, then join.'):
-  !h.hp?'A companion can heal you.':!mine?'Wait for your turn. You can inspect enemies.':
+  !h.hp?'A companion can heal you.':held(s,h)?'Held · '+(turn===h?'Advance the round or ask the leader to withdraw.':'Your turn is skipped until the spell ends.'):!mine?'Wait for your turn. You can inspect enemies.':
   b?(b.moved?'Movement used. Attack, guard or end turn.':'Move up to '+Math.max(1,Math.floor(h.move/2))*5+' ft or act now. Cast before moving.'):
   'Click a square to move up to 60 ft. Click a nearby door to use it.';
  html+='<div class="d3turn'+(mine?' yours':'')+'" aria-live="polite"><strong>'+ESC(c.pending?'Waiting for the leader…':heading)+'</strong>'+
    (c.message?'<div role="alert">'+ESC(c.message)+'</div>':'')+
    '<div>'+ESC(prompt)+'</div>'+
    (b?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
+ if(b)for(const cast of b.casts||[]){
+  if(cast.broken)continue;
+  const f=group(s).find(x=>x.id===cast.id),t=member(s,cast.target)||group(s).find(x=>x.id===cast.target);
+  if(f&&t)html+='<div class="d3target"><strong>'+ESC(castingLine(f,cast.key,t))+'</strong><small>Resolves after party actions. Damage, sleep or hold the caster to interrupt.</small>'+btn('foe','Select caster',f.id)+'</div>';
+ }
+ if(active&&held(s,h)&&turn===h)html+=action('end','Wait one round');
  if(!active){
   html+='<p>Solo maps stay separate. HP, spell uses and rewards follow your PC. Keep the leader online.</p>';
   if(casterClasses(CUR).length){
@@ -602,7 +740,7 @@ function render(c){
    if(why){out+=action('effect',label,'',true)+'<small>'+ESC(why)+'</small>';continue}
    for(let n=1;n<=(mods?targets.length:1);n++){
     const names=(mods?targets.slice(0,n):targets).map(x=>x.name).join(', ');
-    const hint=mods?'save '+(mods[n-1]>0?'+':'')+mods[n-1]:key==='sleep'?'15 ft · possible targets':key==='bless'?'+1 to hit':key==='shield'?'AC 4 melee, 3 missile, 2 hurled':'evil attackers −2';
+    const hint=mods?'save '+(mods[n-1]>0?'+':'')+mods[n-1]:key==='sleep'?'15 ft · possible targets':key==='bless'?'+1 to hit':key==='shield'?'AC 4 melee, 3 missile, 2 hurled':'evil attackers −2, +2 to saves against them';
     out+=action('effect',label+(mods?' · '+n+(n===1?' target':' targets'):'')+' → '+names,JSON.stringify([slot,t?.id||h.id,n]),!mine)+
      '<small>'+ESC(hint+' · '+duration+' rounds')+'</small>';
    }
@@ -621,6 +759,7 @@ function render(c){
   }
   if(target){
    const melee=reason(target,'attack');
+   if(target.casting)html+='<small>'+ESC(target.casting.book.length?'Caster · '+target.casting.book.length+' spells remaining':'No more spells prepared')+'</small>';
    html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+action('attack',b?'Attack':'Engage',target.id,!mine||!!melee)+
     (melee?'<small>'+ESC(melee)+'</small>':'');
    if(helplessFoe(s,target))html+='<small>Cannot act. '+(threatened(s,lines,h)?'Melee deals up to two full-damage blows.':'A melee attack finishes this foe.')+'</small>';
@@ -633,7 +772,7 @@ function render(c){
  }
  html+='<h4>Party · '+pcs.length+' joined</h4>';
  for(const p of pcs){
-  const status=!p.hp?'Down':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
+  const status=!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
   html+='<div class="d2row"><span>'+ESC(p.name+(p===h?' (you)':'')+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
   if(p.hp)html+=castButtons(['protection from evil'],p);
   if(active&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){

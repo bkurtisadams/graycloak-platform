@@ -38,6 +38,7 @@
       "members": [
         {
           "type": "bandit-footman",
+          "sharedCaster": "acolyte",
           "x": 20.5,
           "y": 22.5
         },

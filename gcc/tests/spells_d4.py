@@ -7,6 +7,7 @@ import os, sys, threading, json, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
+d5 = "--enemy" in sys.argv
 sdk = Path(os.environ["D2_SDK"])
 base = "http://127.0.0.1:8061/"
 
@@ -96,14 +97,17 @@ with sync_playwright() as pw:
 
         h = profile("bob")
         for p, pc, cls in [(f, "Nera", "Magic-User"), (h, "Bryn", "Cleric")]:
-            p.goto(base + "adnd-game.html?campaign=demo", wait_until="domcontentloaded")
+            p.goto(
+                base + "adnd-game.html?campaign=demo" + ("&enemy=1" if d5 else ""),
+                wait_until="domcontentloaded",
+            )
             p.wait_for_function(
                 "id=>!!window.GraycloakOSRIC3&&!!SPB&&joinedId()===id", arg=pc
             )
             p.evaluate(
                 """async([id,cls])=>{
               const mu=id==='Nera',book=["Tenser's Floating Disc","Magic Missile","Read Magic","Shield","Sleep"];
-              const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:cls,level:'8',alignment:'Neutral',moveBase:'12"',hpMax:24,hpCurrent:mu?14:24,str:15,int:17,wis:16,dex:15,con:14,cha:11,ac:8,acBase:8,acDexAdj:0,proficiencies:['Dagger','Mace'],items:[],weapons:[{name:mu?'Dagger':'Mace'}],wealthGP:30,_bookInit:true,canPrepare:true,spells:mu?book.map(name=>({name,cls:'magic-user',level:1,qty:0,cast:0,memorized:false})):[]};
+              const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:cls,level:id==='Nera'&&location.search.includes('enemy=1')?'12':'8',alignment:'Neutral',moveBase:'12"',hpMax:24,hpCurrent:mu?14:24,str:15,int:17,wis:16,dex:15,con:14,cha:11,ac:8,acBase:8,acDexAdj:0,proficiencies:['Dagger','Mace'],items:[],weapons:[{name:mu?'Dagger':'Mace'}],wealthGP:30,_bookInit:true,canPrepare:true,spells:mu?book.map(name=>({name,cls:'magic-user',level:1,qty:0,cast:0,memorized:false})):[]};
               if(mu)c._spellPlan=[{name:book[0],cls:'magic-user',level:1,qty:1}];
               saveChar(c);await enterWorld(id);spellsWin('pc')
             }""",
@@ -136,6 +140,8 @@ with sync_playwright() as pw:
                     "Hold Person",
                 ]
             )
+            if d5 and p == f:
+                choices += ["Magic Missile"]
             for choice in choices:
                 if choice == "Hold Person":
                     p.click('[data-lv="1"]')
@@ -400,25 +406,93 @@ with sync_playwright() as pw:
                 break
         assert state()["battle"]["group"] == "bandits"
         assert not state()["battle"].get("effects")
-        if state()["battle"]["queue"][0] == cid:
+        if d5:
+            for p in (f, h):
+                assert "prepares Hold Person" in p.inner_text("#d2 aside")
+                p.get_by_role("button", name="Select caster").first.click()
+                assert "spells remaining" in p.inner_text("#d2 aside")
+            print("PASS both players see cast", state()["battle"]["casts"])
             click(f, "guard")
             settle(f)
-        h.wait_for_selector("#d2 [data-d2=end]:enabled")
-        for foe in h.locator("#d2 aside [data-d2=foe]").all():
-            foe.click()
-            holds = h.locator("#d2 [data-d2=effect]:enabled", has_text="Hold Person")
-            if holds.count():
-                break
-        print("hold choices", holds.all_inner_texts())
-        holds.last.click(timeout=3000)
-        settle(h)
-        print("bandits", state()["log"][-12:])
-        assert any("save d20" in line for line in state()["log"])
-        assert h.evaluate(
-            """memList(CUR).find(e=>nkey(e.name)==="hold person").cast===1"""
-        )
-        assert view(f) == view(h)
-        print("PASS shared Hold Person against bandits")
+            click(h, "guard")
+            settle(h)
+            after = state()
+            print("save", after["log"][-10:])
+            assert any(
+                "casts Hold Person" in line and "save d20" in line
+                for line in after["log"]
+            )
+            assert view(f) == view(h)
+            h.reload(wait_until="domcontentloaded")
+            h.wait_for_function('!!window.GraycloakOSRIC3&&!!SPB&&joinedId()==="Bryn"')
+            h.evaluate(
+                """async()=>{if(!CUR)await enterWorld('Bryn');if(SC!=='moathouse')await loadScene('moathouse');await ptyCheck();SharedDungeon.resume()}"""
+            )
+            h.wait_for_selector("#d2 .d2view")
+            assert view(h) == view(f) and after["battle"] == state()["battle"]
+            print("PASS enemy spell reconnect", after["battle"])
+            for i in range(45):
+                s = state()
+                bt = s["battle"]
+                if not bt:
+                    break
+                uid = bt["queue"][0]
+                p = f if uid == cid else h
+                foes = [m for m in s["monsters"] if m["group"] == "bandits" and m["hp"]]
+                a = next(x for x in s["heroes"] if x["id"] == uid)
+                dist = lambda t: (a["x"] - t["x"]) ** 2 + (a["y"] - t["y"]) ** 2
+                done = False
+                for t in sorted(foes, key=lambda x: ("casting" not in x, dist(x))):
+                    p.locator('#d2 aside [data-id="' + t["id"] + '"]').first.click()
+                    for k in ("magic", "attack"):
+                        if p.locator("#d2 [data-d2=" + k + "]:enabled").count():
+                            click(p, k)
+                            settle(p)
+                            done = True
+                            break
+                    if done:
+                        break
+                if not done:
+                    t = min(foes, key=dist)
+                    if not bt["moved"] and dist(t) > 4.2:
+                        for dx, dy in ((0, 1), (1, 0), (-1, 0), (0, -1)):
+                            move(p, t["x"] + dx, t["y"] + dy)
+                            if state()["battle"]["moved"]:
+                                break
+                    if bt["moved"] or not state()["battle"]["moved"]:
+                        click(p, "guard")
+                        settle(p)
+                print(i, uid, state()["log"][-4:])
+            assert not state()["battle"] and all(
+                m["hp"] == 0 for m in state()["monsters"] if m["group"] == "bandits"
+            )
+            assert view(f) == view(h)
+            print(
+                "PASS courtyard victory",
+                [(x["name"], x["hp"], x["xp"]) for x in state()["heroes"]],
+            )
+        else:
+            if state()["battle"]["queue"][0] == cid:
+                click(f, "guard")
+                settle(f)
+            h.wait_for_selector("#d2 [data-d2=end]:enabled")
+            for foe in h.locator("#d2 aside [data-d2=foe]").all():
+                foe.click()
+                holds = h.locator(
+                    "#d2 [data-d2=effect]:enabled", has_text="Hold Person"
+                )
+                if holds.count():
+                    break
+            print("hold choices", holds.all_inner_texts())
+            holds.last.click(timeout=3000)
+            settle(h)
+            print("bandits", state()["log"][-12:])
+            assert any("save d20" in line for line in state()["log"])
+            assert h.evaluate(
+                """memList(CUR).find(e=>nkey(e.name)==="hold person").cast===1"""
+            )
+            assert view(f) == view(h)
+            print("PASS shared Hold Person against bandits")
     except Exception:
         for p in b.contexts:
             print(p.pages[0].url, p.pages[0].inner_text("body")[:480])
