@@ -242,7 +242,7 @@
     const sel = S.tab === 'paths' && S.path && SP().getPath(S.path);
     const text = S.on && S.tab === 'paths' ? pathHint(sel) : '';
     if (!text){ if (el) el.remove(); return; }
-    if (!el){ el = document.createElement('div'); el.id = 'hs-modebar'; document.body.appendChild(el); }
+    if (!el){ el = document.createElement('div'); el.id = 'hs-modebar'; (document.getElementById('map-status') || document.body).appendChild(el); }
     el.textContent = text;
   }
   function lakesInView(){

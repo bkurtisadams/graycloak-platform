@@ -277,9 +277,7 @@
   body.subhex-local #world-names { opacity:.3; }
   body.walking #coords, body.phud #phud-bar [data-b="setoff"]:disabled,
   body.phud:has(#reach-card[style*="display: flex"] .rc-go) #phud-bar :is([data-b="enter"],[data-b="setoff"],[data-b="camp"]) { display:none; }
-  body.walking #toast { bottom:170px; }
-  #trek:not([hidden]) { position:fixed; bottom:26px; left:50%; transform:translateX(-50%); z-index:125; display:flex; align-items:center; gap:12px; width:min(420px,calc(100vw - 24px)); padding:11px 14px; box-sizing:border-box; color:#fff2cc; background:#241c12f7; border:1px solid #a88349; box-shadow:0 4px 18px #0005; border-radius:7px; font:13px/1.45 system-ui,sans-serif; }
-  body.phud #trek:not([hidden]) { bottom:84px; }
+  #trek:not([hidden]) { pointer-events:auto; display:flex; align-items:center; gap:12px; width:min(420px,calc(100vw - 24px)); padding:11px 14px; box-sizing:border-box; color:#fff2cc; background:#241c12f7; border:1px solid #a88349; box-shadow:0 4px 18px #0005; border-radius:7px; font:13px/1.45 system-ui,sans-serif; }
   body.he-editing #trek:not([hidden]), body.walking #phud-bar [data-b="log"],body.walking #phud-bar [data-b="halt"] { display:none; }
   #trek div { flex:1; min-width:0; }
   #trek strong,#trek small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -319,7 +317,7 @@
   .legend-swatch { width:12px; height:12px; border-radius:2px; border:1px solid rgba(255,255,255,.12); flex-shrink:0; }
 
   /* COORDS */
-  #coords { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); background:var(--panel-bg); border:1px solid var(--panel-border); padding:4px 13px; font-family:'Cinzel',serif; font-size:10px; color:#c8a96e; border-radius:2px; z-index:50; letter-spacing:.08em; pointer-events:none; white-space:nowrap; }
+  #coords { max-width:100%; box-sizing:border-box; overflow-wrap:anywhere; background:var(--panel-bg); border:1px solid var(--panel-border); padding:4px 13px; font-family:'Cinzel',serif; font-size:10px; color:#c8a96e; border-radius:2px; z-index:50; letter-spacing:.08em; pointer-events:none; }
 
   /* OPACITY SLIDER */
   #opacity-wrap { position:fixed; bottom:30px; right:8px; background:var(--panel-bg); border:1px solid var(--panel-border); padding:7px 12px; z-index:50; border-radius:2px; display:flex; align-items:center; gap:8px; font-family:'Cinzel',serif; font-size:10px; color:var(--gold); }
@@ -625,7 +623,7 @@
   #td-footer .td-primary:hover { background:rgba(200,148,26,.45); }
 
   /* TOAST */
-  #toast { position:fixed; bottom:56px; left:50%; transform:translateX(-50%) translateY(16px); background:var(--panel-bg); border:1px solid var(--gold); color:var(--gold-light); font-family:'Cinzel',serif; font-size:11px; letter-spacing:.06em; padding:7px 16px; border-radius:2px; z-index:300; opacity:0; pointer-events:none; transition:all .25s; white-space:nowrap; }
+  #toast { position:absolute; bottom:calc(100% + 8px); left:50%; width:max-content; max-width:100%; box-sizing:border-box; overflow-wrap:anywhere; transform:translateX(-50%); background:var(--panel-bg); border:1px solid var(--gold); color:var(--gold-light); font-family:'Cinzel',serif; font-size:11px; letter-spacing:.06em; padding:7px 16px; border-radius:2px; z-index:300; opacity:0; pointer-events:none; transition:opacity .25s; }
   #toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 
   /* IMAGE-ALIGN MODE */
@@ -735,10 +733,14 @@
   <button class="tb-btn" id="btn-panel-toggle">Hex ▸</button>
 </div>
 
+<div id="map-status">
+<div id="toast"></div>
 <section id="trek" aria-label="Journey progress" hidden>
   <div aria-live="polite"><strong></strong><progress aria-label="Trek distance"></progress><small></small></div>
   <button type="button" id="trek-action">Pause</button><button type="button" id="trek-log">Log</button>
 </section>
+<div id="coords">Hover over a hex</div>
+</div>
 <div id="reach-card" role="dialog" aria-label="Map card"></div>
 <div id="ruler-tag" role="status"></div>
 <div id="party-tag" hidden>
@@ -803,7 +805,7 @@
   <div class="legend-item"><div class="legend-swatch" style="background:none;height:0;border-top:2px dashed #6e4520"></div>Trail</div>
 </div>
 
-<div id="coords">Hover over a hex</div>
+
 <div id="opacity-wrap">Grid <input type="range" id="opacity-slider" min="0" max="100" value="100"></div>
 <div id="overlay-bg"></div>
 <div id="move-dialog">
@@ -1042,7 +1044,7 @@
     </div>
   </div>
 </div>
-<div id="toast"></div>
+
 
 <script src="adnd-locations.js"></script>
 <script src="gcc-time.js?v=1902"></script>
@@ -1118,7 +1120,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-paths-migrate.js?v=1882"></script>
 <script src="gcc-publish.js?v=1884"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=1885"></script>
+<script src="gcc-hex-edit.js?v=b0e992c6"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=62f0aaa1"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
@@ -1153,7 +1155,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-voyage-map.js?v=32c81b80"></script>
 <script src="gcc-voyage.js?v=0799f519"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-edit.js?v=584a3299"></script>
+<script src="gcc-subhex-edit.js?v=a95794ad"></script>
 <script src="gcc-subhex-view.js?v=1888"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
@@ -8589,7 +8591,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.41.13';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.41.14';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge[hidden],#topbar #btn-hex-edit{display:none!important}
@@ -8598,7 +8600,12 @@ window.addEventListener('load',init);
 #gcc-active-badge :is(.gab-switch,button){width:100%;text-align:left;box-sizing:border-box;font:14px system-ui;color:#ffe3ab;cursor:pointer;border:0;border-top:1px solid #61492d;background:none;padding:7px;text-decoration:none}
 #gcc-active-badge :is(.gab-switch,button):hover{background:#453420}
 #gcc-active-badge .gab-name{font-size:16px}
-#trek:not([hidden]){left:calc((100vw - var(--map-dock,0px))/2);width:min(560px,calc(100vw - var(--map-dock,0px) - 16px));gap:8px;padding:9px 12px;bottom:12px}
+/* The readout and journey controls share the map width and reserve their actual heights. */
+#map-status{position:fixed;bottom:max(10px,env(safe-area-inset-bottom));left:8px;right:calc(var(--map-dock,0px) + 8px);z-index:125;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;container-type:inline-size}
+#map-status #hs-modebar{position:static;transform:none;order:-1;max-width:min(640px,100%);box-sizing:border-box;overflow-wrap:anywhere}
+body.phud #map-status{bottom:84px}
+body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #map-status{bottom:12px}
+#trek:not([hidden]){width:min(560px,100%);gap:8px;padding:9px 12px;overscroll-behavior:contain}
 #trek :is(strong,small){white-space:normal;overflow-wrap:anywhere}
 #trek strong{color:#ffdfa0}
 #trek:not([hidden]){max-height:32dvh;overflow:auto}
@@ -8606,10 +8613,9 @@ window.addEventListener('load',init);
 body:not(.walking):has(#reach-card[style*="display: flex"] :is(.rc-go,[data-takeoff])) #trek,
 body:has(#journey-dialog.open):not(.walking) #trek,
 body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
-body.phud.walking:not(:has(#phud-bar [data-b="goon"])) #trek:not([hidden]){bottom:12px}
 #phud-bar{right:var(--map-dock,0px)!important;overflow:auto}
 @media(max-width:850px){#topbar{padding:0 5px;gap:4px}#topbar .tb-btn,#scale-switch button{padding:0 7px}#topbar .sep{display:none}}
-@media(max-width:520px){#trek:not([hidden]){flex-wrap:wrap}#trek div{flex-basis:100%}}
+@container (max-width:520px){#trek:not([hidden]){flex-wrap:wrap}#trek div{flex-basis:100%}}
 #gcc-active-badge .gab-name{font-weight:700}
 #gcc-active-badge .gab-sub{opacity:.7;font-family:'Alegreya',serif}
 #gcc-active-badge .gab-none{opacity:.7}

@@ -1,4 +1,4 @@
-// gcc-hex-edit.js v1.8.5 — 2026-12-12
+// gcc-hex-edit.js v1.8.6 — M1 movable tool palette
 // v1.8.5: opening the editor puts back landmarks deleted at 30 miles that the 3-mile map still has as a named feature
 //   (gcc-subhex-edit.js v0.8.0); placing a landmark with no 3-mile pin pins it to the subhex clicked when that subhex has no feature.
 // v1.8.4: moving a landmark to another hex moves its 3-mile pin to the subhex clicked (the old one stayed behind); a New landmark
@@ -278,9 +278,37 @@
     rail.setAttribute('aria-label','Map tools');
     rail.innerHTML=tools.map(([id,name,world,path])=>
       `<button type="button" data-hs-tab="${id}" title="${name}${world?'':' · 3-mile map'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>${name}</button>`).join('');
+    const header=document.createElement('div');
+    header.className='he-grip';
+    header.innerHTML='<span tabindex="0" role="group" aria-label="Move map tools with arrow keys" title="Drag or use arrow keys to move tools. Double-click to reset.">⠿</span><button type="button" aria-label="Reset toolbar position" title="Reset toolbar position">↺</button>';
+    rail.prepend(header);
     document.body.appendChild(rail);
+    const grip=header.firstElementChild;
+    const key='gh-map-tools-pos';
+    const drag=window.makeDraggable(rail,grip,key);
+    const restore=()=>{ if(rail.offsetWidth) drag.restore(); };
+    // Re-clamp after reopening, header wrapping and viewport changes.
+    const observer=new ResizeObserver(restore);
+    observer.observe(rail);
+    observer.observe(document.getElementById('map-wrap'));
+    window.addEventListener('resize',restore);
+    restore();
+    header.lastElementChild.onclick=()=>{
+      drag.reset();
+      rail.style.left=rail.style.top='';
+      showToast('Toolbar position reset');
+    };
+    grip.onkeydown=e=>{
+      const delta={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+      if(!delta)return;
+      e.stopPropagation();
+      e.preventDefault();
+      const step=e.shiftKey?40:10;
+      drag.place(rail.offsetLeft+step*delta[0],rail.offsetTop+step*delta[1]);
+      try{localStorage.setItem(key,JSON.stringify({x:rail.offsetLeft,y:rail.offsetTop}));}catch{}
+    };
     rail.onclick=e=>{
-      const b=e.target.closest('button');
+      const b=e.target.closest('[data-hs-tab]');
       if (b) chooseTool(b.dataset.hsTab);
     };
   }
@@ -375,7 +403,7 @@
   }
   function refreshTools(){
     const p=state.panelEl, local=p.classList.contains('he-subhex');
-    for (const b of rail.children){
+    for (const b of rail.querySelectorAll('[data-hs-tab]')){
       const id=b.dataset.hsTab;
       b.setAttribute('aria-pressed',String(id===tool));
       b.classList.toggle('local-only',!local && !tools.find(t=>t[0]===id)[2]);
@@ -1543,11 +1571,16 @@
       #he-tools { display:none; }
       body.he-editing #he-tools {
         display:flex; flex-direction:column; position:fixed; top:calc(var(--gcc-bar-h) + 56px); left:10px;
-        z-index:1999; padding:4px; gap:2px; background:#201910f7; border:1px solid #99713b;
+        z-index:2001; box-sizing:border-box; overscroll-behavior:contain; padding:4px; gap:2px; background:#201910f7; border:1px solid #99713b;
         border-radius:8px; box-shadow:0 4px 16px #0005; max-height:calc(100dvh - var(--gcc-bar-h) - 82px); overflow:auto;
       }
       #he-tools button { display:grid; place-items:center; gap:3px; width:60px; min-height:48px; font:600 11px system-ui;
         cursor:pointer; border:1px solid transparent; color:#e7dbc2; border-radius:4px; background:none; position:relative; }
+      body.he-editing #gh-sky { left:105px; max-width:calc(100vw - 115px); }
+      #he-tools .he-grip { position:sticky; top:-4px; z-index:1; display:flex; flex:none; background:#392c1a; color:#ebc583; border-radius:4px; }
+      #he-tools .he-grip span { flex:1; text-align:center; font:21px/32px system-ui; cursor:grab; touch-action:none; user-select:none; }
+      #he-tools .he-grip span.dragging { cursor:grabbing; }
+      #he-tools .he-grip button { width:28px; min-height:28px; padding:0; font-size:18px; }
       #he-tools button:hover,#hex-edit-panel .he-scale button:hover { border-color:#d0a969; }
       #he-tools button.local-only:after { content:'3'; position:absolute; right:4px; top:2px; font-size:10px; color:#e0b25f; }
       #he-tools svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
