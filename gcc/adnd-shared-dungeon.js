@@ -1,0 +1,495 @@
+// D2: Party expeditions are separate from per-PC solo checkpoints.
+// Only the current party leader reduces orders. Each commit consumes one
+// revision and its order together, including the monster turn and rewards.
+(function(root){
+'use strict';
+const sites=['moathouse','abbey'];
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const dice=n=>1+Math.floor(Math.random()*n);
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,Math.floor(Number(v)||0)));
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const check=(ok,reason)=>{if(!ok)throw Error(reason)};
+const pos=p=>({x:p.x,y:p.y});
+const level=(map,s)=>map.levels.find(l=>l.id===s.floor);
+const member=(s,id)=>s.heroes.find(h=>h.id===id);
+const living=s=>s.heroes.filter(h=>h.active&&h.hp>0);
+const foes=s=>s.monsters.filter(f=>f.floor===s.floor&&f.hp>0);
+const group=s=>foes(s).filter(f=>f.group===s.battle?.group);
+const note=(s,msg)=>{s.log.push(msg);s.log=s.log.slice(-32)};
+const doorKey=(s,d)=>s.floor+'/'+d.id;
+const closed=(s,d)=>s.doors[doorKey(s,d)]??!!d.closed;
+const middle=d=>({x:(d.x1+d.x2)/2,y:(d.y1+d.y2)/2});
+const stairs=(map,s)=>map.stairs.filter(t=>!t.secret&&t.levels.includes(s.floor)).map(t=>({...t,x:t.x+t.w/2,y:t.y+t.h/2}));
+function barriers(map,s){
+ const l=level(map,s);
+ return [...l.walls,...l.doors.filter(d=>closed(s,d)||d.kind==='window').map(d=>[d.x1,d.y1,d.x2,d.y2])];
+}
+function clear(lines,a,b){
+ const u=b.x-a.x,v=b.y-a.y;
+ for(const [x,y,X,Y] of lines){
+  const m=X-x,n=Y-y,det=u*n-v*m;
+  if(!det)continue;
+  const t=((x-a.x)*n-(y-a.y)*m)/det,r=((x-a.x)*v-(y-a.y)*u)/det;
+  if(t>1e-6&&t<.999999&&r>=0&&r<=1)return false;
+ }
+ return true;
+}
+function paths(map,s,unit,limit){
+ const lines=barriers(map,s),occupied=[...foes(s),...s.heroes.filter(h=>h.active)].filter(x=>x!==unit);
+ const q=[{...pos(unit),steps:0}],seen=new Set([unit.x+','+unit.y]);
+ for(let i=0;i<q.length;i++){
+  const p=q[i];if(p.steps>=limit)continue;
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
+   const x=p.x+dx,y=p.y+dy,key=x+','+y,b={x,y,steps:p.steps+1,prev:p};
+   if(x<0||y<0||x>=map.cols||y>=map.rows||seen.has(key)||occupied.some(o=>distance(o,b)<.7))continue;
+   if(!clear(lines,p,b))continue;
+   seen.add(key);q.push(b);
+  }
+ }
+ return q;
+}
+function profile(){
+ const w=curWeapon(),p=attackProfile(ME0,w,null,null);
+ return {name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
+  move:moveRate(),hit:p.hit,bonus:p.damage,weapon:w.name,dmg:w.dmg,large:w.dmgL,ranged:w.ranged,
+  spells:memList(CUR).map(e=>({key:nkey(e.name),count:left(e),level:spellInfo(CUR,e).L}))};
+}
+const spells={'cure light wounds':[1,0],'cure serious wounds':[2,1],'cure critical wounds':[3,3],'magic missile':null};
+function enlist(s,id,p,map,uid){
+ check(!s.battle,'Wait for this fight to end.');
+ const old=member(s,id);
+ check(!old?.active,'Already present.');
+ check(Number.isFinite(p.hp)&&Number.isFinite(p.max)&&p.hp>0&&p.max>=p.hp,'A conscious character is required.');
+ check(!old||old.uid===uid,'This seat belongs to another player.');
+ const start=living(s)[0]||s.entry;
+ const at=paths(map,s,start,6).find(t=>!s.heroes.some(h=>h.active&&distance(t,h)<.7));
+ check(at,'No room near the party.');
+ const bounded=(d)=>typeof d==='string'&&/^\d{1,2}d\d{1,2}([+-]\d{1,2})?$/.test(d)?d:'1d3';
+ const h={id,uid,...pos(at),active:true,name:String(p.name||id).slice(0,48),hp:clamp(p.hp,1,999),max:clamp(p.max,1,999),
+  ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
+  weapon:p.ranged?'Fists':String(p.weapon).slice(0,48),dmg:p.ranged?'1d2':bounded(p.dmg),large:p.ranged?'1d2':bounded(p.large||p.dmg),
+  slots:{},spent:old?.spent||{},xp:old?.xp||0,coins:old?.coins||{},kills:old?.kills||{},items:old?.items||[],defeats:old?.defeats||0};
+ for(const e of p.spells||[])if(typeof e.key==='string'&&own(spells,e.key)&&e.count>0){
+  h.slots[e.key]??={n:0,level:clamp(e.level,1,20)};
+  h.slots[e.key].n+=clamp(e.count,1,20);
+ }
+ if(old)Object.assign(old,h);else s.heroes.push(h);
+ note(s,h.name+' joined the expedition.');
+}
+function create(map,enc,start){
+ const s={floor:start.level,entry:pos(start),heroes:[],doors:{},found:{},monsters:[],log:[],battle:null,rounds:0};
+ for(const g of enc.groups)g.members.forEach((m,i)=>{
+  const M=ADNDMonsters.get(m.type);check(M,'Unknown monster '+m.type);
+  const max=m.hp||ADNDMonsters.rollHp(m.type);
+  s.monsters.push({...pos(m),id:g.id+'-'+i,group:g.id,floor:g.level,type:m.type,name:M.name+' '+(i+1),hp:max,max,ac:M.ac});
+ });
+ return s;
+}
+function strike(s,a,b,th,hit,dmg,bonus,what){
+ const gate=campaignTarget(th,b.ac-(b.guard?2:0)),roll=dice(20),ok=attackHits(gate,roll,roll+hit);
+ const damage=ok?Math.max(1,ADNDMonsters.rollDice(dmg)+bonus):0;
+ b.hp=Math.max(0,b.hp-damage);
+ note(s,a.name+' → '+b.name+' · '+what+' · d20 '+roll+(hit?' ('+(hit>0?'+':'')+hit+')':'')+' vs '+gate.need+(ok?' · '+damage+' damage'+(!b.hp?' · down':''):' · miss'));
+}
+function award(s,enc){
+ const g=enc.groups.find(x=>x.id===s.battle.group),dead=s.monsters.filter(f=>f.group===g.id);
+ const players=s.heroes.filter(h=>h.active),loot=ADNDTreasure.empty();
+ let xp=0;
+ const roll=spec=>{for(const z of [spec].flat())if(z)ADNDTreasure.rollClass(z,null,loot)};
+ for(const f of dead){
+  const M=ADNDMonsters.get(f.type);
+  xp+=ADNDMonsters.xpFor(f.type,f.max);roll(M.loot?.carried);
+  for(const h of players)h.kills[M.name]=(h.kills[M.name]||0)+1;
+ }
+ if(g.lair&&g.hoard)roll(ADNDMonsters.get(dead[0].type).loot?.lair);
+ const share=(n,i)=>Math.floor(n/players.length)+Number(i<n%players.length);
+ note(s,g.name+' defeated · '+xp+' XP total');
+ players.forEach((h,i)=>{
+  h.xp+=share(xp,i);const line=[];
+  for(const [k,n] of Object.entries(loot.coins)){
+   const amount=share(n,i);if(amount){h.coins[k]=(h.coins[k]||0)+amount;line.push(amount+' '+k)}
+  }
+  loot.items.forEach((item,j)=>{if(j%players.length===i){h.items.push(item);line.push(item.name||item.kind)}});
+  note(s,h.name+' · '+share(xp,i)+' XP'+(line.length?' · '+line.join(', '):''));
+ });
+ for(const h of players)delete h.guard;
+ s.battle=null;
+}
+function enemies(s,map){
+ const lines=barriers(map,s);
+ for(const f of group(s)){
+  const targets=living(s);if(!targets.length)break;
+  const M=ADNDMonsters.get(f.type),reach=t=>distance(t,f)<=2.05&&clear(lines,t,f);
+  let target=targets.filter(reach).sort((a,b)=>distance(a,f)-distance(b,f))[0];
+  if(!target){
+   const near=targets.find(t=>M.ranged&&distance(t,f)<=M.ranged.squares&&clear(lines,t,f));
+   if(near){strike(s,f,near,monThac0(M),0,M.ranged.dmg,0,M.ranged.name);continue}
+   const next=paths(map,s,f,18).find(p=>targets.some(t=>distance(p,t)<=1.5&&clear(lines,p,t)));
+   if(next){
+    let step=next;while(step.steps>Math.max(1,Math.floor(M.move/5)))step=step.prev;
+    Object.assign(f,pos(step));note(s,f.name+' closes.');
+   }
+   continue;
+  }
+  for(const a of M.attacks){if(!target.hp)break;strike(s,f,target,monThac0(M),0,a.dmg,0,a.name)}
+ }
+ if(!living(s).length){
+  note(s,'Party defeated. Return to the entrance and recover.');
+  for(const h of s.heroes)if(h.active){h.hp=1;h.active=false;h.defeats++;delete h.guard}
+  s.battle=null;
+ }
+}
+function round(s,map,first=false){
+ const b=s.battle;b.round++;s.rounds++;
+ let pc=dice(6),enemy=dice(6);
+ while(pc===enemy){pc=dice(6);enemy=dice(6)}
+ b.first=enemy<pc;
+ if(first){
+  const surprise=ADNDMonsters.get(group(s)[0].type).surprise||2;
+  const ours=dice(6),theirs=dice(6);
+  note(s,'Surprise · party '+ours+' / enemies '+theirs);
+  if((ours<=surprise)!==(theirs<=2))b.first=ours<=surprise;
+ }
+ note(s,'Round '+b.round+' · initiative '+pc+' / '+enemy+' · '+(b.first?'enemies':'party')+' first');
+ if(b.first)enemies(s,map);
+ if(s.battle){b.queue=living(s).map(h=>h.id);b.moved=false}
+}
+function next(s,map,enc){
+ const b=s.battle;
+ if(!group(s).length)return award(s,enc);
+ b.queue.shift();b.moved=false;
+ if(!b.queue.length){
+  if(!b.first)enemies(s,map);
+  if(s.battle)round(s,map);
+ }
+}
+function engage(s,map,enc){
+ const lines=barriers(map,s);
+ const f=foes(s).find(f=>living(s).some(h=>distance(f,h)<=enc.groups.find(g=>g.id===f.group).aggro&&clear(lines,f,h)));
+ if(f){s.battle={group:f.group,round:0};note(s,enc.groups.find(g=>g.id===f.group).intro);round(s,map,true)}
+}
+function act(s,map,enc,id,uid,o,leader){
+ const h=member(s,id),b=s.battle,lines=barriers(map,s);
+ if(o.kind==='join')return enlist(s,id,o.profile,map,uid);
+ if(o.kind==='pass'){
+  check(id===leader&&b,'Only the leader may pass an absent turn.');
+  note(s,'Leader passed '+member(s,b.queue[0]).name+'’s turn.');
+  return next(s,map,enc);
+ }
+ check(h?.active&&h.uid===uid,'Join the expedition first.');
+ if(o.kind==='leave'){
+  check(!b,'Finish combat or withdraw together.');
+  if(!h.hp){h.hp=1;h.defeats++}
+  h.active=false;note(s,h.name+' returned to the entrance.');return;
+ }
+ if(o.kind==='retreat'){
+  check(id===leader&&b,'Only the leader may withdraw the party.');
+  for(const p of s.heroes.filter(p=>p.active)){
+   p.active=false;delete p.guard;if(!p.hp){p.hp=1;p.defeats++}
+  }
+  s.battle=null;note(s,'Party withdrew. Enemies retain their injuries.');return;
+ }
+ check(h.hp>0&&(!b||b.queue[0]===id),'Wait for your turn.');
+ delete h.guard;
+ if(o.kind==='move'){
+  check(!b||!b.moved,'Already moved. Attack, guard or end turn.');
+  const limit=b?Math.max(1,Math.floor(h.move/2)):12;
+  let target=paths(map,s,h,limit).find(p=>p.x===o.x&&p.y===o.y);
+  check(target?.steps,'Choose a closer, reachable empty square.');
+  const path=[];while(target.prev){path.unshift(pos(target));target=target.prev}
+  for(const t of path){
+   Object.assign(h,t);
+   if(!b){engage(s,map,enc);if(s.battle||!h.active)break}
+  }
+  if(b)b.moved=true;
+  return;
+ }
+ if(o.kind==='stairs'){
+  check(!b&&id===leader,'Only the leader can take the party upstairs or downstairs.');
+  const t=stairs(map,s).find(x=>distance(x,h)<2);
+  check(t&&living(s).every(p=>distance(t,p)<5),'Gather everyone within 25 ft of the stairs.');
+  s.floor=t.levels.find(l=>l!==s.floor);s.entry=pos(t);
+  const party=s.heroes.filter(p=>p.active);party.forEach(p=>p.active=false);
+  for(const p of party){
+   const spot=paths(map,s,t,5).find(x=>![...s.heroes.filter(p=>p.active),...foes(s)].some(y=>distance(x,y)<.7));
+   check(spot,'Landing blocked.');Object.assign(p,pos(spot),{active:true});
+  }
+  note(s,'Party entered '+level(map,s).name);return engage(s,map,enc);
+ }
+ if(o.kind==='door'){
+  const d=level(map,s).doors.find(x=>x.id===o.target);
+  check(d&&d.kind!=='window'&&distance(h,middle(d))<=2&&clear(lines,h,middle(d)),'Move beside the door.');
+  check(!d.secret||s.found[doorKey(s,d)],'Search for an entrance first.');
+  check(!d.locked,'Locked.');
+  s.doors[doorKey(s,d)]=!closed(s,d);note(s,h.name+(closed(s,d)?' closed':' opened')+' the door.');
+ }else if(o.kind==='search'){
+  check(!b,'Search outside combat.');
+  let found=false;
+  for(const d of level(map,s).doors)if(d.secret&&distance(h,middle(d))<=2&&clear(lines,h,middle(d))&&dice(6)===1){
+   s.found[doorKey(s,d)]=true;found=true;
+  }
+  note(s,h.name+(found?' discovered a hidden door.':' found nothing.'));
+ }else if(o.kind==='attack'){
+  const f=foes(s).find(x=>x.id===o.target);
+  check(f&&(!b||f.group===b.group)&&distance(f,h)<=2.05&&clear(lines,h,f),'Get within 10 ft with a clear line.');
+  if(!b){s.battle={group:f.group,round:0};round(s,map,true);return}
+  strike(s,h,f,h.th,h.hit,ADNDMonsters.get(f.type).size==='L'?h.large:h.dmg,h.bonus,h.weapon);
+ }else if(o.kind==='cast'){
+  const k=o.spell;check(typeof k==="string"&&own(spells,k)&&h.slots[k]?.n>0&&!b?.moved,'No use remaining or already moved.');
+  const heal=spells[k];
+  if(heal){
+   const p=member(s,o.target);
+   check(p?.active&&p.hp<p.max&&distance(p,h)<=2&&clear(lines,h,p),'Choose a wounded companion within 10 ft.');
+   const gain=Math.min(p.max-p.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
+   p.hp+=gain;note(s,h.name+' · '+k+' · '+p.name+' +'+gain+' HP');
+  }else{
+   const f=group(s).find(x=>x.id===o.target),L=h.slots[k].level;
+   check(b&&f&&distance(f,h)*5<=60+10*L&&clear(lines,h,f),'Choose a visible foe in the fight.');
+   const n=Math.ceil(L/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
+   f.hp=Math.max(0,f.hp-damage);note(s,h.name+' · magic missile · '+f.name+' −'+damage+' HP');
+  }
+  h.slots[k].n--;h.spent[k]=(h.spent[k]||0)+1;
+ }else{
+  check(b&&['guard','end'].includes(o.kind),'Choose a valid action.');
+  h.guard=o.kind==='guard';note(s,h.name+(h.guard?' guards.':' ends turn.'));
+ }
+ if(b)next(s,map,enc);else engage(s,map,enc);
+}
+// Cumulative receipts survive a reload. A repeated snapshot never adds the
+// same XP or consumes the same spell again. No other player's sheet is written.
+function reflect(ctx,s,rev){
+ const h=member(s,ctx.id);if(!h||h.uid!==ctx.uid)return;
+ const key=JSON.stringify([ctx.camp,ctx.pid,ctx.site]);
+ const old=CUR._delves?.[key]||{};
+ if(old.rev>=rev)return;
+ const receipt={hp:h.hp,spent:h.spent,xp:h.xp,coins:h.coins,kills:h.kills,items:h.items.length,defeats:h.defeats,active:h.active};
+ const sig=JSON.stringify(receipt);
+ if(old.sig===sig)return;
+ const saved=allChars().find(c=>c._id===CUR._id);
+ check(saved&&saved._payment===CUR._payment&&saved._delves?.[key]?.rev===old.rev,'Character changed in another tab. Reload before continuing.');
+ const c=structuredClone(CUR);
+ if(h.active||old.active||h.defeats>(old.defeats||0))c.hpCurrent=h.hp;
+ if(h.defeats>(old.defeats||0))c.recoverUntil=nowAbs()+7*1440;
+ for(const [k,n] of Object.entries(h.spent)){
+  let used=n-(old.spent?.[k]||0);
+  for(const e of memList(c))if(nkey(e.name)===k&&used>0){
+   const count=Math.min(used,left(e));e.cast=(+e.cast||0)+count;used-=count;
+  }
+ }
+ if(h.xp>(old.xp||0))awardXPTo(c,h.xp-(old.xp||0));
+ for(const [k,n] of Object.entries(h.coins)){
+  if(!['gp','cp','sp','ep','pp'].includes(k))continue;
+  const field='wealth'+k.toUpperCase();c[field]=(+c[field]||0)+n-(old.coins?.[k]||0);
+ }
+ c.items??=[];
+ for(const i of h.items.slice(old.items||0))if(!ADNDTreasure.pickUp(c,i)){
+  c.items.push({_id:newGid(),name:i.name||i.kind,treasure:i.kind,qty:1,value:i.value||0,weight:i.weight||1,pendingXP:1});
+ }
+ c.tally??={};c.tally.kills??={};
+ for(const [k,n] of Object.entries(h.kills))c.tally.kills[k]=(c.tally.kills[k]||0)+n-(old.kills?.[k]||0);
+ c._delves??={};c._delves[key]={...receipt,rev,sig};
+ c._payment='expedition-'+ctx.pid+'-'+ctx.site+'-'+rev;
+ const before=structuredClone(CUR);
+ try{
+ Object.assign(CUR,c);
+ const records=saveChar(CUR,true);
+ if(records){if(GCC.save)GCC.save(CHARS_KEY,records);else sj(CHARS_KEY,records)}
+ if(allChars().find(x=>x._id===CUR._id)?._delves?.[key]?.rev!==rev){
+  throw Error('Sheet save failed. Free space and reopen the party.');
+ }
+ }catch(e){
+  for(const k of Object.keys(CUR))if(!own(before,k))delete CUR[k];
+  Object.assign(CUR,before);throw e;
+ }
+ if(h.active||old.active){ADNDQuests.tick();partyCardSoon();hud()}
+}
+let session=null;
+const current=c=>session===c&&c.pc===CUR&&PTY.pid===c.pid&&PTY.camp===c.camp&&SC===c.site&&ADNDParty.me()===c.uid;
+function stop(){
+ const c=session;if(!c)return;
+ session=null;c.off.forEach(off=>off());c.dialog.close();c.dialog.remove();
+}
+function fail(c,e){
+ if(!current(c))return;
+ c.pending=null;
+ c.message=e.code==='permission-denied'?'Check party membership and deployment of D2 Firestore rules.':e.message;
+ render(c);
+}
+const stamp=()=>firebase.firestore.FieldValue.serverTimestamp();
+function pack(s,revision){
+ const payload=JSON.stringify(s);
+ check(new TextEncoder().encode(payload).length<780000,'Expedition too large to save.');
+ return {revision,payload,updatedAt:stamp()};
+}
+async function processOrder(c,ref){
+ if(!current(c)||!ptyAmLeader())return;
+ if(c.busy.has(ref.id)){c.again.add(ref.id);return}
+ c.busy.add(ref.id);
+ try{
+  await c.db.runTransaction(async tx=>{
+   const [party,game,snap]=await Promise.all([tx.get(c.party),tx.get(c.ref),tx.get(ref)]);
+   if(!current(c)||!snap.exists||party.data()?.leader!==c.id)return;
+   const o=snap.data(),p=party.data(),v=game.data();
+   tx.delete(ref);
+   if(!v||o.revision!==v.revision||p.members[ref.id]!==o.uid)return;
+   let s=JSON.parse(v.payload);
+   try{
+    act(s,c.map,c.enc,ref.id,o.uid,JSON.parse(o.payload),p.leader);
+    s.reply={id:ref.id,token:o.token};
+   }catch(e){
+    s=JSON.parse(v.payload);s.reply={id:ref.id,token:o.token,error:e.message.slice(0,160)};
+   }
+   tx.set(c.ref,pack(s,v.revision+1));
+  });
+ }catch(e){fail(c,e)}
+ finally{c.busy.delete(ref.id);if(c.again.delete(ref.id))processOrder(c,ref)}
+}
+function host(c){
+ if(!current(c)||!ptyAmLeader()||c.hosting)return;
+ c.hosting=true;
+ c.off.push(c.orders.onSnapshot({includeMetadataChanges:true},q=>{
+  if(q.metadata.fromCache||q.metadata.hasPendingWrites)return;
+  for(const doc of q.docs)processOrder(c,doc.ref);
+ },e=>fail(c,e)));
+}
+async function send(c,order){
+ if(!current(c)||c.pending||!c.state)return;
+ const token=crypto.randomUUID(),revision=c.rev;
+ c.pending=token;c.message='';render(c);
+ try{
+  if(order.kind==='join'){
+   check(!recovering()&&curHp()>0,'Recover before rejoining.');
+   order.profile=profile();
+  }
+  await c.db.runTransaction(async tx=>{
+   const live=await tx.get(c.ref);
+   check(current(c)&&live.data()?.revision===revision,'Party moved. Try again.');
+   tx.set(c.orders.doc(c.id),{revision,uid:c.uid,token,payload:JSON.stringify(order)});
+  });
+ }catch(e){if(c.pending===token)fail(c,e)}
+}
+async function open(){
+ if(session)return;
+ if(!sites.includes(SC)||!PTY.party||!PTY.pid||PTY.party.members[CUR._id]!==ADNDParty.me())return toast('Open Party at the Moathouse or Abbey with your assigned PC.');
+ if(CB||recovering()||window.GCCLocalPilot?.active)return toast('Finish combat and recovery first.');
+ const site=SC,id=String(CUR._id),pid=PTY.pid,camp=PTY.camp,pc=CUR,uid=ADNDParty.me();
+ const db=firebase.firestore(),party=db.collection('campaigns').doc(camp).collection('parties').doc(pid);
+ const ref=party.collection('delves').doc(site);
+ const dialog=document.createElement('dialog');
+ const c=session={site,id,pid,camp,pc,uid,db,party,ref,orders:ref.collection('orders'),dialog,off:[],busy:new Set(),again:new Set(),rev:0,
+  map:RAW[site],enc:awaitedEnc(site),zoom:1,message:'',key:'gcc-d2-'+JSON.stringify([camp,pid,site,id,uid])};
+ stopDungeonWalk();path=[];closeWin();
+ dialog.id='d2';dialog.oncancel=e=>e.preventDefault();dialog.onkeydown=e=>e.stopPropagation();
+ dialog.innerHTML='<div class="d2load">Opening shared dungeon…</div>';
+ document.body.append(dialog);dialog.showModal();
+ dialog.onclick=e=>click(c,e);
+ try{
+  if(ptyAmLeader())await db.runTransaction(async tx=>{
+   const doc=await tx.get(ref);
+   if(!doc.exists&&current(c))tx.set(ref,pack(create(c.map,c.enc,SCENES[site].start),1));
+  });
+  if(!current(c))return;
+  host(c);
+  c.off.push(ref.onSnapshot({includeMetadataChanges:true},doc=>{
+   if(!current(c)||doc.metadata.hasPendingWrites||doc.metadata.fromCache)return;
+   if(!doc.exists){c.message='Waiting for the party leader to open this site.';render(c);return}
+   const v=doc.data();if(v.revision<=c.rev)return;
+   c.rev=v.revision;c.state=JSON.parse(v.payload);
+   const h=member(c.state,id),r=c.state.reply;
+   if(c.pending)c.message=r?.token!==c.pending?'Party moved first. Please retry.':r.error||'';
+   c.pending=null;
+   try{
+    reflect(c,c.state,c.rev);
+    if(h?.active)localStorage.setItem(c.key,'1');else localStorage.removeItem(c.key);
+    c.blocked=false;
+   }catch(e){c.blocked=true;c.message=e.message}
+   render(c);
+  },e=>fail(c,e)));
+ }catch(e){fail(c,e)}
+}
+function awaitedEnc(site){
+ // Use the site's entire fixed encounter list, never locally spawned GM actors.
+ return {groups:ENC.groups.filter(g=>!g.actorId&&!g.placed)};
+}
+function resume(){
+ if(session){
+  if(!current(session))stop();else host(session);
+  return;
+ }
+ if(!CUR||!sites.includes(SC)||CB||!PTY.party||!PTY.pid||!ENC||!S||ENC.scene!==SC)return;
+ const key='gcc-d2-'+JSON.stringify([PTY.camp,PTY.pid,SC,String(CUR._id),ADNDParty.me()]);
+ if(localStorage.getItem(key)&&!recovering())open().catch(e=>toast(e.message));
+}
+const btn=(action,label,id='',disabled=false)=>'<button type="button" data-d2="'+action+'" data-id="'+ESC(id)+'" '+(disabled?'disabled':'')+'>'+ESC(label)+'</button>';
+function render(c){
+ const d=c.dialog,s=c.state,lead=ptyAmLeader(),h=s&&member(s,c.id),b=s?.battle;
+ const lock=c.pending||c.blocked,turn=b&&member(s,b.queue[0]),mine=h?.active&&h.hp>0&&(!b||turn===h);
+ const prev=d.querySelector('.d2view'),scroll=prev&&[prev.scrollLeft,prev.scrollTop];
+ const title=SCENES[c.site].name;
+ const action=(k,label,id='',off=false)=>btn(k,label,id,!!lock||off);
+ let html='<header><b>'+ESC(title)+' · Shared expedition</b><span>'+ESC(s?level(c.map,s).name:'Party')+'</span>'+
+  (h?.active&&!c.blocked?btn('pause',c.paused?'Resume':'Pause view'):btn('close','Close'))+'</header>';
+ if(c.paused){d.innerHTML=html+'<p>Your character stays in the expedition. Play continues for everyone. Resume to act or leave.</p>';return}
+ if(!s){d.innerHTML=html+'<p>'+ESC(c.message||'Waiting for the leader…')+'</p>';return}
+ const lines=barriers(c.map,s),pcs=s.heroes.filter(p=>p.active),floor=level(c.map,s);
+ const visible=f=>pcs.some(p=>p.hp>0&&distance(p,f)<=(floor.dark?6:12)&&clear(lines,p,f));
+ const seen=b?group(s):foes(s).filter(visible);
+ if(!seen.some(f=>f.id===c.target))c.target=null;
+ const target=seen.find(f=>f.id===c.target);
+ const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+' · '+p.hp+' HP')+'">'+ESC(label)+'</button>';
+ html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
+ '<span>'+ESC(b?'Round '+b.round+' · '+(mine?'Your turn':turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
+ '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
+ '<div class="d2grid" data-d2="floor"></div>'+
+ floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
+ stairs(c.map,s).map(t=>token({...t,name:t.name,id:''},'stairs','⇅')).join('')+
+ seen.map(f=>token(f,'foe',f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
+ '</div></div></section><aside>';
+ html+='<strong>'+ESC(c.blocked?c.message:c.pending?'Waiting for the leader…':c.message||(!h?.active?'Join to control your PC.':mine?'Choose a square or foe.':'Waiting for '+(turn?.name||'help')+'.'))+'</strong>';
+ if(lead&&pcs.length>1)html+='<p>Keep this window open to resolve party actions.</p>';
+ if(!h?.active)html+='<p>Each player opens Party here and joins. The leader keeps this window open. Solo maps stay separate. HP, spell uses and rewards affect your character.</p>'+action('join','Join expedition','',!!b);
+ html+='<h4>Party · '+pcs.length+' joined</h4>';
+ for(const p of pcs){
+  html+='<div class="d2row">'+ESC((p===turn?'▶ ':'')+p.name+(p===h?' (you)':''))+' <b>'+p.hp+'/'+p.max+' HP</b></div>';
+  if(mine&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n)html+=action('heal',k+' → '+p.name+' ('+z.n+')',JSON.stringify([p.id,k]),b?.moved||distance(h,p)>2||!clear(lines,h,p));
+ }
+ if(h?.active){
+  html+='<p>'+ESC(h.weapon)+' · AC '+h.ac+' · '+h.xp+' expedition XP</p>';
+  if(seen.length)html+='<h4>Enemies</h4>'+seen.map(f=>btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP',f.id)).join('');
+  if(target)html+='<p>'+ESC(target.name)+' · '+Math.round(distance(h,target)*5)+' ft'+(!clear(lines,h,target)?' · Line blocked':distance(h,target)>2.05?' · Outside melee reach':'')+'</p>'+action('attack',b?'Attack':'Engage',target.id,!mine||distance(h,target)>2.05||!clear(lines,h,target))+
+    (b&&h.slots['magic missile']?.n?action('magic','Magic Missile ('+h.slots['magic missile'].n+')',target.id,!mine||b.moved||!clear(lines,h,target)||distance(h,target)*5>60+10*h.slots['magic missile'].level):'');
+  if(b)html+='<p>Move up to '+Math.max(1,Math.floor(h.move/2))*5+' ft, then strike or guard. Cast before moving.</p>'+action('guard','Guard','',!mine)+action('end','End turn','',!mine);
+  else html+='<p>Move up to 60 ft. Click a nearby door to toggle it. The leader can take the stairs.</p>'+action('search','Search')+action('leave','Return to solo');
+ }
+ if(lead&&b)html+=action('pass','Pass missing turn')+action('retreat','Withdraw party');
+ html+='<h4>Expedition log</h4>'+s.log.slice().reverse().map(x=>'<div class="d2line">'+ESC(x)+'</div>').join('')+'</aside></div>';
+ const side=d.querySelector('aside')?.scrollTop||0;
+ d.innerHTML=html;
+ const view=d.querySelector('.d2view'),board=d.querySelector('.d2map'),at=h?.active?h:s.entry;
+ if(scroll&&!c.center&&c.floor===s.floor)view.scrollTo(...scroll);
+ else view.scrollTo(board.clientWidth*at.x/c.map.cols-view.clientWidth/2,board.clientHeight*at.y/c.map.rows-view.clientHeight/2);
+ d.querySelector('aside').scrollTop=side;c.center=false;c.floor=s.floor;
+}
+function click(c,e){
+ const el=e.target.closest('[data-d2]');if(!el)return;
+ const {d2:k,id}=el.dataset;
+ if(k==='pause'){c.paused=!c.paused;return render(c)}
+ if(k==='close')return stop();
+ if(!current(c))return stop();
+ if(k==='pc'||k==='center'||k==='plus'||k==='minus'||k==='foe'){
+  if(k==='foe')c.target=id;
+  if(k!=='foe'){c.center=true;c.zoom=Math.min(2,Math.max(.55,c.zoom+(k==='plus'?.25:k==='minus'?-.25:0)))}
+  return render(c);
+ }
+ if(c.blocked)return;
+ if(k==='floor'){
+  const r=el.getBoundingClientRect();
+  return send(c,{kind:'move',x:Math.floor((e.clientX-r.left)*c.map.cols/r.width)+.5,y:Math.floor((e.clientY-r.top)*c.map.rows/r.height)+.5});
+ }
+ if(['pass','retreat'].includes(k)&&!confirm(k==='pass'?'Pass the current player’s turn?':'Withdraw all players? Downed PCs will need recovery.'))return;
+ if(k==='heal'){const [target,spell]=JSON.parse(id);return send(c,{kind:'cast',target,spell})}
+ if(k==='magic')return send(c,{kind:'cast',target:id,spell:'magic missile'});
+ send(c,{kind:k,target:k==='door'?Number(id):id});
+}
+root.SharedDungeon={open,resume,stop,sites};
+})(globalThis);

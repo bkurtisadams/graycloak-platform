@@ -581,6 +581,8 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 <script src="adnd-dungeon.js?v=199913"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
+<link rel="stylesheet" href="adnd-shared-dungeon.css?v=102700">
+<script src="adnd-shared-dungeon.js?v=102700"></script>
 <script src="adnd-party.js?v=192200"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -1054,7 +1056,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.72.7';
+window.GCC_VERSION='adnd-game v0.73.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1920,7 +1922,7 @@ const PTY={camp:null,pid:null,party:null,cards:{},log:[],un:[],inv:[],char:null,
 const pFirst=s=>String(s||'').split(' ')[0];
 function ptyHex(){return SCENE_HEX[SC]||(CUR&&SCENE_HEX[whereOf(CUR)])||null;}
 function ptyOn(){return typeof ADNDParty!=='undefined'&&!!ADNDParty.me();}
-function ptyStop(){PTY.un.forEach(u=>{try{u();}catch(e){}});PTY.un=[];PTY.pid=null;PTY.party=null;PTY.cards={};PTY.log=[];FEED.party=[];}
+function ptyStop(){window.SharedDungeon?.stop();PTY.un.forEach(u=>{try{u();}catch(e){}});PTY.un=[];PTY.pid=null;PTY.party=null;PTY.cards={};PTY.log=[];FEED.party=[];}
 async function ptyCheck(){
   if(!CUR||!ptyOn()){ptyStop();PTY.inv=[];PTY.camp=null;return;}
   if(PTY.char!==CUR._id){ptyStop();PTY.inv=[];PTY.camp=null;PTY.char=CUR._id;}
@@ -1940,7 +1942,7 @@ function ptyWatch(pid){
   PTY.un.push(GCCSession.party.watch("watch",PTY.camp,pid,s=>{
     if(s.gone||(s.party&&!(s.party.members||{})[String(CUR._id)])){ptyStop();ptyRender();renderFeed();return;}
     if(!s.party)return;
-    PTY.party=s.party;PTY.cards=s.cards||{};ptyFollow();ptyRender();
+    PTY.party=s.party;PTY.cards=s.cards||{};ptyFollow();ptyRender();SharedDungeon.resume();
   }));
   PTY.un.push(GCCSession.party.watch("watchLog",PTY.camp,pid,rows=>{PTY.log=rows;ptyFeed();}));
   PCARD.char=null;partyCardSync(true);
@@ -1982,7 +1984,7 @@ function ptyRender(){
     el.innerHTML='<span class="sc" '+SM+'>YOUR PARTY · '+r.length+'</span> <span '+SM+'>'+CROWN_SVG+' '+ESC(ptyAmLeader()?'You lead':ptyLeaderName()+' leads')+'</span>'+
       r.filter(id=>id!==me).map(id=>{const c=PTY.cards[id]||{},away=ADNDParty.isAway(c);
         return '<br><span style="color:'+(away?'var(--tx4)':'#8fd08f')+'">●</span> '+(id===ptyLeader()?CROWN_SVG+' ':'')+ESC(pFirst(c.name)||'Someone')+' <span '+SM+'>'+ESC((c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—'))+(c.ready?' · ready':'')+(away?' · away':'')+'</span>';}).join('')+
-      (r.length<2?'<br><span style="color:var(--tx4)">No one else yet.</span>':'')+' <br><span '+LK+' data-pty="win">Party window (P)</span>';
+      (r.length<2?'<br><span style="color:var(--tx4)">No one else yet.</span>':'')+' <br><span '+LK+' data-pty="win">Party window (P)</span>'+(SharedDungeon.sites.includes(SC)?' · <button class="btn" data-pty="delve">Shared dungeon</button>':'');
   } else el.innerHTML='<span class="sc" '+SM+'>PARTY</span><br><span style="color:var(--tx4)">…</span>';
   el.querySelectorAll('[data-pty]').forEach(b=>b.onclick=()=>ptyAct(b.dataset.pty,b.dataset.v));
   if($('pty-win')&&win.classList.contains('on'))ptyWin();
@@ -2000,6 +2002,7 @@ async function ptyWin(){
   } else if(PTY.party){
     const p=PTY.party,r=ADNDMembership.travellers(p),me=String(CUR._id),lead=ptyAmLeader();
     sub=lead?'You lead':ptyLeaderName()+' leads';
+    if(SharedDungeon.sites.includes(SC))body+='<div class="row"><span class="nm">Shared expedition<br><small>Open here on each player’s screen. Leader opens first.</small></span><button class="buy" data-pty="delve">Shared dungeon</button></div>';
     body+=r.map(id=>{const c=PTY.cards[id]||{},away=ADNDParty.isAway(c);
       return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--brd3)"><span style="flex:1">'+(id===p.leader?CROWN_SVG+' ':'')+'<b>'+ESC(c.name||'Someone')+'</b> <span style="font-size:12px;color:var(--tx3)">'+ESC([cap(c.cls)+(c.level?' '+c.level:''),c.player?'Player · '+c.player:'',(c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—')+' hp',id===me?'you':away?'away':'online',c.ready?'ready':''].filter(Boolean).join(' · '))+'</span></span>'+
         (lead&&id!==me?'<button '+B+' data-pty="crown" data-v="'+ESC(id)+'">Pass the crown</button>':'')+'</div>';}).join('');
@@ -2024,6 +2027,7 @@ async function ptyWin(){
   }
 }
 async function ptyAct(a,v,btn){
+  if(a==='delve')return SharedDungeon.open().catch(e=>toast(e.message));
   if(a==='win'){ptyWin();return;}
   if(PTY.busy)return;PTY.busy=true;
   const id=String(CUR._id),nm=pFirst(CUR.characterName)||'Someone';

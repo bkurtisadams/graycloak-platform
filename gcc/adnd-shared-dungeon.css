@@ -1,0 +1,26 @@
+#d2{width:min(1400px,96vw);height:92vh;max-width:none;max-height:none;background:#191610;color:#f0e3c8;border:1px solid #ac8450;border-radius:9px;padding:0;font:16px/1.4 system-ui;text-align:left;overflow:hidden;color-scheme:dark}
+#d2[open]{display:flex;flex-direction:column}
+#d2::backdrop{background:#080604dc}
+#d2 header,#d2 .d2tools,#d2 .d2row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#d2 header{background:#352817;padding:7px 16px;justify-content:space-between}
+#d2 header b,#d2 h4,#d2 strong{color:#ffd180}
+#d2 .d2body{display:grid;grid-template-columns:minmax(0,1fr) min(350px,36%);flex:1;min-height:0}
+#d2 section{min-height:0;display:flex;flex-direction:column;padding:0;background:#0e0d0a}
+#d2 .d2tools{padding:5px 9px}
+#d2 aside{padding:14px;overflow:auto;border-left:1px solid #614a29;overflow-wrap:anywhere}
+#d2 h4{margin:14px 0 6px}
+#d2 p{margin:10px 0;font-size:14px}
+#d2 .d2row{justify-content:space-between}
+#d2 .d2line{font-size:14px;border-top:1px solid #463720;padding:6px 0}
+#d2 button{cursor:pointer;border:1px solid #846038;border-radius:5px;background:#332513;color:#ffe4ae;padding:7px 11px;font:inherit;margin:2px}
+#d2 button:disabled{opacity:.5;cursor:default}
+#d2 button:hover:enabled,#d2 button[data-d2=join],#d2 button[data-d2=attack],#d2 button[data-d2=heal]{background:#ecc174;color:#241609}
+#d2 .d2view{overflow:auto;flex:1;min-height:0}
+#d2 .d2map{position:relative;background-size:100% 100%}
+#d2 .d2grid{position:absolute;inset:0;background-image:linear-gradient(#24170040 1px,transparent 1px),linear-gradient(90deg,#24170040 1px,transparent 1px);background-size:var(--cell);cursor:crosshair}
+#d2 .d2token{position:absolute;transform:translate(-50%,-50%);background:#134962;color:white;font:bold 12px system-ui;padding:0;width:24px;height:24px;border-radius:50%;border:2px solid white;margin:0;box-shadow:0 1px 5px #000}
+#d2 .foe{background:#9f2f21}
+#d2 .door,#d2 .stairs{background:#322714;color:#fff1c3;border-radius:4px;font-size:17px}
+#d2 .selected,#d2 .turn{outline:3px solid #ffc947}
+#d2 .d2load{padding:24px}
+@media(max-width:740px){#d2 .d2body{grid-template-columns:100%;grid-template-rows:52% 48%}#d2 header span{display:none}#d2 header{padding:4px 6px;font-size:14px}#d2 .d2tools{font-size:13px;gap:3px}#d2 .d2token{width:21px;height:21px}}

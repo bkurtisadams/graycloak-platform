@@ -598,6 +598,40 @@ service cloud.firestore {
         allow delete: if isCampaignOwner(campaignId) || isGM()
           || validPartyDisband(campaignId);
 
+        // D2. A player proposes orders only for their own seat. Only the
+        // party leader publishes an expedition snapshot or consumes orders.
+        match /delves/{site} {
+          function expeditionParty() {
+            return get(partyPath(campaignId, partyId)).data;
+          }
+          function participant() {
+            return isAuthed() && site in ['moathouse','abbey']
+              && request.auth.uid in expeditionParty().members.values();
+          }
+          function publish(rev) {
+            let s = request.resource.data;
+            return participant() && isPartyLeaderPlayer(campaignId,partyId)
+              && s.keys().hasOnly(['revision','payload','updatedAt'])
+              && s.revision is int && s.revision == rev && s.updatedAt == request.time
+              && s.payload is string && s.payload.size() < 780000;
+          }
+          allow get: if participant();
+          allow create: if publish(1);
+          allow update: if publish(resource.data.revision + 1);
+          match /orders/{actor} {
+            function ownOrder() {
+              return participant() && expeditionParty().members.get(actor,'') == request.auth.uid;
+            }
+            allow read, delete: if participant() && isPartyLeaderPlayer(campaignId,partyId);
+            allow create, update: if ownOrder()
+              && request.resource.data.keys().hasOnly(['revision','uid','token','payload'])
+              && request.resource.data.uid == request.auth.uid
+              && request.resource.data.revision == get(/databases/$(database)/documents/campaigns/$(campaignId)/parties/$(partyId)/delves/$(site)).data.revision
+              && request.resource.data.token is string && request.resource.data.token.size() <= 80
+              && request.resource.data.payload is string && request.resource.data.payload.size() <= 6000;
+          }
+        }
+
         // The leader's invitation, naming the player who may bring that PC.
         match /invites/{charId} {
           allow read: if isPartyViewer(campaignId);
