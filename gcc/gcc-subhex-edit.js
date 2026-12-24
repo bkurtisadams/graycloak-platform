@@ -1,4 +1,4 @@
-// gcc-subhex-edit.js v0.8.0 — 2026-12-12
+// gcc-subhex-edit.js v0.8.1 — Move world cities directly from Inspect.
 // v0.8.0: a 3-mile feature named after a 30-mile landmark is that landmark — placing or naming one moves the landmark to the
 //   feature's hex (bringing it back if it was deleted) and pins it there. Opening the Map Editor does the same for landmarks
 //   already deleted at 30 miles that have a like-named feature.
@@ -555,7 +555,39 @@
   }
 
   // ── cell card (⌖ Pick) ──
+  // A world city can exist before the GM has authored any local feature.
+  let moving=null;
+  function moveSite(from,to,name){
+    const D=SD(),L=window.GCCLandmarks, old=D.peekOverride(from.Q,from.R);
+    const source=old?.feature, lm=L.getByName(name);
+    const reject=text=>{toast(text);return false;};
+    if(!D.ownerOf(to.Q,to.R)||same(from,to))return reject('Choose a different cell on the map.');
+    if(source && source.name!==name)return reject('The original site changed. Inspect it again.');
+    if(!source && (!lm?.id || lm.id!==parentLabel(from.Q,from.R)))return reject('Inspect the original site again.');
+    if(D.getCellFeature(to.Q,to.R)||nativeSite(to.Q,to.R))return reject('That cell already has a site.');
+    const id=parentLabel(to.Q,to.R), other=L.getById(id);
+    if((lm?.id||source?.landmarkId)&&other&&other.name!==name)return reject('That world hex already contains '+other.name+'.');
+    if(lm?.kind==='city' && /^water/.test(subAt(to.Q,to.R).terrain))return reject('Choose a land cell beside the water.');
+    const site=nativeSite(from.Q,from.R);
+    const f=source?{...source}:{kind:D.FEATURE_KINDS.includes(lm.kind)?lm.kind:'landmark',name};
+    if(site){ f.siteId='scene-'+site.scene; f.sceneId ||= site.scene; }
+    if(f.sceneId && (D.peekOverride(to.Q,to.R)?.discoveries||[]).some(x=>x.scene))return reject('Destination already has an entrance.');
+    f.siteId ||= GHDiscoveries.newId();
+    delete f.landmarkId;
+    const layers=window.GCCMapLayers;
+    label2('Move '+name);
+    layers?.beginStep?.();
+    try{
+      if(source)D.setSubhexOverride(from.Q,from.R,{feature:null,...(old.name===name?{name:''}:{})});
+      D.setSubhexFeature(to.Q,to.R,f);
+      landmarkFollows(to.Q,to.R);
+    }finally{ layers?.endStep?.(); }
+    showCard(to);
+    toast(name+' moved to '+id+' · Q'+to.Q+', R'+to.R+'. Review before publishing.');
+    return true;
+  }
   function closeCard(){
+    moving=null;
     if (S.card){ S.card.remove(); S.card=null; S.selected=null; drawOverlay(); }
   }
   function refreshCard(){ if (S.selected) showCard(S.selected); }
@@ -567,6 +599,7 @@
     const landmark=anchor && same(anchor,c) && window.GCCLandmarks?.getByHex(owner.col,owner.row);
     const original=typeof nativeSite==='function' && nativeSite(c.Q,c.R);
     const source=original || landmark;
+    const movable=ov.feature?.name || (!sub.feature && landmark?.name);
     const paths = SP().pathsAtCell(c.Q, c.R).map(id => SP().getPath(typeof id === 'string' ? id : id.id)).filter(Boolean).map(p => p.name);
     const reg = sub.regionId && SD().getRegion(sub.regionId), lake = sub.lakeId && SD().getLake(sub.lakeId);
     const rows = [['Terrain', label(sub.terrain) + (ov.terrain ? ' (set by you)' : sub.source === 'canonical' ? ' (scanned)' : ' (generated)')]];
@@ -577,6 +610,7 @@
     const d = document.createElement('div');
     d.className = 'hs-cellcard';
     d.innerHTML = `<div class="hs-card-title"><b>Cell Q${c.Q}, R${c.R}</b><span>in ${esc(parentLabel(c.Q, c.R))}</span><button type="button" aria-label="Close" data-hs-x>×</button></div>
+      ${movable?'<button class="hs-btn hs-wide" type="button" data-move-site>Move '+esc(movable)+'</button><div class="hs-note" data-move-note role="status"></div>':''}
       ${rows.map(([k, v]) => `<div class="hs-kv"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}
       ${sub.feature && sub.feature.kind ? `<div class="hs-lbl">Feature</div>
       <label class="hs-field">Kind<select data-hs-fkind>${(SD().FEATURE_KINDS || []).map(k => `<option value="${k}" ${sub.feature.kind === k ? 'selected' : ''}>${k[0].toUpperCase() + k.slice(1)}</option>`).join('')}</select></label>
@@ -600,6 +634,12 @@
     detail.parentElement.classList.remove('he-collapsed');
     detail.parentElement.querySelector('.he-collapse').textContent='▴';
     detail.scrollTop=0;
+    const move=d.querySelector('[data-move-site]');
+    if(move)move.onclick=()=>{
+      moving=moving?null:{from:c,name:movable};
+      move.textContent=moving?'Cancel move':'Move '+movable;
+      d.querySelector('[data-move-note]').textContent=moving?'Click an empty destination cell. Esc cancels.':'';
+    };
     d.querySelector('[data-hs-x]').onclick=()=>{ closeCard(); render(); };
     if (S.tab==='labels') d.querySelector('[data-hs-cname]').focus({preventScroll:true});
     drawOverlay();
@@ -611,26 +651,23 @@
       more.ontoggle=()=>{
         if(!more.open)return;
         select.replaceChildren(new Option('Choose a feature…',''));
-        for(const o of SD().allAuthored().filter(o=>o.feature?.name).sort((a,b)=>a.feature.name.localeCompare(b.feature.name)))
-          select.add(new Option(o.feature.name+' · '+o.Q+','+o.R,o.Q+','+o.R));
+        const options=SD().allAuthored().filter(o=>o.feature?.name).map(o=>({name:o.feature.name,Q:o.Q,R:o.R}));
+        const names=new Set(options.map(o=>o.name.toLowerCase()));
+        for(const [id,lm] of GCCLandmarks.all()){
+          if(lm.kind!=='city'||names.has(lm.name.toLowerCase()))continue;
+          const h=GCCLandmarks.hex(id), a=h&&defaultPartySub(h.col,h.row);
+          if(a&&!SD().getCellFeature(a.Q,a.R))options.push({...a,name:lm.name});
+        }
+        for(const o of options.sort((a,b)=>a.name.localeCompare(b.name))){
+          const option=new Option(o.name+' · '+o.Q+','+o.R,o.Q+','+o.R);
+          option.dataset.name=o.name;
+          select.add(option);
+        }
       };
       more.querySelector('button').onclick=()=>{
-        if(!select.value)return;
-        const [Q,R]=select.value.split(',').map(Number), D=SD(), old=D.peekOverride(Q,R);
-        if(!old?.feature || D.getCellFeature(c.Q,c.R))return;
-        const f={...old.feature}, site=nativeSite(Q,R);
-        if(f.sceneId && (D.peekOverride(c.Q,c.R)?.discoveries||[]).some(x=>x.scene))return toast('Destination already has an entrance.');
-        const other=GCCLandmarks.getById(parentLabel(c.Q,c.R));
-        if(f.landmarkId && other && other.name!==f.name)return toast('That world hex already has a landmark.');
-        if(site)f.siteId='scene-'+site.scene;
-        else f.siteId ||= GHDiscoveries.newId();
-        if(site)f.sceneId ||= site.scene;
-        delete f.landmarkId;
-        label2('Move map feature');
-        D.setSubhexOverride(Q,R,{feature:null,...(old.name===f.name?{name:''}:{})});
-        D.setSubhexFeature(c.Q,c.R,f);
-        landmarkFollows(c.Q,c.R);
-        showCard(c);
+        if(!select.value)return toast('Choose a feature first.');
+        const [Q,R]=select.value.split(',').map(Number);
+        moveSite({Q,R},c,select.selectedOptions[0].dataset.name);
       };
       d.append(more);
     }
@@ -715,6 +752,7 @@
     if (!S.on || ev.button !== 0 || ev.target.closest('.hs-cellcard')) return;
     const c = cellAtEvent(ev); if (!c) return;
     ev.stopImmediatePropagation(); ev.preventDefault();
+    if(moving){moveSite(moving.from,c,moving.name);return;}
     if (S.tab==='inspect' || S.tab==='labels'){
       if (SD().ownerOf(c.Q,c.R)) showCard(c);
       return;
@@ -820,6 +858,9 @@
   function onClick(ev){ if (S.on && !ev.target.closest('.hs-cellcard')){ ev.stopImmediatePropagation(); ev.preventDefault(); } }
   function onKey(ev){
     if (!S.on) return;
+    if(moving&&ev.key==='Escape'){
+      closeCard(); render(); ev.stopImmediatePropagation(); ev.preventDefault(); return;
+    }
     const t = ev.target, tag = t && t.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (ev.key === 'Escape' && (S.pathMode || S.pick || S.card)){ S.pathMode = null; S.pick = false; closeCard(); render(); ev.stopImmediatePropagation(); ev.preventDefault(); }
