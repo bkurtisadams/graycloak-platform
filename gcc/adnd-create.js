@@ -1,4 +1,4 @@
-// adnd-create.js v0.3.1 — 2026-12-12
+// adnd-create.js v0.3.2 — campaign creation returns to the lobby with the signed-in owner.
 // v0.3.1: the hit points rolled at creation open the character's level record (levelLog).
 // v0.3.0: the proficiency slots are drawn as a tray (GM-approved sketch): each weapon fills one slot and a specialised
 //         one is drawn as wide as the slots it fills; under it a row for each chosen weapon sets Proficient,
@@ -226,6 +226,7 @@
       h = head('Review', 'Last look before the road.') + '<div class="cc-g" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">' + cards.map(c => '<div class="cc-ch" style="padding:12px 14px;display:flex;flex-direction:column;gap:5px;min-height:150px"><div style="display:flex;justify-content:space-between;align-items:baseline"><span class="cc-sc">' + c[0] + '</span><button type="button" class="btn" style="background:transparent;border-color:transparent;color:var(--gold);padding:2px 4px;font-size:13px" data-go="' + c[1] + '">Change</button></div>' + c[2].map(r => '<div style="display:flex;justify-content:space-between;gap:10px"><span class="cc-mu">' + esc(r[0]) + '</span><span style="text-align:right">' + esc(r[1]) + '</span></div>').join('') + '</div>').join('') + '</div>'
         + '<div class="cc-ch" style="padding:12px 14px;display:flex;flex-direction:column;gap:4px"><span class="cc-sc">WHERE YOU START</span><span>Hommlet, on ' + esc(dateText(START)) + '. The smith, the trader and the Inn of the Welcome Wench are marked on the Map (M).</span></div>';
       hint = 'The character is saved when you enter. The full record sheet stays available from the lobby.'; next = directoryType?'SAVE ACTOR':'ENTER HOMMLET'; if(directoryType)hint='Save this actor without switching your active character.';
+      else if(creatorUid&&ADNDWhere.camp()){hint='Save to the lobby, then select Enter World to play.';next='SAVE CHARACTER';}
     }
     m.innerHTML = h; side(B);
     $('cc-hint').textContent = hint; $('cc-back').textContent = S.step ? 'Back' : 'Cancel'; $('cc-next').textContent = next; $('cc-next').disabled = !ok;
@@ -279,6 +280,9 @@
   function drawKeepName() { const B = build(), n = slots(B.comps) - used(), bk = S.book, sl = bk ? bk.picks - bk.chosen.length : 0; $('cc-next').disabled = !(S.name.trim() && S.align && !n && !sl); if (!S.name.trim()) $('cc-hint').textContent = 'Give the character a name.'; else if ($('cc-hint').textContent === 'Give the character a name.') $('cc-hint').textContent = ''; }
 
   function finish() {
+    if(!directoryType&&ADNDWhere.camp()&&creatorUid!==(typeof GCCAuth==='undefined'?null:GCCAuth.getUser()?.uid||null)){
+      toast('Your account changed. Restore the original sign-in before saving.');return;
+    }
     const B = build(); if (!B) return;
     if(used()!==slots(B.comps)||S.profs.some(n=>innate().includes(n)||!weaponsFor(B.comps).includes(n))||
        new Set(S.profs).size!==S.profs.length||(S.spec&&!known().includes(S.spec))){
@@ -336,14 +340,17 @@
       return;
     }
     saveChar(c);
+    if (!allChars().some(x=>x._id===c._id)){toast('Could not save this character. Check browser storage.');return;}
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
     S = null;
+    if (creatorUid&&ADNDWhere.camp()){afterCreate(c);return;}
     if (roster().some(x => String(x._id) === String(c._id))) { enterWorld(c._id); return; }
     if (typeof afterCreate === 'function') { afterCreate(c); return; }
     show('lobby'); renderLobby(); toast(c.characterName + ' is saved. The campaign\'s GM adds new characters to the campaign.');
   }
   function open() {
     if (!CG() || !E()) return;
+    creatorUid=typeof GCCAuth==='undefined'?null:GCCAuth.getUser()?.uid||null;
     S = fresh(); roll(); if(directoryType)S.name=draft()?.name||''; show('create'); draw();
   }
   document.addEventListener('DOMContentLoaded', wire); if (document.readyState !== 'loading') wire();
@@ -367,6 +374,7 @@
     const scope='gcc-directory:'+JSON.stringify([typeof GCCAuth==='undefined'?null:GCCAuth.getUser?.()?.uid||null,ADNDWhere.camp()]);
     return v.scope===scope?v:null;
   }
+  let creatorUid=null;
   let directoryType=new URLSearchParams(location.search).get('createActor');
   G.ADNDCreate = { open };
   if(['pc','npc'].includes(directoryType))window.addEventListener('load',()=>open(),{once:true});

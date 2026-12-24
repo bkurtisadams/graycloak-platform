@@ -2053,10 +2053,14 @@ async function deleteCharFromCampaignByName(name){
   render();
 }
 
+function newAdndPC(){
+  return toolHref({href:'adnd-game.html?create=1'});
+}
 async function openCharPickerModal(sys,listKey){
   if(!listKey){alert('No character list found for this system.');return}
   let list=JSON.parse(localStorage.getItem(listKey))||[];
   if(!list.length){
+    if(sys==='add1e'){location.href=newAdndPC();return;}
     await GCCDialog.alert('No characters','You don\'t have any characters yet. Create one first using the character sheet tool.');
     return;
   }
@@ -3110,9 +3114,21 @@ async function loadPlayCard(){
   let me=null,ch=null;
   try{const players=await GCCInvite.getPlayers(campId);me=players.find(p=>p.uid===user.uid);
     if(me&&me.charId)ch=await GCCInvite.getPlayerCharacterWithFallback(campId,user.uid,me.listKey,me.charId);}catch(e){console.warn('[GCC] play card:',e)}
+  if(!ch&&camp.system==='add1e'&&me?.charId){
+    // A new PC's assignment may arrive before the synced sheet.
+    el.innerHTML='<div class="play-none"><div class="entity-empty">Your character is assigned. Open the lobby to check your sheet.</div><a class="tbtn primary" href="'+ESC(toolHref(playT))+'">Open Character Select</a></div>';
+    return;
+  }
   if(!ch){
     const waitMsg=me&&me.pending&&me.pending.charId!=null?'“'+ESC(me.pending.name||'Your character')+'” is waiting for the GM’s approval.':me&&me.declined&&me.declined.charId!=null?'The GM declined “'+ESC(me.declined.name||'that character')+'”. Join with another, or roll a new one.':'You haven\'t joined this campaign with a character yet.';
-    el.innerHTML=`<div class="play-none"><div class="entity-empty">${waitMsg}</div><div class="play-btns"><button class="tbtn primary" id="play-join">Join with character</button>${charTool?`<a class="tbtn" href="${ESC(charTool.href)}">Roll a new one</a>`:''}</div></div>`;
+    if(camp.system==='add1e'){
+      const pending=me?.pending?.charId!=null;
+      el.innerHTML=`<div class="play-none"><div class="entity-empty">${waitMsg}</div><div class="play-btns">${pending?
+        '<button class="tbtn primary" id="play-refresh">Check approval</button>':
+        '<a class="tbtn primary" href="'+ESC(newAdndPC())+'">Roll a New Character</a>'}
+        ${pending?'':'<button class="tbtn" id="play-join">Join with existing character</button>'}</div></div>`;
+      document.getElementById('play-refresh')?.addEventListener('click',loadPlayCard);
+    }else el.innerHTML=`<div class="play-none"><div class="entity-empty">${waitMsg}</div><div class="play-btns"><button class="tbtn primary" id="play-join">Join with character</button>${charTool?`<a class="tbtn" href="${ESC(charTool.href)}">Roll a new one</a>`:''}</div></div>`;
     document.getElementById('play-join')?.addEventListener('click',()=>openCharPickerModal(camp.system,charTool?charTool.charList:''));
     return;
   }

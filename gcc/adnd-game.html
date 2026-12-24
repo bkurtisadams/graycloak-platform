@@ -1056,7 +1056,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.73.0';
+window.GCC_VERSION='adnd-game v0.73.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1103,7 +1103,7 @@ function campRecord(){
   return camp&&Array.isArray(camp.characters)?camp:null;
 }
 function outsiders(){
-  if(!campRecord())return [];
+  if(!campRecord()&&!CAMP_MEMBER)return [];
   const u=(typeof GCCAuth!=='undefined'&&GCCAuth.getUser)?GCCAuth.getUser():null,uid=u&&u.uid,seen=new Set(),H=henchIds();
   return allChars().filter(c=>c&&c._id&&!H[String(c._id)]&&mayShow(c,uid)&&!inCampaign(c)&&!seen.has(String(c._id))&&seen.add(String(c._id)));
 }
@@ -1157,7 +1157,11 @@ function inCampaign(c){
   const cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null;if(!cp)return true;
   let camps=[];try{camps=(GCC.load&&GCC.load((GCC.KEYS&&GCC.KEYS.campaigns)||'gcc-campaigns'))||[];}catch(e){}
   const camp=(Array.isArray(camps)?camps:[]).find(x=>x&&String(x.id)===String(cp));
-  if(!camp||!Array.isArray(camp.characters))return true;
+  // Shared campaigns may exist only in Firestore on a player's first visit.
+  if(!camp||!Array.isArray(camp.characters)){
+    if(joinKey()&&!campGm()&&(CAMP_MEMBER||bornHere(c)||new URLSearchParams(location.search).has('campaign')))return joinedId()===String(c._id);
+    return true;
+  }
   const id=String(c._id);return camp.characters.some(r=>r&&(String(r._id)===id||(r._ref&&String(r._ref._id)===id)))||joinedId()===id;
 }
 // The character this player joined the campaign with on the campaign page (campaigns/<id>/players/<uid>), remembered in
@@ -1172,13 +1176,16 @@ async function checkJoined(){
   const k=joinKey();if(!k||JOIN_FOR===k||typeof ADNDParty==='undefined'||!ADNDParty.myPlayer)return;
   JOIN_FOR=k;
   try{if(!(await ADNDParty.ready())){JOIN_FOR=null;return;}
-    const r=await ADNDParty.myPlayer(ADNDWhere.camp()),was=joinedId(),wasM=CAMP_MEMBER,wasP=CAMP_PENDING,wasD=CAMP_DECLINED;CAMP_MEMBER=!!r.member;CAMP_PENDING=r.pending||null;CAMP_DECLINED=r.declined||null;
+    const r=await ADNDParty.myPlayer(ADNDWhere.camp());
+    if(joinKey()!==k)return;
+    const was=joinedId(),wasM=CAMP_MEMBER,wasP=CAMP_PENDING,wasD=CAMP_DECLINED;CAMP_MEMBER=!!r.member;CAMP_PENDING=r.pending||null;CAMP_DECLINED=r.declined||null;
     if((r.charId||null)!==was)setJoined(r.charId);
     if((r.charId||null)!==was||wasM!==CAMP_MEMBER||wasP!==CAMP_PENDING||wasD!==CAMP_DECLINED){if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}}
   }catch(e){JOIN_FOR=null;}
 }
 async function joinAs(id,enter){
   const c=allChars().find(x=>String(x._id)===String(id)),camp=campRecord(),cp=typeof ADNDWhere!=='undefined'?ADNDWhere.camp():null;if(!c||!cp||typeof ADNDParty==='undefined'||!ADNDParty.joinWith)return false;
+  if(CAMP_PENDING){toast('Check or withdraw your pending request first.');return false;}
   if(!bornHere(c)){     // not rolled for this campaign: the GM decides
     try{await ADNDParty.requestJoin(cp,c._id,CHARS_KEY,{name:c.characterName||'Unnamed',sub:clsLine(c)});}catch(e){toast('Could not send the request: '+(e&&e.message||'not allowed')+'.');return false;}
     CAMP_PENDING=String(c._id);CAMP_DECLINED=null;toast((c.characterName||'The character')+' is waiting for the GM’s approval.');renderLobby();return false;
@@ -1190,14 +1197,21 @@ async function joinAs(id,enter){
   if(enter){enterWorld(c._id);return true;}
   renderLobby();return true;
 }
-// a character just made: a member of the campaign with no character in it joins with this one and goes in
+// Campaign creation finishes in the lobby. Do not rely on a local GM roster.
 async function afterCreate(c){
+  const key=joinKey(),cp=ADNDWhere.camp();
   show('lobby');renderLobby();
-  let r=null;try{if(typeof ADNDParty!=='undefined'&&ADNDParty.myPlayer&&campRecord()&&(await ADNDParty.ready()))r=await ADNDParty.myPlayer(ADNDWhere.camp());}catch(e){}
-  if(r){CAMP_MEMBER=!!r.member;CAMP_PENDING=r.pending||null;CAMP_DECLINED=r.declined||null;if((r.charId||null)!==joinedId())setJoined(r.charId);}
-  if(r&&r.member&&!r.charId){if(await joinAs(c._id,true))return;}
-  renderLobby();
-  toast(c.characterName+' is saved. '+(r&&r.member?'Choose “Play this one instead” to bring '+(c.sex==='F'?'her':'him')+' into the campaign.':CAMP_GM?'Add to campaign puts the character on the roster.':'The campaign’s GM adds new characters to the campaign.'));
+  if(!key||!cp)return toast('Character saved. Sign in to join the campaign.');
+  try{
+    if(!await ADNDParty.ready())throw Error('Connection unavailable');
+    const r=await ADNDParty.myPlayer(cp);
+    if(joinKey()!==key||!bornHere(c))return;
+    CAMP_MEMBER=!!r.member;CAMP_PENDING=r.pending||null;CAMP_DECLINED=r.declined||null;
+    setJoined(r.charId);
+    if(r.member&&!r.charId&&!r.pending){if(!await joinAs(c._id,false))renderLobby();return;}
+    renderLobby();
+    toast(c.characterName+' saved. '+(r.pending?'Waiting for GM approval.':r.member?'Choose which character to play.':CAMP_GM?'Use Add to campaign to put this PC on the roster.':'Join the campaign to play.'));
+  }catch(e){toast('Character saved. Reconnect and reopen the lobby to join the campaign.');}
 }
 function isDead(c){return ADNDMembership.dead(c);}
 const clockKey=c=>ADNDWhere.clockKey(c._id);
@@ -1280,12 +1294,16 @@ function renderLobby(){
   if(inactive.length)$('lb-list').insertAdjacentHTML('beforeend','<div class="lb-out-h">Inactive · ask the GM to reactivate</div>'+
     inactive.map(c=>'<div class="lb-char lb-out" data-inactive><b>'+ESC(c.characterName)+'</b></div>').join(''));
   const out=outsiders().filter(c=>!ADNDMembership.reason(c)),camp=campRecord();
-  if(camp){checkCampGM();checkJoined();}
+  if(camp)checkCampGM();if(joinKey())checkJoined();
   if(out.length){
     $('lb-list').insertAdjacentHTML('beforeend','<div class="lb-out-h">Not in '+ESC((camp&&camp.name)||'this campaign')+'</div>'+out.map(c=>
       '<div class="lb-char lb-out"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span>'+
       (CAMP_GM||CAMP_MEMBER?'':'<span class="s2">The GM adds characters to the campaign.</span>')+'</span>'+
-      (CAMP_GM?'<button class="btn" data-join="'+ESC(c._id)+'">Add to campaign</button>':CAMP_MEMBER?(CAMP_PENDING===String(c._id)?'<span class="s2" style="color:var(--gold)">Waiting for the GM’s approval</span><button class="btn" data-unask="1">Withdraw</button>':(CAMP_DECLINED===String(c._id)?'<span class="s2" style="color:#c9774f">The GM declined this character</span>':'')+'<button class="btn" data-joinas="'+ESC(c._id)+'">'+(!bornHere(c)?'Ask the GM to approve':joinedId()?'Play this one instead':'Join with this character')+'</button>'):'')+'</div>').join(''));
+      (CAMP_GM?'<button class="btn" data-join="'+ESC(c._id)+'">Add to campaign</button>':CAMP_MEMBER?(CAMP_PENDING===String(c._id)?'<span class="s2" style="color:var(--gold)">Waiting for GM approval</span><button class="btn" data-check-approval>Check approval</button><button class="btn" data-unask="1">Withdraw</button>':(CAMP_DECLINED===String(c._id)?'<span class="s2" style="color:#c9774f">The GM declined this character</span>':'')+'<button class="btn" data-joinas="'+ESC(c._id)+'">'+(!bornHere(c)?'Ask the GM to approve':joinedId()?'Play this one instead':'Join with this character')+'</button>'):'')+'</div>').join(''));
+    $('lb-list').querySelectorAll('[data-check-approval]').forEach(b=>b.onclick=async()=>{
+      JOIN_FOR=null;await checkJoined();
+      if(CAMP_PENDING)toast(JOIN_FOR?'Still waiting for GM approval.':'Could not check approval. Try again.');
+    });
     $('lb-list').querySelectorAll('[data-unask]').forEach(b=>b.onclick=async()=>{try{await ADNDParty.withdrawJoin(ADNDWhere.camp());CAMP_PENDING=null;}catch(e){toast('Could not withdraw the request.');}renderLobby();});
     $('lb-list').querySelectorAll('[data-joinas]').forEach(b=>b.onclick=()=>joinAs(b.dataset.joinas,false));
     $('lb-list').querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>addToCampaign(b.dataset.join));
@@ -1298,7 +1316,7 @@ function renderLobby(){
   const px=pos?pos.fx*100:SD.start.x,py=pos?pos.fy*100:SD.start.y,pps=SD.lobbyPx,cols=wsc==='hommlet'?100:(SD.cols||52);
   const bg=$('lb-bg');bg.style.backgroundImage='url('+SD.ground+')';bg.style.backgroundSize=Math.round(cols*pps)+'px auto';
   bg.style.backgroundPosition='calc(50% - '+Math.round((px-cols/2)*pps)+'px) calc(50% - '+Math.round((py-cols/2*(wsc==='hommlet'?1:(SD.rows||42)/(SD.cols||52)))*pps)+'px)';
-  if(!c){$('lb-mid').innerHTML='<div style="font-size:17px;color:#d8caa9;margin-bottom:120px;text-shadow:0 2px 8px #000">Roll up a hero to begin.</div>';$('lb-sheet').innerHTML='<div class="empty">No character selected.</div>';return}
+  if(!c){$('lb-mid').innerHTML='<div style="font-size:17px;color:#d8caa9;margin-bottom:120px;text-shadow:0 2px 8px #000">'+(CAMP_PENDING?'Waiting for GM approval.':out.length?'Choose a character to join this campaign.':'Roll up a hero to begin.')+'</div>';$('lb-sheet').innerHTML='<div class="empty">No character selected.</div>';return}
   const company=lj(retKey(c))||{};
   const companions=(company.members||[]).filter(m=>!m.dead&&ADNDMembership.withPC(m,c._id));
   const animals=(company.mounts||[]).filter(m=>!m.dead&&ADNDMembership.mount(m,company,c._id));
@@ -1345,7 +1363,14 @@ async function deleteChar(c){
   try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));localStorage.removeItem('gcc-retinue-'+c._id);if(typeof ADNDWhere!=='undefined')localStorage.removeItem(ADNDWhere.key(ADNDWhere.camp(),c._id));}catch(e){}
   lbSel=null;renderLobby();
 }
-$('lb-new').onclick=()=>{if(window.ADNDCreate&&window.ADNDChargen)ADNDCreate.open();else location.href='adnd.html?new=1';};
+function openPlayerCreator(){
+  if(new URLSearchParams(location.search).get('create')==='1'&&!joinKey())return toast('Sign in to create a campaign character.');
+  if(!window.ADNDCreate||!window.ADNDChargen||!window.ADNDEquipment){
+    toast('Character creator unavailable. Reload the game to retry.');return;
+  }
+  ADNDCreate.open();
+}
+$('lb-new').onclick=openPlayerCreator;
 
 function show(id){if(id!=='world')GCCLifecycle.leave();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));}
 
@@ -8461,6 +8486,20 @@ function bootEnter(){
   }
   try{if(q.get('gm')==='1')localStorage.setItem(GM_KEY,'1');else if(q.get('gm')==='0')localStorage.removeItem(GM_KEY);}catch(e){}
   $('gm-btn').style.display=isGM()?'':'none';
+  if(q.get('create')==='1'&&q.get('campaign')&&!q.has('createActor')){
+    if(document.readyState==='loading')await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
+    show('lobby');renderLobby();
+    if(typeof GCCAuth==='undefined')return toast('Sign in to create a campaign character.');
+    // Auth can first report null while restoring a session on a fresh tab.
+    await new Promise(done=>GCCAuth.onAuthChange(user=>{
+      if(user)done();else if($('lobby').classList.contains('on'))toast('Sign in to create a campaign character.');
+    }));
+    if(!GCCAuth.getUser()?.uid)return;
+    if(!$('lobby').classList.contains('on'))return;
+    const url=new URL(location.href);url.searchParams.delete('create');
+    history.replaceState(history.state,'',url);
+    openPlayerCreator();return;
+  }
   const act=ADNDWhere.pc;
   if(act&&(q.get('road')||q.get('enter'))&&blockDeadEntry(act))return;
   if(q.get('road')&&act){
@@ -8475,9 +8514,9 @@ function bootEnter(){
 window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'&&$('lobby').classList.contains('on'))renderLobby()});
 window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 try{checkJoined();}catch(e){}
-if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_MEMBER=null;CAMP_PENDING=null;CAMP_DECLINED=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
-<script src="adnd-create.js?v=195501"></script>
+<script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=199700"></script>
 <script src="adnd-charwin.js?v=1100201"></script>
 <script src="adnd-items.js?v=1100102"></script>
