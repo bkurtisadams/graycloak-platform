@@ -1,4 +1,4 @@
-// gcc-voyage-cargo.js v0.3.0 - Port Markets + Cargo Manifest for GCC Voyage
+// gcc-voyage-cargo.js v0.3.1 - Port Markets + Cargo Manifest for GCC Voyage
 // v0.2.2: per-sale customs uses the port call's rolled 2d10% rate
 //   (GCCVoyage.customsRatePct) when one is active at this port; the
 //   per-port customsPct is the fallback outside a voyage port call.
@@ -25,7 +25,7 @@
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.3.0';
+  const VERSION = '0.3.1';
   let STORAGE_KEY = 'gcc.voyage.cargo.v1';
   const LOAD_CN = 10000;
   const $ = (sel, root=document) => root.querySelector(sel);
@@ -224,6 +224,103 @@
     return Math.max(1, Math.round(type.baseGp * mult));
   }
 
+  // Seafaring pp. 46–49. One repeatable set of checks per game day,
+  // port, ship, side and commodity. Neither quantity nor lot ID rerolls it.
+  function tradeRoster(){
+    const roster=activeVoyage()?.roster??window.GCCFleet?.active?.roster;
+    return roster?.enabled && window.GCCOfficers ? roster : null;
+  }
+  function tradeMiles(){
+    return (window.GCCFleet?.active?.tradeMiles||0)+(activeVoyage()?.distanceCovered||0);
+  }
+  function diceFor(port,side,id){
+    let seed=stableHash(JSON.stringify([cargoLink().assetId,currentGameDate(),port,side,id]));
+    return sides=>{
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      return 1+Math.floor(seed/4294967296*sides);
+    };
+  }
+  function negotiator(roster,key){
+    const api=window.GCCOfficers;
+    let best=null;
+    for(const o of roster.members){
+      if(!api.available(o))continue;
+      const target=api.score(o,key);
+      if(target!=null&&(!best||target>best.target))best={name:o.name,target};
+    }
+    return best;
+  }
+  function check(roster,key,die,notes){
+    const best=negotiator(roster,key);
+    if(!best)return null;
+    const roll=die(20),ok=roll!==20&&roll<=best.target;
+    notes.push(best.name+' · '+window.GCCOfficers.skills[key][0]+' d20 '+roll+' vs '+best.target+(ok?' passed':' failed'));
+    return {ok,margin:ok?best.target-roll:0};
+  }
+  const three=(die,n=6)=>die(n)+die(n)+die(n);
+  const demand=[-5,-4,-4,-3,-2,-1,-1,0,0,1,1,2,3,4,4,5];
+  function salePct(n,die,notes){
+    if(n<3||n>20){
+      const extra=three(die);
+      notes.push('Outside table · extra 3d6 '+extra);
+      return n<3?30-salePct(extra):400+salePct(extra);
+    }
+    return n<=16?n*10:[180,200,300,400][n-17];
+  }
+  function merchantOffer(port,die=diceFor(port,'merchant','')){
+    const roster=tradeRoster();
+    if(!roster)return null;
+    const notes=[],size=marketFor(port).sizeMod||0,raw=three(die);
+    const appraisal=check(roster,'appraisal',die,notes);
+    const quality=raw+size+(appraisal?.ok?1:0);
+    // The printed ranges overlap at 16. Use 16+ for precious.
+    const id=quality>=16?'precious':quality>=13?'fine':quality>=9?'comfort':quality>=6?'consumer':'primitive';
+    const qty=three(die,8),limit=Math.max(1,qty+size-raw);
+    notes.push('Quality 3d6 '+raw+' · port '+size+(appraisal?.ok?' · Appraisal +1':'')+' → '+quality,
+      'Supply 3d8 '+qty+' · port '+size+' − '+raw+' → '+limit+' loads before stock limits');
+    const used=store.purchases?.[stockKey(port,id)]||0;
+    return {id,notes,loads:Math.min(availableLoads(port,id),Math.max(0,limit-used))};
+  }
+  function tradeQuote(port,id,side,lot,die=diceFor(port,side,id)){
+    const roster=tradeRoster(),notes=[];
+    const buying=side!=='sell',merchant=side==='merchant';
+    const base=CARGO_TYPES[id]?.baseGp||0;
+    const market=price(port,id,buying?'buy':'sell');
+    if(!roster||!knownPort(port)||!base)return {unit:market,notes};
+    let amount=merchant?base:market;
+    if(merchant)notes.push(...merchantOffer(port).notes);
+    const bargain=check(roster,'bargaining',die,notes);
+    const pct=Math.min(25,5*(bargain?.margin||0));
+    if(!buying){
+      const appraisal=check(roster,'appraisal',die,notes),trade=check(roster,'trade',die,notes);
+      const raw=three(die),mod=demand[Math.min(18,raw+(trade?.ok?4:0))-3];
+      const miles=Math.max(0,tradeMiles()-(lot?.boughtAtMiles??0));
+      const distance=miles<80?-1:miles<=250?0:miles<=500?2:4;
+      const rare=id==='precious'&&die(10)===1;
+      const roll=three(die),untrained=!bargain&&!appraisal&&!trade;
+      const total=roll+mod+distance+(rare?4:0)+(bargain?.ok?1:0)+(appraisal?.ok?1:0)-(untrained?2:0);
+      notes.push('Demand 3d6 '+raw+(trade?.ok?' +4 Trade':'')+' → '+mod,
+        'Sale 3d6 '+roll+' · demand '+mod+' · '+miles+' mi ('+distance+')'+
+        (untrained?' · untrained −2':'')+(rare?' · extraordinary +4':'')+
+        (bargain?.ok?' · Bargaining +1':'')+(appraisal?.ok?' · Appraisal +1':'')+' → '+total);
+      const factor=salePct(total,die,notes);
+      notes.push(factor+'% of '+gp(base)+' base');
+      amount=base*factor/100;
+    }
+    notes.push((buying?gp(amount)+' asking price · −':'+')+pct+'% bargaining');
+    let unit=Math.max(1,Math.round(amount*(100+(buying?-pct:pct))/100));
+    if(amount<=0)notes.push('Minimum offer 1 gp');
+    if(!buying&&lot?.purchasePort===port&&lot.purchaseUnitGp>0&&unit>lot.purchaseUnitGp){
+      unit=lot.purchaseUnitGp;
+      notes.push('Origin buyback limited to cost');
+    }
+    return {unit,notes};
+  }
+  function explain(q){
+    return q.notes.length?'<details class="vc-checks"><summary>Price breakdown · '+gp(q.unit)+'/load</summary>'+
+      q.notes.map(n=>'<div>'+esc(n)+'</div>').join('')+'</details>':'';
+  }
+
   function effectiveCustoms(port){
     // v0.2.1: the voyage port-call customs step can waive per-sale customs
     // at this port (successful Smuggling check per the Seafaring rules).
@@ -335,7 +432,7 @@
     return entry;
   }
 
-  function buyCargo(cargoId, qty){
+  function buyCargo(cargoId, qty, merchant=false){
     const info = tradePortInfo();
     if (info.underway || !info.port) throw new Error('Cargo can only be bought in port.');
     if (!knownPort(info.port)) throw new Error(`No market data for ${info.port}.`);
@@ -346,9 +443,11 @@
     if (!loads) throw new Error('Enter cargo loads to buy.');
     const manifest = currentManifest();
     if (loads > freeLoads(manifest)) throw new Error(`Not enough hold space. Free space: ${freeLoads(manifest)} load(s).`);
-    const avail = availableLoads(info.port, cargoId);
+    const offer=merchant?merchantOffer(info.port):null;
+    if(merchant&&offer?.id!==cargoId)throw Error('Merchant offer changed. Review the market.');
+    const avail=offer?offer.loads:availableLoads(info.port,cargoId);
     if (loads > avail) throw new Error(`Only ${avail} load(s) are available from this port market today.`);
-    const unit = price(info.port, cargoId, 'buy');
+    const deal=tradeQuote(info.port,cargoId,merchant?'merchant':'buy'),unit=deal.unit;
     const total = unit * loads;
     const account = selectedAccount();
     const balance = financeApi()?.getBalance?.(account.type, account.id);
@@ -361,7 +460,7 @@
       port:info.port,
       memo:`Bought ${loads} load(s) ${type.name} at ${info.port} (${gp(unit)}/load).`,
       eventType:'cargo_purchase',
-      eventMeta:{ cargoId, cargoName:type.name, loads, unitGp:unit, grossGp:total, loadCn:LOAD_CN, manifestId:manifest.id }
+      eventMeta:{ checks:deal.notes, cargoId, cargoName:type.name, loads, unitGp:unit, grossGp:total, loadCn:LOAD_CN, manifestId:manifest.id }
     });
 
     store.purchases ||= {};
@@ -370,7 +469,7 @@
       id:window.crypto?.randomUUID?.()??uid('cargo'),
       cargoId,
       loads,
-      purchasePort:info.port,
+      boughtAtMiles:tradeMiles(), purchasePort:info.port,
       purchaseDate:new Date().toISOString(),
       purchaseGameDate:currentGameDate(),
       purchaseUnitGp:unit,
@@ -398,7 +497,7 @@
     const loads=Number(qty??lot.loads);
     if(!Number.isSafeInteger(loads)||loads<1||loads>lot.loads)throw Error('Choose whole loads within the remaining lot.');
     if (!loads) throw new Error('Enter cargo loads to sell.');
-    const unit = price(info.port, lot.cargoId, 'sell');
+    const deal=tradeQuote(info.port,lot.cargoId,'sell',lot),unit=deal.unit;
     const gross = unit * loads;
     const customs = customsGp(info.port, gross);
     const net = gross - customs;
@@ -412,7 +511,7 @@
       memo:`Sold ${loads} load(s) ${type.name} at ${info.port} (${gp(unit)}/load, ${gp(customs)} customs, ${profit >= 0 ? '+' : ''}${gp(profit)} profit).`,
       eventType:'cargo_sale',
       eventMeta:{
-        cargoId:lot.cargoId,
+        checks:deal.notes, cargoId:lot.cargoId,
         cargoName:type.name,
         loads,
         unitGp:unit,
@@ -465,19 +564,21 @@
   function marketRowsHtml(info, manifest){
     const port = info.port || DEFAULT_PORT;
     const disabled = info.underway || !knownPort(port) || !financeReady() ? ' disabled' : '';
-    return Object.entries(CARGO_TYPES).map(([id, type]) => {
-      const buy = price(port, id, 'buy');
-      const sell = price(port, id, 'sell');
-      const avail = availableLoads(port, id);
+    const offer=!disabled&&merchantOffer(port);
+    const rows=Object.entries(CARGO_TYPES);
+    if(offer)rows.unshift([offer.id,CARGO_TYPES[offer.id],true]);
+    return rows.map(([id,type,merchant=false]) => {
+      const deal=tradeQuote(port,id,merchant?'merchant':'buy'),buy=deal.unit;
+      const avail=merchant?offer.loads:availableLoads(port,id);
       return `<div class="vc-lot">
         <div class="vc-lot-main">
-          <div class="vc-lot-title"><b>${esc(type.name)}</b><span class="vc-lot-price">${gp(buy)}/load</span></div>
+          <div class="vc-lot-title"><b>${merchant?'Daily merchant · ':''}${esc(type.name)}</b><span class="vc-lot-price">${gp(buy)}/load</span></div>
           <div class="vc-lot-sub">${esc(type.desc)}</div>
-          <div class="vc-lot-meta"><span>base ${gp(type.baseGp)}</span><span>sells here ~${gp(sell)}</span><span>${avail} load${avail===1?'':'s'} avail</span></div>
+          <div class="vc-lot-meta"><span>base ${gp(type.baseGp)}</span>${tradeRoster()?'':'<span>sells here ~'+gp(price(port,id,"sell"))+'</span>'}<span>${avail} load${avail===1?'':'s'} avail</span></div>${explain(deal)}
         </div>
         <div class="vc-lot-act">
-          <input class="ve-input vc-qty" aria-label="Loads of ${esc(type.name)} to buy" data-vc-buy-qty="${esc(id)}" type="number" min="1" max="${esc(avail)}" value="1">
-          <button class="ve-btn vc-inline" data-vc-buy="${esc(id)}"${avail ? disabled : ' disabled'}>Buy &amp; Post</button>
+          <input class="ve-input vc-qty" aria-label="Loads of ${esc(type.name)} to buy" ${merchant?'data-merchant':''} data-vc-buy-qty="${esc(id)}" type="number" min="1" max="${esc(avail)}" value="1">
+          <button class="ve-btn vc-inline" ${merchant?'data-vc-merchant':'data-vc-buy'}="${esc(id)}"${avail ? disabled : ' disabled'}>Buy &amp; Post</button>
         </div>
       </div>`;
     }).join('');
@@ -489,7 +590,7 @@
     const disabled = info.underway || !knownPort(port) || !financeReady() ? ' disabled' : '';
     return manifest.cargo.map(lot => {
       const type = CARGO_TYPES[lot.cargoId] || CARGO_TYPES.consumer;
-      const unit = price(port, lot.cargoId, 'sell');
+      const deal=tradeQuote(port,lot.cargoId,'sell',lot),unit=deal.unit;
       const gross = unit * Number(lot.loads || 0);
       const customs = customsGp(port, gross);
       const net = gross - customs;
@@ -499,7 +600,7 @@
         <div class="vc-lot-main">
           <div class="vc-lot-title"><b>${esc(type.name)}</b><span class="${profit >= 0 ? 'vc-profit' : 'vc-loss'}">${profit >= 0 ? '+' : ''}${gp(profit)} profit</span></div>
           <div class="vc-lot-sub">${Number(lot.loads || 0)} load(s) · bought ${esc(lot.purchasePort || 'unknown port')} @ ${gp(lot.purchaseUnitGp)}/load</div>
-          <div class="vc-lot-meta"><span>sell ${gp(unit)}/load</span><span>customs ${gp(customs)}</span><span>net ${gp(net)}</span></div>
+          <div class="vc-lot-meta"><span>sell ${gp(unit)}/load</span><span>customs ${gp(customs)}</span><span>net ${gp(net)}</span></div>${explain(deal)}
         </div>
         <div class="vc-lot-act">
           <input class="ve-input vc-qty" aria-label="Loads of ${esc(type.name)} to sell" data-vc-sell-qty="${esc(lot.id)}" type="number" min="1" max="${Number(lot.loads || 0)}" value="${Number(lot.loads || 0)}">
@@ -512,7 +613,7 @@
   function manifestValueHtml(info, manifest){
     const port = info.port || DEFAULT_PORT;
     const netValue = (manifest.cargo || []).reduce((sum, lot) => {
-      const gross = price(port, lot.cargoId, 'sell') * Number(lot.loads || 0);
+      const gross = tradeQuote(port,lot.cargoId,'sell',lot).unit * Number(lot.loads || 0);
       return sum + gross - customsGp(port, gross);
     }, 0);
     const costBasis = (manifest.cargo || []).reduce((sum, lot) => sum + Number(lot.purchaseUnitGp || 0) * Number(lot.loads || 0), 0);
@@ -559,6 +660,7 @@
       <div class="vc-muted">Buy and Sell update the treasury immediately.</div>
       <div class="vc-warning" role="status" hidden></div>
       ${blocked}
+      ${!blocked&&tradeRoster()?'<div class="vc-muted">Officer checks · daily quotes · merchant and market share stock. Origin buybacks cannot exceed cost.</div>':''}
       <details class="vc-section" ${mayResize()?'':'hidden'}>
         <summary>Hold settings</summary>
         <div class="vc-hold-row">
@@ -605,6 +707,7 @@
       #voyage-panel .vc-lot-main{flex:1 1 240px;min-width:0;}
       #voyage-panel .vc-lot-title{display:flex;justify-content:space-between;align-items:baseline;gap:8px;}
       #voyage-panel .vc-lot-title b{color:#f4e4b8;font-size:11px;}
+      #voyage-panel .vc-checks{font-size:13px;line-height:1.5;overflow-wrap:anywhere;color:#dccba7} #voyage-panel .vc-checks summary{cursor:pointer;color:#f3c46f}
       #voyage-panel .vc-lot-price{color:#e8b840;font-size:11px;white-space:nowrap;}
       #voyage-panel .vc-lot-sub{color:#9f8454;font-size:9px;line-height:1.3;margin-top:1px;}
       #voyage-panel .vc-lot-meta{display:flex;flex-wrap:wrap;gap:2px 10px;color:#c8a96e;font-size:9px;margin-top:2px;}
@@ -636,14 +739,23 @@
     const button=input.nextElementSibling;
     const info=tradePortInfo(), m=currentManifest(), account=selectedAccount();
     const balance=financeApi().getBalance(account.type,account.id);
-    const id=buying?input.dataset.vcBuyQty:m.cargo.find(l=>l.id===input.dataset.vcSellQty)?.cargoId;
-    const qty=Number(input.value), total=price(info.port,id,buying?'buy':'sell')*qty;
+    const lot=buying?null:m.cargo.find(l=>l.id===input.dataset.vcSellQty);
+    const id=buying?input.dataset.vcBuyQty:lot?.cargoId;
+    const qty=Number(input.value), total=tradeQuote(info.port,id,buying?(input.hasAttribute('data-merchant')?'merchant':'buy'):'sell',lot).unit*qty;
     const net=buying?-total:total-customsGp(info.port,total);
     const error=info.underway||!knownPort(info.port)||!financeReady()?'Trade locked':
       !Number.isSafeInteger(qty)||qty<1?'Whole loads only':
       qty>Number(input.max)?(Number(input.max)?'Max '+input.max:'Sold out'):
       buying&&qty>freeLoads(m)?'Needs hold space':
       buying&&total>balance?'Needs '+gp(total-balance)+' more':'';
+    if(lot&&!error){
+      const row=input.closest('.vc-lot');
+      const profit=net-Number(lot.purchaseUnitGp||0)*qty;
+      const label=row.querySelector('.vc-profit,.vc-loss');
+      label.className=profit>=0?'vc-profit':'vc-loss';
+      label.textContent=(profit>=0?'+':'')+gp(profit)+' profit';
+      row.querySelector('.vc-lot-meta').textContent=qty+' × '+gp(total/qty)+' · customs '+gp(total-net)+' · net '+gp(net);
+    }
     button.disabled=!!error;
     button.textContent=error||((buying?'Buy · ':'Sell · ')+gp(Math.abs(net)));
     button.title=error||'Balance after trade · '+gp(balance+net);
@@ -669,9 +781,9 @@
     const html = cardHtml();
     if (card.__vcHtml !== html){
       card.__vcHtml = html;
-      const open=Array.from(card.querySelectorAll('details')).map(d=>d.open);
+      const open=Array.from(card.querySelectorAll('details.vc-section')).map(d=>d.open);
       card.innerHTML = html;
-      card.querySelectorAll('details').forEach((d,i)=>{if(!d.hidden && i!==1 && open[i]!=null)d.open=open[i];});
+      card.querySelectorAll('details.vc-section').forEach((d,i)=>{if(!d.hidden && i!==1 && open[i]!=null)d.open=open[i];});
       card.querySelectorAll('.vc-qty').forEach(quote);
       window.GCCVoyage?.refreshShip?.();
     }
@@ -686,12 +798,12 @@
       return;
     }
 
-    const buy = ev.target.closest?.('[data-vc-buy]');
+    const buy = ev.target.closest?.('[data-vc-buy],[data-vc-merchant]');
     if (buy){
       ev.preventDefault();
-      const cargoId = buy.dataset.vcBuy;
-      const qty = document.querySelector(`[data-vc-buy-qty="${cssEscape(cargoId)}"]`)?.value;
-      try { buyCargo(cargoId, qty); }
+      const cargoId=buy.dataset.vcBuy||buy.dataset.vcMerchant;
+      const qty = buy.previousElementSibling.value;
+      try { buyCargo(cargoId, qty,!!buy.dataset.vcMerchant); }
       catch (err){ toast(err.message || String(err)); }
       return;
     }
@@ -741,7 +853,7 @@
     queueRender();
   }
   window.GCCVoyageCargo = {
-    shipScope,supply,availableLoads,
+    shipScope,supply,availableLoads,tradeQuote,merchantOffer,
     VERSION,
     cargoTypes: clone(CARGO_TYPES),
     markets: clone(PORT_MARKETS),

@@ -734,6 +734,14 @@
     `;
   }
 
+  function tradeDetails(t){
+    const m=t.meta?.eventMeta;
+    if(!Array.isArray(m?.checks)||!m.checks.length)return '';
+    const lines=m.checks.map(line=>'<div>'+esc(line)+'</div>').join('');
+    return '<details><summary>Price breakdown</summary>'+lines+
+      '<div>'+esc(m.loads)+' × '+gp(m.unitGp)+' = '+gp(m.grossGp)+
+      (m.customsGp!=null?' · customs '+gp(m.customsGp)+' · net '+gp(m.netGp):'')+'</div></details>';
+  }
   function renderLedger(){
     const filtered = filteredTransactions();
     const rows = transactionsWithRunningBalance(filtered);
@@ -769,7 +777,7 @@
           <span class="gcc-pill">${rows.length.toLocaleString()} shown</span>
         </div>
         <div class="gcc-table-wrap"><table class="gcc-table"><thead><tr><th>Date</th><th>Account</th><th>Category</th><th>Memo</th><th>Amount</th><th>Balance After</th><th>Source</th></tr></thead><tbody>
-          ${rows.map(t => `<tr><td>${esc(t.gameDate || '')}</td><td>${esc(accountLabel(t.accountType,t.accountId))}</td><td>${esc(t.category)}</td><td>${esc(t.memo)}</td><td class="${Number(t.amountGp)>=0?'amount-pos':'amount-neg'}">${formatSignedGp(t.amountGp)}</td><td><b>${gp(t.balanceAfter)}</b></td><td>${esc(t.source || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="gcc-muted">No ledger entries match this filter.</td></tr>'}
+          ${rows.map(t => `<tr><td>${esc(t.gameDate || '')}</td><td>${esc(accountLabel(t.accountType,t.accountId))}</td><td>${esc(t.category)}</td><td>${esc(t.memo)}${tradeDetails(t)}</td><td class="${Number(t.amountGp)>=0?'amount-pos':'amount-neg'}">${formatSignedGp(t.amountGp)}</td><td><b>${gp(t.balanceAfter)}</b></td><td>${esc(t.source || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="gcc-muted">No ledger entries match this filter.</td></tr>'}
         </tbody></table></div>
       </div>
     `;

@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.34.1 — Voyage V20, owned sloops and sailing watches
+// gcc-voyage.js v0.34.2 — Voyage V20, owned sloops and sailing watches
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.34.1 loaded');
+  LOG('gcc-voyage.js v0.34.2 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -398,7 +398,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.34.1';
+  const VOYAGE_VERSION = '0.34.2';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -2805,6 +2805,7 @@
     if(mmo && campaignShip){
       // Only share a compact report. Keep the full archive on this device.
       const ship=GCCFleet.active;
+      ship.tradeMiles=(ship.tradeMiles||0)+(state.voyage.distanceCovered||0);
       ship.unservicedMiles=state.voyage.unservicedMiles||0;
       ship.lastReport={id:record.id,captain:record.captain,start:record.startDate,end:record.endDate,
         route:[record.legs[0]?.from,...record.legs.map(l=>l.to)].filter(Boolean).slice(0,30).join(' → ').slice(0,800),

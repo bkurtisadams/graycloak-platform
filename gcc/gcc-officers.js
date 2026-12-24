@@ -106,13 +106,21 @@
   const text=(name,label,value,max=60)=>'<label>'+label+'<input data-field="'+name+'" maxlength="'+max+'" value="'+esc(value)+'"></label>';
   const number=(key,label,n,min,max)=>'<label>'+label+'<input type="number" data-field="'+key+'" min="'+min+'" max="'+max+'" value="'+esc(n)+'"></label>';
   const pick=(key,label,a,v)=>'<label>'+label+'<select data-field="'+key+'">'+opts(a,v)+'</select></label>';
+  const beldan={str:15,dex:13,con:15,int:13,wis:14,cha:15};
   function initial(data){
     const old=data.officers||{};
-    return data.roster||{enabled:false,charts:true,members:[
+    const roster=data.roster||{enabled:false,charts:true,members:[
       {name:data.asset.captain||data.setup.capt,role:'Captain',level:parseInt(old.captainLevel)||null,job:old.captainClass},
       ...(old.mate?[{name:old.mate,role:'First mate'}]:[]),
       ...(old.other?[{name:old.other,role:'Specialist'}]:[])
     ]};
+    const captain=roster.members[0];
+    if(data.asset.name==='Surprise'&&/^(captain )?beldan$/i.test(captain?.name)&&!captain.actor){
+      const filled={...captain};
+      for(const key of api.abilities)filled[key]??=beldan[key];
+      return {...roster,members:[filled,...roster.members.slice(1)]};
+    }
+    return roster;
   }
   function card(o,actors){
     const captain=o.role==='Captain';
@@ -159,6 +167,8 @@
     form.innerHTML='<label class="ship-check"><input type="checkbox" name="useRoster" '+(roster.enabled?'checked':'')+'>Use officers for voyage checks</label>'+
       '<label class="ship-check"><input type="checkbox" name="charts" '+(roster.charts?'checked':'')+'>Appropriate charts aboard</label>'+
       '<div class="off-review" aria-live="polite"></div><small>Command shortages are advisory. Only available officers with positive or unknown HP serve. Tick all trained skills. Without Ship Sailing the manual target applies.</small>'+
+      (data.asset.name==='Surprise'&&/^(captain )?beldan$/i.test(roster.members[0]?.name)?
+        '<button type="button" data-beldan>Use Beldan’s scores</button><small>Replaces all six captain scores in this form. Save to apply.</small>':'')+
       '<div class="off-list">'+roster.members.map(o=>card(o,actors)).join('')+'</div>'+
       '<button type="button" class="ship-secondary" data-add>+ Add officer</button>'+
       '<button class="ship-primary" type="submit">Save officers</button><small data-error role="alert"></small>';
@@ -187,7 +197,11 @@
       update();
     };
     form.onclick=e=>{
-      if(e.target.hasAttribute('data-add')){
+      if(e.target.hasAttribute('data-beldan')){
+        const card=form.querySelector('.officer');
+        for(const key of api.abilities)card.querySelector('[data-field='+key+']').value=beldan[key];
+        card.open=true;
+      }else if(e.target.hasAttribute('data-add')){
         const list=form.querySelector('.off-list');
         list.insertAdjacentHTML('beforeend',card({role:'Lieutenant'},actors));
         list.lastElementChild.open=true;

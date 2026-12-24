@@ -11,7 +11,7 @@ function setup(){
     GCCFleet:{canManage:true,active:ship,blocked:()=>false,otherPurchases:()=>0,economyChanged(){ship.economy=E.snapshot(ship.asset,F.getState(),C.getStore());}}};
   ctx.window=ctx;
   vm.createContext(ctx);
-  for(const name of ['weather','ports','ship-economy','finance','voyage-finance','voyage-cargo'])
+  for(const name of ['officers','weather','ports','ship-economy','finance','voyage-finance','voyage-cargo'])
     vm.runInContext(readFileSync(new URL('./gcc-'+name+'.js',import.meta.url),'utf8'),ctx);
   const {GCCFinance:F,GCCVoyageFinance:L,GCCVoyageCargo:C,GCCShipEconomy:E}=ctx;
   function bind(){
@@ -130,4 +130,80 @@ test('V7 import is scoped by campaign, ship and venture, leaving original data i
   assert.equal(e.manifest.cargo.length,1);
   assert.equal(Object.values(e.purchases)[0],1);
   assert.equal(db.get('gcc.finance.v1:gm'),JSON.stringify(f));
+});
+
+function commercial(){
+  const s=setup();
+  s.ship.asset.name='Surprise';
+  s.ship.asset.captain='Beldan';
+  const roster=s.ctx.GCCOfficers.initial(s.ship);
+  roster.enabled=true;
+  Object.assign(roster.members[0],{status:'Aboard',skills:['appraisal','bargaining','trade']});
+  s.ship.roster=roster;
+  return s;
+}
+function rolls(...values){
+  return sides=>{
+    const n=values.shift();
+    assert.ok(n>0&&n<=sides);
+    return n;
+  };
+}
+test('Beldan scores and bargaining discount cap, exact success and failure',()=>{
+  const {ship,C,ctx}=commercial();
+  const cap=ship.roster.members[0];
+  assert.deepEqual(['str','dex','con','int','wis','cha'].map(k=>cap[k]),[15,13,15,13,14,15]);
+  cap.str=17;
+  assert.equal(ctx.GCCOfficers.initial(ship).members[0].str,17);
+  const q=n=>C.tradeQuote('Dyvers','consumer','buy',null,rolls(n)).unit;
+  assert.deepEqual([q(1),q(11),q(13),q(20)],[107,129,143,143]);
+});
+test('Appraisal upgrades merchant quality, supply subtracts unmodified 3d6',()=>{
+  const {C}=commercial();
+  const offer=n=>C.merchantOffer('Dyvers',rolls(2,2,2,n,2,2,2));
+  assert.equal(offer(12).id,'comfort');
+  assert.equal(offer(13).id,'consumer');
+  assert.equal(offer(12).loads,2);
+});
+test('Demand bonus, appraisal, bargaining and distance use the sale table before markup',()=>{
+  const {C,ship}=commercial();
+  ship.tradeMiles=500;
+  const q=C.tradeQuote('Dyvers','comfort','sell',{boughtAtMiles:250},rolls(11,12,13,3,4,4,4,4,4));
+  // 11 + 4 demand gives +3. Sale 12 + 3 + 1 + 1 = 17 (180%), plus 10%.
+  assert.equal(q.unit,495);
+  assert.match(q.notes.join(' '),/250 mi/);
+  ship.roster.members[0].hp=0;
+  assert.equal(C.tradeQuote('Dyvers','comfort','sell',{boughtAtMiles:250},rolls(3,4,4,4,4,4)).unit,250);
+});
+test('Extraordinary goods, extreme sale totals and origin buybacks',()=>{
+  const {C,ship}=commercial();
+  ship.tradeMiles=501;
+  const sell=lot=>C.tradeQuote('Dyvers','precious','sell',lot,rolls(1,1,1,6,6,6,1,6,6,6,2,2,2)).unit;
+  assert.equal(sell({}),11500);
+  assert.equal(sell({purchasePort:'Dyvers',purchaseUnitGp:1600}),1600);
+  ship.roster.members[0].status='Ashore';
+  assert.equal(C.tradeQuote('Dyvers','comfort','sell',{boughtAtMiles:501},rolls(1,1,1,1,1,1,4,4,4)).unit,1);
+});
+test('Merchant posting, reloading, partial sales, customs and net receipts agree with preview',()=>{
+  const {C,ship,capital,balance,bind}=commercial();
+  capital(20000);
+  const port=ship.asset.location, offer=C.merchantOffer(port);
+  const buy=C.tradeQuote(port,offer.id,'merchant');
+  C.buyCargo(offer.id,1,true);
+  assert.equal(balance(),20000-buy.unit);
+  assert.equal(C.merchantOffer(port).loads,offer.loads-1);
+  C.buyCargo('consumer',2);
+  bind();
+  ship.asset.location='Dyvers';
+  ship.tradeMiles=350;
+  bind();
+  const lot=C.getCurrentManifest().cargo[0];
+  const sale=()=>C.tradeQuote('Dyvers','consumer','sell',lot);
+  const q=sale(),before=balance();
+  C.sellCargo(lot.id,1);
+  assert.equal(balance()-before,q.unit-Math.round(q.unit*.07));
+  bind();
+  assert.deepEqual(sale(),q);
+  assert.equal(C.getCurrentManifest().cargo[0].loads,1);
+  assert.deepEqual(ship.economy.transactions.find(t=>t.category==='cargo_sale').meta.eventMeta.checks,q.notes);
 });
