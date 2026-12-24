@@ -50,7 +50,9 @@ function paths(map,s,unit,limit){
 }
 function profile(){
  const w=curWeapon(),p=attackProfile(ME0,w,null,null);
- return {...spellDefence(CUR),name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
+ return {speed:sfOf(ME0),reaction:dexProf().reactionAdjustment||0,scout:famWithYou()&&famIs('brownie'),
+  lightfoot:['elf','halfling'].includes(ADNDChargen.ancestry(CUR))&&/^(?:$|none|unarmoured|unarmored|padded|leather|studded leather)(?:\b|$)/i.test(String(CUR.armorWorn||'').trim()),
+  ...spellDefence(CUR),name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
   move:moveRate(),hit:p.hit,bonus:p.damage,weapon:w.name,dmg:w.dmg,large:w.dmgL,ranged:w.ranged,
   dex:CUR.acDexAdj||0,spells:memList(CUR).map(e=>({key:nkey(e.name),count:left(e),cls:spellInfo(CUR,e).cls,level:spellInfo(CUR,e).L}))};
 }
@@ -66,6 +68,8 @@ function enlist(s,id,p,map,uid){
  check(at,'No room near the party.');
  const bounded=(d)=>typeof d==='string'&&/^\d{1,2}d\d{1,2}([+-]\d{1,2})?$/.test(d)?d:'1d3';
  const h={id,uid,...pos(at),active:true,name:String(p.name||id).slice(0,48),hp:clamp(p.hp,1,999),max:clamp(p.max,1,999),
+  speed:p.ranged||!Number.isFinite(p.speed)?null:clamp(p.speed,0,30),reaction:clamp(p.reaction,-5,5),
+  scout:p.scout===true,lightfoot:p.lightfoot===true,
   gear:clamp(p.gear,-10,10),stalwart:clamp(p.stalwart,0,5),familiar:clamp(p.familiar,0,2),
   saveSpell:clamp(p.saveSpell||15,1,25),mental:clamp(p.mental,-5,5),dex:clamp(p.dex,-5,0),ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
   weapon:p.ranged?'Fists':String(p.weapon).slice(0,48),dmg:p.ranged?'1d2':bounded(p.dmg),large:p.ranged?'1d2':bounded(p.large||p.dmg),
@@ -230,7 +234,7 @@ function beginBattle(s,map,enc,f){
   p.casting={level:role.level,book:role.book.slice()};
  }
  note(s,g.intro);
- declarations(s,map,true);
+ openFight(s,map);
 }
 function spellDefence(c){
  let save=+c.saveSpell,mental=0;
@@ -345,12 +349,12 @@ function enemies(s,map,actors){
    if(near){strike(s,f,near,monThac0(M),0,M.ranged.dmg,0,M.ranged.name,true);continue}
    const next=paths(map,s,f,18).find(p=>targets.some(t=>distance(p,t)<=1.5&&clear(lines,p,t)));
    if(next){
-    let step=next;while(step.steps>Math.max(1,Math.floor(M.move/5)))step=step.prev;
+    let step=next;while(step.steps>Math.max(1,opening(s.battle)?segmentSquares(M.move||60):Math.floor(M.move/5)))step=step.prev;
     Object.assign(f,pos(step));note(s,f.name+' closes.');
    }
    continue;
   }
-  for(const a of M.attacks){if(!target.hp)break;strike(s,f,target,monThac0(M),0,a.dmg,0,a.name)}
+  monsterMelee(s,f,target,M);
  }
  if(!actors)checkDefeat(s);
 }
@@ -377,8 +381,8 @@ function castTime(k,cls){
 const timing=(key,cls)=>{
  const n=castTime(key,cls);return n===10?'1 round':n===1?'1 segment':n+' segments';
 };
-const tick=b=>(b.round-1)*10+b.seg;
-const dueText=n=>'R'+Math.ceil(n/10)+' · S'+((n-1)%10+1);
+const tick=b=>opening(b)?b.seg-b.ambush.max:(b.round-1)*10+b.seg;
+const dueText=(n,b)=>n<=0?'Surprise '+(n+b.ambush.max):'R'+Math.ceil(n/10)+' · S'+((n-1)%10+1);
 const pending=b=>[...b.casts,...b.partyCasts].filter(c=>!c.broken&&!c.done);
 function declarePlayer(s,lines,h,o){
  const b=s.battle,k=o.spell;
@@ -439,20 +443,95 @@ function interrupts(s){
   if(p.hp>c.hp)c.hp=p.hp;
   if(p.hp<c.hp||helplessFoe(s,p)){
    c.broken=true;
-   note(s,dueText(tick(b))+' · '+p.name+' lost '+spellTitle(c.key)+' · interrupted before '+dueText(c.due));
+   note(s,dueText(tick(b),b)+' · '+p.name+' lost '+spellTitle(c.key)+' · interrupted before '+dueText(c.due,b));
   }
  }
 }
-function declarations(s,map,first=false){
+// Surprise precedes round one. Number the last opening segment zero on
+// the spell clock so positive deadlines still use D6 round coordinates.
+const opening=b=>!!b?.ambush&&b.round===0;
+const segmentSquares=feet=>Math.max(1,Math.round(feet/50));
+const caught=(b,h)=>opening(b)&&b.seg<=b.ambush.delays[h.id];
+function openFight(s,map){
+ const b=s.battle,party=living(s);
+ const chance=Math.max(2,...group(s).map(f=>ADNDMonsters.get(f.type).surprise||2));
+ const ours=dice(6),theirs=dice(6);
+ const base=ours<=chance&&!party.some(p=>p.scout)?ours:0;
+ const quiet=party.every(p=>p.lightfoot);
+ const foes=theirs<=(quiet?4:2)?theirs:0;
+ const delays=Object.fromEntries(party.map(p=>[p.id,base?Math.max(0,base-(p.reaction||0)):0]));
+ const max=Math.max(foes,...Object.values(delays));
+ note(s,'Surprise · party d6 '+ours+' (1–'+chance+') / enemies d6 '+theirs+' (1–'+(quiet?4:2)+')'+(party.some(p=>p.scout)?' · brownie warning':''));
+ b.ambush={ours,theirs,delays,max,foes};
+ b.seg=0;b.effects=[];b.casts=[];b.partyCasts=[];b.skip=[];
+ note(s,party.map(p=>p.name+' '+delays[p.id]).join(' · ')+' · enemies '+foes+' segments surprised');
+ if(!nextOpening(s,map))declarations(s,map);
+}
+function startOpeningSpell(b,c){
+ c.start=tick(b);
+ const ct=c.ct||castTime(c.key,'cleric');
+ c.due=ct===10?b.seg:c.start+ct-1;
+}
+function nextOpening(s,map){
+ const b=s.battle;
+ while(++b.seg<=b.ambush.max){
+  b.phase='act';b.moved=false;
+  b.partyCasts=b.partyCasts.filter(c=>!c.done&&!c.broken);
+  b.casts=b.casts.filter(c=>!c.done&&!c.broken);
+  b.queue=living(s).filter(p=>!caught(b,p)&&!held(s,p)&&!b.partyCasts.some(c=>c.id===p.id)).map(p=>p.id);
+  b.foeTurn=[];
+  if(b.seg>b.ambush.foes){
+   declareCasts(s,map);
+   for(const c of b.casts)if(c.start==null)startOpeningSpell(b,c);
+   b.foeTurn=group(s).filter(f=>!helplessFoe(s,f)&&!b.casts.some(c=>c.id===f.id)).map(f=>f.id);
+  }
+  if(!b.queue.length&&!b.foeTurn.length&&!pending(b).some(c=>c.due===tick(b)||c.start===tick(b))){
+   note(s,'Surprise '+b.seg+' · no actions');continue;
+  }
+  const names=b.queue.map(id=>member(s,id).name);
+  if(b.foeTurn.length||b.casts.some(c=>c.start===tick(b)))names.push('enemies');
+  note(s,'Surprise '+b.seg+' of '+b.ambush.max+' · '+(names.join(', ')||'spell completion'));
+  if(!b.queue.length){b.phase='step';b.queue=[living(s)[0].id]}
+  return true;
+ }
+ return false;
+}
+// Compare actual opponents only. A natural attack has no speed factor.
+function speedPair(s,h,f){
+ const b=s.battle;
+ if(!b?.phase||opening(b)||b.seg!==b.pc||b.pc!==b.enemy||!b.foeTurn?.includes(f.id)||h.speed==null)return null;
+ const weapon=ADNDMonsters.get(f.type).attacks[0]?.weapon;
+ const speed=weapon&&eqWeapon(weapon)?.speedFactor;
+ return speed==null?null:{pc:h.speed,foe:speed};
+}
+function tiedMelee(s,h,f,damage){
+ const b=s.battle,pair=speedPair(s,h,f);
+ const takeAction=()=>{b.foeTurn=b.foeTurn.filter(id=>id!==f.id)};
+ if(pair){
+  note(s,'Speed · '+h.name+' '+pair.pc+' / '+f.name+' '+pair.foe+' · '+
+   (pair.pc===pair.foe?'simultaneous':(pair.pc<pair.foe?h:f).name+' first'));
+  if(pair.foe<pair.pc){
+   takeAction();
+   monsterMelee(s,f,h,ADNDMonsters.get(f.type));
+   if(!h.hp){note(s,h.name+' loses the slower attack.');return}
+  }
+ }
+ strike(s,h,f,h.th,h.hit,damage,h.bonus,h.weapon);
+ if(pair&&pair.pc<pair.foe&&!f.hp){
+  takeAction();note(s,f.name+' loses the slower attack.');
+ }
+}
+function monsterMelee(s,f,target,M){
+ for(const a of M.attacks){
+  if(!target.hp)break;
+  strike(s,f,target,monThac0(M),0,a.dmg,0,a.name);
+ }
+}
+function declarations(s,map){
  const b=s.battle;
  b.round++;s.rounds++;b.seg=0;b.phase='declare';b.moved=false;
  b.pc=b.enemy=0;b.skip=[];b.surprise=0;
  expire(s);
- if(first){
-  const ours=dice(6),theirs=dice(6),chance=ADNDMonsters.get(group(s)[0].type).surprise||2;
-  if((ours<=chance)!==(theirs<=2))b.surprise=ours<=chance?-1:1;
-  note(s,'Surprise · party '+ours+' / enemies '+theirs);
- }
  b.partyCasts=(b.partyCasts||[]).filter(c=>!c.done&&!c.broken);
  b.casts=(b.casts||[]).filter(c=>!c.done&&!c.broken);
  note(s,'Round '+b.round+' · declarations');
@@ -464,11 +543,6 @@ function declarations(s,map,first=false){
 function initiative(s){
  const b=s.battle;
  b.pc=dice(6);b.enemy=dice(6);
- // Preserve the shared first-round surprise advantage, including on ties.
- if(b.surprise){
-  const early=Math.min(b.pc,b.enemy,5),late=Math.max(early+1,b.pc,b.enemy);
-  [b.pc,b.enemy]=b.surprise>0?[early,late]:[late,early];
- }
  note(s,'R'+b.round+' · party S'+b.pc+' / enemies S'+b.enemy+(b.pc===b.enemy?' · simultaneous':''));
  for(const c of pending(b)){
   if(c.due)continue;
@@ -476,7 +550,7 @@ function initiative(s){
   const ct=c.ct||castTime(c.key,'cleric');
   c.due=c.start+(ct===10?10:ct-1);
   const p=c.spell?member(s,c.id):group(s).find(f=>f.id===c.id);
-  note(s,p.name+' · '+spellTitle(c.key)+' · S'+(c.start-tick(b))+' → '+dueText(c.due));
+  note(s,p.name+' · '+spellTitle(c.key)+' · S'+(c.start-tick(b))+' → '+dueText(c.due,b));
  }
  seekSegment(s);
 }
@@ -508,9 +582,9 @@ function segmentNext(s,map,enc){
  }
  b.queue.shift();b.moved=false;
  interrupts(s);
- if(b.queue.length&&group(s).length)return;
+ if(b.queue.length&&group(s).length&&living(s).length)return;
  b.queue=[];
- note(s,dueText(tick(b))+' · resolve');
+ note(s,dueText(tick(b),b)+' · resolve');
  if(b.foeTurn.length)enemies(s,map,b.foeTurn);
  interrupts(s);
  const due=pending(b).filter(c=>c.due===tick(b));
@@ -519,7 +593,7 @@ function segmentNext(s,map,enc){
  interrupts(s);
  if(!living(s).length)return checkDefeat(s);
  if(!group(s).length)return award(s,enc);
- if(!seekSegment(s))declarations(s,map);
+ if(!(opening(b)?nextOpening(s,map):seekSegment(s)))declarations(s,map);
 }
 function round(s,map,first=false){
  const b=s.battle;b.round++;s.rounds++;expire(s);
@@ -601,18 +675,29 @@ function act(s,map,enc,id,uid,o,leader){
   else check(o.kind==='ready','Declare a spell or choose to act on initiative.');
   return segmentNext(s,map,enc);
  }
+ if(opening(b)&&o.kind==='cast'){
+  check(!b.moved,'Cast before moving.');
+  delete h.guard;declarePlayer(s,lines,h,o);
+  const c=b.partyCasts.at(-1);startOpeningSpell(b,c);
+  note(s,h.name+' begins '+spellTitle(c.key)+' · lands '+dueText(c.due,b));
+  return segmentNext(s,map,enc);
+ }
  check(!b?.phase||o.kind!=='cast','Declare spells before initiative.');
  check(!held(s,h)||o.kind==='end','Held · wait for the spell to end.');
  delete h.guard;
  if(o.kind==='move'){
   check(!b||!b.moved,'Already moved. Attack, guard or end turn.');
-  const limit=b?Math.max(1,Math.floor(h.move/2)):12;
+  const limit=opening(b)?segmentSquares(h.move*10):b?Math.max(1,Math.floor(h.move/2)):12;
   let target=paths(map,s,h,limit).find(p=>p.x===o.x&&p.y===o.y);
   check(target?.steps,'Choose a closer, reachable empty square.');
   const path=[];while(target.prev){path.unshift(pos(target));target=target.prev}
   for(const t of path){
    Object.assign(h,t);
    if(!b){engage(s,map,enc);if(s.battle||!h.active)break}
+  }
+  if(opening(b)){
+   note(s,h.name+' moves '+path.length*5+' ft in surprise.');
+   return segmentNext(s,map,enc);
   }
   if(b)b.moved=true;
   return;
@@ -648,7 +733,7 @@ function act(s,map,enc,id,uid,o,leader){
   const why=targetReason(lines,b,h,f,'attack');check(!why,why);
   if(!b)return beginBattle(s,map,enc,f);
   const damage=ADNDMonsters.get(f.type).size==='L'?h.large:h.dmg;
-  if(!helplessFoe(s,f))strike(s,h,f,h.th,h.hit,damage,h.bonus,h.weapon);
+  if(!helplessFoe(s,f))tiedMelee(s,h,f,damage);
   else if(!threatened(s,lines,h)){
    f.hp=0;note(s,h.name+' finishes helpless '+f.name+'.');
   }else{
@@ -860,15 +945,16 @@ function render(c){
  if(!seen.some(f=>f.id===c.target))c.target=null;
  const target=seen.find(f=>f.id===c.target);
  const active=h?.active,missile=h?.slots['magic missile'];
- const declare=b?.phase==='declare',step=b?.phase==='step',play=!b?.phase||b.phase==='act',canCast=!b?.phase||declare;
- const ct=k=>declare?' · '+timing(k,h.slots[k].cls):'';
+ const surprise=opening(b);
+ const declare=b?.phase==='declare',step=b?.phase==='step',play=!b?.phase||b.phase==='act',canCast=!b?.phase||declare||surprise&&play;
+ const ct=k=>declare||surprise?' · '+timing(k,h.slots[k].cls):'';
  const reason=(t,k)=>targetReason(lines,b,h,t,k);
  const spellName=k=>k.replace('/',' · ').replace(/\b[a-z]/g,l=>l.toUpperCase());
  const dist=t=>Math.round(distance(h,t)*5)+' ft';
  const badges=p=>effects(s,p).map(e=>' · '+spellName(e.key)+' ('+(e.until-b.round)+'r)').join('');
  const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+' · '+p.hp+' HP'+badges(p))+'">'+ESC(label)+'</button>';
  html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
- '<span>'+ESC(b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
+ '<span>'+ESC(surprise?'Surprise · segment '+b.seg+' of '+b.ambush.max:b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
  '<div class="d2grid" data-d2="floor"></div>'+
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
@@ -877,7 +963,8 @@ function render(c){
  '</div></div></section><aside>';
  const next=b&&member(s,b.queue[1]);
  const heading=active&&b?.phase?(declare?'Declare · ':step?'Resolve · ':'Act · ')+(turn===h?'Your turn':turn.name):!active?'Before you join':!h.hp?'Down · awaiting aid':b?(held(s,h)?'Held · '+h.name:mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
- const prompt=active&&declare?(mine?'Declare a spell now or keep your normal action. Casting spends one use.':'Waiting for '+turn.name+' to declare.'):
+ const prompt=active&&surprise&&mine&&!step?'One action · move up to '+segmentSquares(h.move*10)*5+' ft, attack, cast or guard.':
+  active&&declare?(mine?'Declare a spell now or keep your normal action. Casting spends one use.':'Waiting for '+turn.name+' to declare.'):
   active&&step?(b.foeTurn.length?'Enemies act. ':'')+(pending(b).filter(c=>c.due===tick(b)).map(c=>spellTitle(c.key)+' lands. ').join('')||'')+'Advance to resolve simultaneous actions.':
   active&&b?.phase==='act'?(mine?'Move, attack, guard or end your turn.':'Waiting for '+turn.name+'.'):!active?(b?'Join after this fight.':'Check your spells and weapon, then join.'):
   !h.hp?'A companion can heal you.':held(s,h)?'Held · '+(turn===h?'Advance the round or ask the leader to withdraw.':'Your turn is skipped until the spell ends.'):!mine?'Wait for your turn. You can inspect enemies.':
@@ -888,7 +975,12 @@ function render(c){
    '<div>'+ESC(prompt)+'</div>'+
    (b&&!b.phase?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
  if(b?.phase){
-  if(!declare){
+  if(surprise){
+   const a=b.ambush;
+   html+='<div class="d6rail" style="grid-template-columns:repeat('+a.max+',1fr)" aria-label="Surprise segments">'+
+    Array.from({length:a.max},(_,i)=>'<span '+(i+1===b.seg?'aria-current="step"':'')+'>'+(i+1)+'<br>'+(i>=a.foes?'E':'')+(active&&i>=a.delays[h.id]?'P':'')+'</span>').join('')+
+    '</div><small>P you · E enemies · segments surprised<br>'+ESC(pcs.map(p=>p.name+' '+a.delays[p.id]).join(' · ')+' · enemies '+a.foes)+'</small>';
+  }else if(!declare){
    html+='<div class="d6rail" aria-label="Round segments">'+Array.from({length:10},(_,i)=>{
     const n=i+1,marks=(n===b.pc?'P':'')+(n===b.enemy?'E':'')+(pending(b).some(x=>x.due===(b.round-1)*10+n)?'✦':'');
     return '<span '+(b.seg===n?'aria-current="step"':'')+'>'+n+'<br>'+marks+'</span>';
@@ -899,7 +991,7 @@ function render(c){
   for(const x of pending(b)){
    const caster=x.spell?member(s,x.id):s.monsters.find(f=>f.id===x.id);
    const target=member(s,x.target)||s.monsters.find(f=>f.id===x.target);
-   const when=x.due?dueText(x.start)+' → '+dueText(x.due):timing(x.key,x.spell?caster.slots[x.spell].cls:'cleric');
+   const when=x.due!=null?dueText(x.start,b)+' → '+dueText(x.due,b):timing(x.key,x.spell?caster.slots[x.spell].cls:'cleric');
    html+='<div class="d3target"><strong>'+ESC(caster.name+(x.start<=tick(b)?' casting ':' prepares ')+spellTitle(x.key)+' → '+target.name)+'</strong><small>'+ESC(when)+(x.due===tick(b)?' · simultaneous':' · interrupt before it lands')+'</small>'+
     (x.spell?'':btn('foe','Select caster',x.id))+'</div>';
   }
@@ -952,6 +1044,8 @@ function render(c){
   }
   if(target){
    const melee=reason(target,'attack');
+   const pair=active&&!melee&&mine&&speedPair(s,h,target);
+   if(pair)html+='<small>Weapon speed · '+pair.pc+' vs '+pair.foe+' · '+(pair.pc===pair.foe?'simultaneous':pair.pc<pair.foe?'you strike first':'enemy strikes first')+'</small>';
    if(target.casting)html+='<small>'+ESC(target.casting.book.length?'Caster · '+target.casting.book.length+' spells remaining':'No more spells prepared')+'</small>';
    html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+(play?action('attack',b?'Attack':'Engage',target.id,!mine||!!melee):'')+
     (play&&melee?'<small>'+ESC(melee)+'</small>':'');
@@ -965,7 +1059,7 @@ function render(c){
  }
  html+='<h4>Party · '+pcs.length+' joined</h4>';
  for(const p of pcs){
-  const status=b?.partyCasts?.some(x=>x.id===p.id&&!x.done&&!x.broken)?'Casting':!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
+  const status=caught(b,p)?'Surprised':b?.partyCasts?.some(x=>x.id===p.id&&!x.done&&!x.broken)?'Casting':!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
   html+='<div class="d2row"><span>'+ESC(p.name+(p===h?' (you)':'')+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
   if(p.hp)html+=castButtons(['protection from evil'],p);
   if(active&&canCast&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
@@ -977,7 +1071,7 @@ function render(c){
  if(active){
   const ready=Object.entries(h.slots).map(([k,z])=>spellName(k)+' × '+z.n);
   if(ready.length)html+='<p><b>Shared spells</b><br>'+ESC(ready.join(' · '))+'</p>';
-  html+='<p>'+ESC(h.weapon)+' · '+(has(s,h,'shield')?'melee AC '+Math.min(h.ac,4+(h.dex||0)):'AC '+h.ac)+' · '+h.xp+' expedition XP</p>';
+  html+='<p>'+ESC(h.weapon)+(h.speed!=null?' · speed '+h.speed:'')+' · '+(has(s,h,'shield')?'melee AC '+Math.min(h.ac,4+(h.dex||0)):'AC '+h.ac)+' · '+h.xp+' expedition XP</p>';
   if(!b)html+=action('search','Search','',!mine)+action('leave','Return to solo');
  }
  if(lead&&b)html+='<h4>Party leader</h4>'+action('pass','Pass missing turn')+action('retreat','Withdraw party');

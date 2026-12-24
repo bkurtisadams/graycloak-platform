@@ -1,4 +1,4 @@
-"""D6 spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D7 spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 """
 
@@ -255,7 +255,9 @@ with sync_playwright() as pw:
                         0
                     ] == str(bt["seg"])
                     assert other.locator("[data-d2=step]").is_disabled()
-                    if not reloaded and (bt["partyCasts"] or bt["casts"]):
+                    if not reloaded and (
+                        bt["round"] == 0 or bt["partyCasts"] or bt["casts"]
+                    ):
                         h.reload(wait_until="domcontentloaded")
                         h.wait_for_function(
                             '!!window.GraycloakOSRIC3&&!!SPB&&joinedId()==="Bryn"'
@@ -266,15 +268,30 @@ with sync_playwright() as pw:
                         h.wait_for_selector("#d2 .d2view")
                         assert view(h) == view(f) and state()["battle"] == bt
                         reloaded = True
-                        print("PASS reconnect with pending spells", bt)
+                        print("PASS reconnect at segment", bt)
                     click(p, "step")
+                elif bt["round"] == 0:
+                    assert bt["ambush"]["delays"][uid] < bt["seg"]
+                    assert "Surprise" in p.inner_text("#d2 .d2tools")
+                    select(foes[0])
+                    sleep = p.locator("[data-d2=effect]:enabled", has_text="Sleep")
+                    if group == "frogs" and sleep.count():
+                        sleep.first.click()
+                    elif p.locator("[data-d2=attack]:enabled").count():
+                        click(p, "attack")
+                    else:
+                        click(p, "guard")
                 elif stage == "declare":
                     assert (
                         bt["pc"] == bt["enemy"] == 0
                         and other.locator("[data-d2=ready]").is_disabled()
                     )
                     acted = False
-                    if group == "bandits" and bt["round"] == 1:
+                    if (
+                        group == "bandits"
+                        and bt["round"] == 1
+                        and not bt["ambush"]["max"]
+                    ):
                         assert "prepares Hold Person" in p.inner_text("#d2 aside")
                     if group == "frogs" and p == f and a["slots"]["sleep"]["n"]:
                         for t in foes:

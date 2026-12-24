@@ -198,6 +198,11 @@ with sync_playwright() as pw:
                 click(p, "step")
                 settle(p)
                 continue
+            if bt["round"] == 0:
+                assert bt["ambush"]["delays"][uid] < bt["seg"]
+                click(p, "guard")
+                settle(p)
+                continue
             key = "ready" if bt["phase"] == "declare" else "end"
             p.wait_for_selector(f"#d2 [data-d2={key}]:enabled")
             if (
