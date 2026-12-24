@@ -1,4 +1,4 @@
-"""D8 spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D9 spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 """
 
@@ -108,7 +108,7 @@ with sync_playwright() as pw:
                 p.evaluate(
                     """async id=>{
                 const bow=id==='Bryn';
-                const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:'Fighter',level:'9',alignment:'Neutral',moveBase:'12"',hpMax:62,hpCurrent:62,str:18,int:12,wis:12,dex:17,con:16,cha:12,ac:5,acBase:5,acDexAdj:0,proficiencies:['Spear','Long Bow'],items:bow?[{name:'Arrows',qty:24,notes:'ammo',_id:'arrows'}]:[],weapons:[{name:bow?'Long Bow':'Spear'}],wealthGP:30};
+                const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:'Fighter',level:'9',alignment:'Neutral',moveBase:'12"',hpMax:62,hpCurrent:bow?62:42,str:18,int:12,wis:12,dex:17,con:16,cha:12,ac:5,acBase:5,acDexAdj:0,proficiencies:['Spear','Long Bow'],items:bow?[{name:'Arrows',qty:24,notes:'ammo',_id:'arrows'}]:[{name:'Torch',qty:1,_id:'torch'},{name:'Potion of Extra Healing',qty:1,_id:'bottle'}],weapons:[{name:bow?'Long Bow':'Spear'},{name:'Long Sword'}],wealthGP:30};
                 saveChar(c);await enterWorld(id);await loadScene('moathouse')
                 }""",
                     pc,
@@ -206,6 +206,13 @@ with sync_playwright() as pw:
             )
             settle(p)
 
+        if martial:
+            for label in ["Light torch", "Extinguish torch"]:
+                f.locator("summary", has_text="Equipment and aid").click()
+                f.locator("[data-d2=utility]", has_text=label).click(timeout=5000)
+                settle(f)
+                assert state()["heroes"][0]["lit"] == (label == "Light torch")
+            print("PASS shared torch")
         move(f, 20.5, 33.5)
         print("move", state()["heroes"][0])
         if not martial:
@@ -285,6 +292,15 @@ with sync_playwright() as pw:
                         ),
                         "melee",
                     )
+                    if p == f and "drink" not in used and "drink" in options:
+                        key = "drink"
+                    if (
+                        p == h
+                        and a["ammoSpent"].get("arrow")
+                        and "equip" not in used
+                        and "equip" in options
+                    ):
+                        key = "equip"
                     p.select_option("#d8choice", key)
                     if key in ["charge", "shoot"]:
                         if key == "charge":
@@ -303,6 +319,12 @@ with sync_playwright() as pw:
                         settle(p)
                     else:
                         used.add(key)
+                    continue
+                if stage == "act" and p.locator("[data-d2=utility]:enabled").count():
+                    btn = p.locator("[data-d2=utility]:enabled").last
+                    print("utility", btn.inner_text())
+                    btn.click()
+                    settle(p)
                     continue
                 if stage == "act" and p.locator("[data-d2=execute]:enabled").count():
                     click(p, "execute")
@@ -453,9 +475,12 @@ with sync_playwright() as pw:
         if martial:
             print("maneuvers", used)
             spent = state()["heroes"][1]["ammoSpent"].get("arrow", 0)
-            print("arrows",spent,h.evaluate("ammoCount('arrow')"))
+            print("arrows", spent, h.evaluate("ammoCount('arrow')"))
             assert spent and h.evaluate("ammoCount('arrow')") == 24 - spent
             print("PASS arrow receipts", spent)
+            assert f.evaluate("CUR.items.find(i=>i._id==='bottle').thirdsLeft") == 2
+            assert state()["heroes"][1]["hand"] == 1
+            print("PASS one potion third and weapon swap")
         for page, actor in zip((f, h), state()["heroes"]):
             for k, n in actor["spent"].items():
                 assert (

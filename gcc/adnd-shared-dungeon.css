@@ -46,3 +46,4 @@
 #d2 .d8plan summary{color:#ffc974;cursor:pointer}
 #d2 .d8plan button,#d2 button[data-d2=execute]{width:100%;margin:3px 0;background:#f4c16a;color:#241609}
 #d2 .d8plan [hidden]{display:none}
+#d2 .d9light{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;pointer-events:none;background:radial-gradient(#ffcf5955,transparent 71%);outline:1px dashed #ffda7555}

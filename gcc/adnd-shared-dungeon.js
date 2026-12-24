@@ -113,7 +113,7 @@ function available(s,lines,h,key){
   case 'parry':return martial(s,h)&&k.parry>0;
   case 'set':return martial(s,h)&&k.set;
   case 'heroic':return martial(s,h)&&k.fighter>=2&&heroicTargets(s,lines,h).length>0;
-  case 'shoot':return !!k.shot?.count&&!near&&!(h.reloadUntil>s.rounds);
+  case 'shoot':return !!k.shot?.count&&!near&&!(h.reloadUntil>s.rounds)&&group(s).some(f=>!missileReason(s,lines,h,f));
   case 'turn':return k.turn>0&&!s.battle.turned.includes(h.id)&&group(s).some(f=>ADNDMonsters.get(f.type).undead&&clear(lines,h,f));
   case 'talk':return !s.battle.talked&&group(s).some(f=>ADNDMonsters.get(f.type).person);
   default:return ['melee','wait','none'].includes(key);
@@ -121,7 +121,7 @@ function available(s,lines,h,key){
 }
 function commitPlan(s,map,h,o){
  const b=s.battle,key=o.kind==='ready'?'melee':o.choice,lines=barriers(map,s);
- check(available(s,lines,h,key),'That maneuver is unavailable.');
+ check(own(utility,key)?options9(s,map,h,key,lines).length:available(s,lines,h,key),'That maneuver is unavailable.');
  const p={id:h.id,key,hp:h.hp};
  if(['close','charge','shoot'].includes(key)){
   const t=group(s).find(f=>f.id===o.target);
@@ -136,8 +136,12 @@ function commitPlan(s,map,h,o){
  }
  if(o.when){
   check(['hurt','engaged','clear','fallen','charged','blocked'].includes(o.when)&&
-   ['melee','guard','flee','none'].includes(o.alt)&&!['set','parry','none'].includes(key),'Invalid contingency.');
+   ['melee','guard','flee','none','move','charge','shoot','close','parry',...Object.keys(utility)].includes(o.alt)&&!['set','parry','none'].includes(key),'Invalid contingency.');
   p.when=o.when;p.alt=o.alt;
+  if(['shoot','charge','close'].includes(o.alt)){
+   check(group(s).some(f=>f.id===o.alternate),'Select a contingency target.');
+   p.alternate=o.alternate;
+  }
  }
  b.plans.push(p);
  note(s,h.name+' declares '+actions[key]+(p.when?' · if '+p.when+' → '+(actions[p.alt]||'Guard'):''));
@@ -164,11 +168,18 @@ function contingency(s,map,h,charged=false){
  const b=s.battle,p=planOf(s,h);
  if(!p?.when||p.tried||p.acted||charged&&p.when!=='charged')return;
  const lines=barriers(map,s),near=engaged(s,lines,h).length,t=group(s).find(x=>x.id===p.target);
- const blocked=p.key==='shoot'?missileReason(s,lines,h,t):p.target?(!t||near||!approach(s,map,h,t,fullMove(h)*2)):p.key==='melee'?!near:!available(s,lines,h,p.key);
+ const blocked=p.key==='close'?(!t||near||!approach(s,map,h,t,fullMove(h)+24)):own(utility,p.key)?!options9(s,map,h,p.key,lines).length:p.key==='shoot'?missileReason(s,lines,h,t):p.target?(!t||near||!approach(s,map,h,t,Math.floor(b.seg*fullMove(h)/5))?.steps):p.key==='melee'?!near:!available(s,lines,h,p.key);
  const match={hurt:h.hp<p.hp,fallen:b.up.some(id=>!member(s,id).hp),engaged:!!near,clear:!near,charged,blocked};
  p.tried=true;
  if(!match[p.when])return;
+ const next=group(s).find(x=>x.id===p.alternate);
+ if((own(utility,p.alt)?!options9(s,map,h,p.alt,lines).length:p.alt!=='guard'&&!available(s,lines,h,p.alt))||
+   (p.alternate&&!next)||(p.alt==='shoot'&&missileReason(s,lines,h,next))||
+   (p.alt==='charge'&&!approach(s,map,h,next,Math.floor(b.seg*fullMove(h)/5))?.steps)){
+  note(s,h.name+' · contingency unavailable. Original action stands.');return;
+ }
  p.key=p.alt;p.segs=[b.seg];delete p.target;
+ if(next)p.target=next.id;
  if(p.key==='guard')h.guard=true;
  note(s,h.name+' · contingency → '+(actions[p.key]||'Guard'));
 }
@@ -178,7 +189,7 @@ function shoot(s,lines,h,f){
  const n=opening(s.battle)?1:Math.max(1,rateNow(r.rof,s.battle.round));
  for(let i=0;i<n&&r.count&&f.hp;i++){
   if(!r.returns){
-   r.count--;
+   r.count--;spentShot(h,r);
    if(r.ammo)h.ammoSpent[r.ammo]=(h.ammoSpent[r.ammo]||0)+1;
    else h.thrown++;
   }
@@ -289,13 +300,159 @@ function ammoReceipt(c,h,old){
  }
 }
 function thrownEnd(h,win){
+ if(h.arms)return settleThrows(h,win);
  if(!h.thrown)return;
  const r=h.kit.shot;
  if(win)r.count+=h.thrown;
  else h.lostThrows[r.name]=(h.lostThrows[r.name]||0)+h.thrown;
  h.thrown=0;
 }
+// D9. Carry compact weapon profiles so the leader never needs the other sheets.
+const utility={equip:'Switch weapon',drink:'Drink potion',bind:'Bind wounds',light:'Toggle light',frost:'Frost Brand',door:'Use door'};
+Object.assign(actions,utility);
 function profile(){
+ const base=singleProfile(),idx=wieldIdx(),old=CUR.wieldIdx;
+ const rows=CUR.items||[],list=weaponList(),c={...CUR,hpCurrent:1,hpMax:2};
+ base.bags=[];
+ for(const r of rows){
+  const kind=ADNDUses.kind(r);
+  if(!['healing','extra'].includes(kind)||ADNDUses.reason(c,r,nowAbs()))continue;
+  const units=kind==='extra'?3*((r.qty??1)-1)+(r.thirdsLeft??3):(r.qty??1);
+  base.bags.push([r._id||'',kind,units]);
+ }
+ const carried=r=>r&&!r._nocarry&&!awayOf(CUR,r)&&(r.qty??1)>0;
+ const lamp=lanternItem();
+ base.lamp=carried(lamp)?bullseye()?16:6:rows.some(r=>/torch/i.test(r.name)&&carried(r))?8:0;
+ base.bare=CUR.acShieldless===''||CUR.acShieldless==null?base.ac:Number(CUR.acShieldless);
+ base.arms=[];
+ try{
+  for(const i of [idx,...list.map((_,j)=>j).filter(j=>j!==idx)]){
+   const item=ADNDItemRules.owned(CUR,list[i]);
+   if(item&&!carried(item)){
+    check(i!==idx,'Ready a carried weapon before joining.');
+    continue;
+   }
+   CUR.wieldIdx=i;
+   const w=curWeapon(),p=i===idx?base:singleProfile(),k=p.kit,r=k.shot;
+   const entry=[i,w.name,p.ac,p.speed,p.hit,p.bonus,p.dmg,p.large,k.rate,k.parry,k.set,k.length,k.rangeOnly,w.twoHand,!!frostWielder(ME0),
+     r?[r.hit,r.bonus,r.inc,r.rof,r.ammo,r.count,r.returns]:null];
+   base.arms.push(entry);
+   if(new TextEncoder().encode(JSON.stringify(base)).length>5800&&base.arms.length>1){base.arms.pop();base.truncated=true;break}
+  }
+ }finally{if(old===undefined)delete CUR.wieldIdx;else CUR.wieldIdx=old}
+ return base;
+}
+function supplies(h,p,old,bounded){
+ if(!h.kit||!Array.isArray(p.arms)||!p.arms.length)return;
+ h.arms=p.arms.map(([index,name,ac,speed,hit,bonus,dmg,large,rate,parry,set,length,rangeOnly,two,frost,r])=>{
+  const shot=r?{name,hit:r[0],bonus:r[1],inc:r[2],rof:r[3],ammo:r[4],count:r[5],returns:r[6],dmg,large}:null;
+  const k=readKit({...h.kit,rate,parry,set,length,rangeOnly,shot},bounded);
+  return {index:clamp(index,0,9999),name:String(name).slice(0,64),ac:clamp(ac,-20,10),speed:speed==null?null:clamp(speed,0,30),
+   hit:clamp(hit,-12,20),bonus:clamp(bonus,-12,30),dmg:bounded(dmg),large:bounded(large),two:!!two,frost:!!frost,kit:k};
+ });
+ h.truncated=!!p.truncated;
+ h.bags=(p.bags||[]).map(([id,k,n])=>({id:String(id),k:k==='extra'?k:'healing',n:clamp(n,0,9999)}));
+ h.lamp=[6,8,16].includes(p.lamp)?p.lamp:0;h.lit=false;h.bare=clamp(p.bare,-20,10);
+ h.drinks=old?.drinks||[];h.castAway=[];h.bound=false;h.bleed=0;
+ h.chargeUntil=old?.chargeUntil||0;h.reloadUntil=old?.reloadUntil||0;
+ equip(h,0);
+}
+function equip(h,i){
+ const a=h.arms[i];
+ check(a&&(!a.two||!h.lit),'Put out the light before readying a two-handed weapon.');
+ Object.assign(h,{hand:i,weapon:a.name,speed:a.speed,hit:a.hit,bonus:a.bonus,dmg:a.dmg,large:a.large,kit:structuredClone(a.kit),ac:h.lit?h.bare:a.ac});
+}
+function spentShot(h,r){
+ for(const a of h.arms||[]){
+  const x=a.kit.shot;
+  if(x&&(r.ammo?x.ammo===r.ammo:x.name===r.name))x.count=r.count;
+ }
+ if(h.arms&&!r.ammo)h.castAway.push(r.name);
+}
+function settleThrows(h,win){
+ for(const name of h.castAway){
+  if(win){
+   for(const a of h.arms)if(a.kit.shot?.name===name)a.kit.shot.count++;
+   if(h.kit.shot?.name===name)h.kit.shot.count++;
+  }else h.lostThrows[name]=(h.lostThrows[name]||0)+1;
+ }
+ h.castAway=[];h.thrown=0;
+}
+function lightSources(s,map){
+ return (level(map,s).lights||[]).map((l,i)=>({...l,r:clamp(l.r,1,100),key:s.floor+'/'+i,
+  flame:l.fire??['hearth','torch','fire','magical-fire','wall-of-fire'].includes(l.kind)})).filter(l=>!s.out?.includes(l.key));
+}
+const fires=(s,map,h,lines)=>[...lightSources(s,map).filter(l=>l.flame),...s.heroes.filter(x=>x.active&&x.lit)].filter(l=>reaches(lines,h,l));
+function options9(s,map,h,key,lines=barriers(map,s)){
+ const out=[];
+ if(key==='equip')h.arms?.forEach((a,i)=>{
+  if(h.hand!==i&&!(h.lit&&a.two)&&(!a.kit.shot||a.kit.shot.ammo||a.kit.shot.count))out.push([String(i),'Ready '+a.name]);
+ });
+ if(key==='bind')for(const t of s.heroes)if(t.active&&!t.hp&&!t.bound&&(t.bleed||0)<10&&reaches(lines,h,t))out.push([t.id,'Bind '+t.name]);
+ if(key==='drink'&&h.hp<h.max)h.bags?.forEach((r,i)=>{
+  if(!r.n)return;
+  if(r.k==='extra'){
+   if(r.n%3===0)out.push([i+'full','Extra healing · 3d8+3']);
+   out.push([i+'third','One third · 1d8 · '+r.n+' thirds left']);
+  }else out.push([i+'full','Healing · 2d4+2 · '+r.n+' left']);
+ });
+ if(key==='light'&&h.lamp&&!h.arms[h.hand].two)out.push(['toggle',(h.lit?'Extinguish ':'Light ')+(h.lamp===8?'torch':'lantern')]);
+ if(key==='frost'&&h.arms?.[h.hand].frost&&fires(s,map,h,lines).length)out.push(['frost','Extinguish nearby flames · 50%']);
+ if(key==='door')for(const d of level(map,s).doors)if(!d.locked&&d.kind!=='window'&&(!d.secret||s.found[doorKey(s,d)])&&reaches(lines,h,middle(d)))out.push([String(d.id),(closed(s,d)?'Open':'Close')+' door '+d.id]);
+ return out;
+}
+function applyDoses(s,all=false){
+ const b=s.battle;
+ if(!b?.doses)return;
+ b.doses=b.doses.filter(d=>{
+  if(!all&&d.due>tick(b))return true;
+  const h=member(s,d.id),gain=h.hp?Math.min(h.max-h.hp,d.amount):0;
+  h.hp+=gain;note(s,h.name+' · potion +'+gain+' HP');return false;
+ });
+}
+function utilityAction(s,map,h,key,value){
+ const lines=barriers(map,s),opt=options9(s,map,h,key,lines).find(x=>x[0]===value);
+ check(opt,'Action unavailable. Check reach, hands and supplies.');
+ const b=s.battle;
+ note(s,h.name+' · '+opt[1]);
+ if(key==='equip')equip(h,+value);
+ if(key==='bind')member(s,value).bound=true;
+ if(key==='door'){
+  const d=level(map,s).doors.find(x=>String(x.id)===value);
+  s.doors[doorKey(s,d)]=!closed(s,d);
+ }
+ if(key==='light'){h.lit=!h.lit;equip(h,h.hand)}
+ if(key==='frost'){
+  const roll=dice(100);
+  note(s,'Frost Brand · '+roll+(roll<=50?' · flames go out':' · failed'));
+  if(roll<=50)for(const x of fires(s,map,h,lines)){
+   if(x.lit){x.lit=false;equip(x,x.hand)}
+   else (s.out??=[]).push(x.key);
+  }
+ }
+ if(key==='drink'){
+  const r=h.bags[parseInt(value)],third=value.endsWith('third');
+  r.n-=third||r.k==='healing'?1:3;
+  h.drinks.push([r.id,r.k,third?'third':'full']);
+  const amount=third?dice(8):r.k==='extra'?dice(8)+dice(8)+dice(8)+3:dice(4)+dice(4)+2;
+  if(!b)h.hp=Math.min(h.max,h.hp+amount);
+  else{
+   const due=tick(b)+1+dice(4);
+   (b.doses??=[]).push({id:h.id,due,amount});
+   note(s,h.name+' · healing due '+dueText(due,b));
+  }
+ }
+}
+function drinkReceipt(c,h,old){
+ for(const [id,k,mode] of (h.drinks||[]).slice(old.drank||0)){
+  const tmp={...c,hpCurrent:1,hpMax:2};
+  const r=c.items.find(x=>(x._id||'')===id&&ADNDUses.kind(x)===k&&!ADNDUses.reason(tmp,x,nowAbs()));
+  check(r,'Potion changed. Restore the bottle on your sheet before resuming.');
+  c.items=ADNDUses.use(tmp,r,mode,nowAbs(),()=>0).items;
+ }
+}
+
+function singleProfile(){
  const w=curWeapon(),p=attackProfile(ME0,w,null,null);
  const fists=attackProfile(ME0,{name:'Fists',ranged:false,magic:0},null,null);
  return {kit:combatKit(w),speed:sfOf(ME0),reaction:dexProf().reactionAdjustment||0,scout:famWithYou()&&famIs('brownie'),
@@ -329,6 +486,7 @@ function enlist(s,id,p,map,uid){
   h.slots[key]??={cls:['cleric','druid'].includes(e.cls)?e.cls:'magic-user',n:0,level:clamp(e.level,1,20)};
   h.slots[key].n+=clamp(e.count,1,20);
  }
+ supplies(h,p,old,bounded);
  if(old)Object.assign(old,h);else s.heroes.push(h);
  note(s,h.name+' joined the expedition.');
 }
@@ -447,6 +605,7 @@ function strike(s,a,b,th,hit,dmg,bonus,what,ranged=false,multiple=1){
  note(s,a.name+' → '+b.name+' · '+what+' · d20 '+roll+(hit?' ('+(hit>0?'+':'')+hit+')':'')+' vs '+gate.need+(ok?' · '+damage+' damage'+(!b.hp?' · down':''):' · miss'));
 }
 function award(s,enc){
+ applyDoses(s,true);
  const g=enc.groups.find(x=>x.id===s.battle.group),dead=s.monsters.filter(f=>f.group===g.id&&!f.departed);
  const players=s.heroes.filter(h=>h.active),loot=ADNDTreasure.empty();
  let xp=0;
@@ -678,7 +837,7 @@ function playerRelease(s,map,c){
   if(why)return miss(why);
   if(heal){
    const gain=Math.min(t.max-t.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
-   t.hp+=gain;note(s,h.name+' · '+k+' · '+t.name+' +'+gain+' HP');
+   t.hp+=gain;t.bound=false;t.bleed=0;note(s,h.name+' · '+k+' · '+t.name+' +'+gain+' HP');
   }else{
    const n=Math.ceil(h.slots[c.spell].level/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
    t.hp=Math.max(0,t.hp-damage);note(s,h.name+' · magic missile · '+t.name+' −'+damage+' HP');
@@ -791,6 +950,10 @@ function monsterMelee(s,f,target,M,hit=0,multiple=1){
 }
 function declarations(s,map){
  const b=s.battle;
+ if(b.round)for(const t of s.heroes)if(t.active&&!t.hp&&!t.bound&&t.arms&&(t.bleed||0)<10){
+  t.bleed=(t.bleed||0)+1;
+  note(s,t.name+(t.bleed===10?' needs recovery at the entrance.':' bleeding · '+t.bleed+'/10'));
+ }
  b.round++;s.rounds++;b.seg=0;b.phase='declare';b.moved=false;
  b.pc=b.enemy=0;b.skip=[];b.surprise=0;
  b.plans=[];b.reacted=[];b.braced=[];b.rushing=[];b.turned??=[];b.up=living(s).map(h=>h.id);
@@ -829,13 +992,13 @@ function seekSegment(s,map){
   const time=tick(b);
   const acting=living(s).filter(p=>!held(s,p)&&!b.skip.includes(p.id)&&!b.partyCasts.some(c=>c.id===p.id)&&
    (planOf(s,p)?.segs||[b.pc]).includes(b.seg));
-  if(!acting.length&&b.seg!==b.enemy&&b.seg!==b.pc&&!pending(b).some(c=>c.due===time))continue;
+  if(!acting.length&&b.seg!==b.enemy&&b.seg!==b.pc&&!b.doses?.some(d=>d.due===time)&&!pending(b).some(c=>c.due===time))continue;
   b.moved=false;
   b.queue=acting.map(p=>p.id);
   for(const h of acting)contingency(s,map,h);
   b.foeTurn=b.seg===b.enemy?group(s).filter(f=>!b.reacted?.includes(f.id)&&!b.braced?.includes(f.id)&&!helplessFoe(s,f)&&!b.casts.some(c=>c.id===f.id)).map(f=>f.id):[];
   // Keep a party checkpoint even if everyone is held.
-  if(!acting.length&&b.seg!==b.pc&&!b.foeTurn.length&&!pending(b).some(c=>c.due===time||c.start===time))continue;
+  if(!acting.length&&b.seg!==b.pc&&!b.foeTurn.length&&!b.doses?.some(d=>d.due===time)&&!pending(b).some(c=>c.due===time||c.start===time))continue;
   b.phase=b.queue.length?'act':'step';
   for(const c of pending(b).filter(c=>c.start===time)){
    const p=c.spell?member(s,c.id):s.monsters.find(f=>f.id===c.id);
@@ -865,6 +1028,7 @@ function segmentNext(s,map,enc){
  const due=pending(b).filter(c=>c.due===tick(b));
  for(const c of due.filter(x=>x.spell)){playerRelease(s,map,c);c.done=true;interrupts(s)}
  resolveCasts(s,map,due.filter(x=>!x.spell));
+ applyDoses(s);
  interrupts(s);
  if(!living(s).length)return checkDefeat(s);
  if(!group(s).length)return award(s,enc);
@@ -912,6 +1076,7 @@ function targetReason(lines,b,h,t,kind){
  const magic=kind==='magic missile',heal=kind==='heal';
  if(magic&&!b)return 'Combat only';
  if((magic||heal)&&b?.moved)return 'Cast before moving';
+ if(heal&&!t.hp&&t.bleed>=10)return 'Return to the entrance for recovery';
  if(heal&&t.hp>=t.max)return 'Full HP';
  if(!clear(lines,h,t))return 'Line blocked';
  const feet=magic?60+10*h.slots['magic missile'].level:10;
@@ -928,6 +1093,12 @@ function act(s,map,enc,id,uid,o,leader){
   return b.phase?segmentNext(s,map,enc):next(s,map,enc);
  }
  check(h?.active&&h.uid===uid,'Join the expedition first.');
+ if(o.kind==='utility'){
+  check(h.hp>0&&own(utility,o.choice)&&(!b||b.phase==='act'&&b.queue[0]===h.id&&!held(s,h)&&planOf(s,h)?.key===o.choice),'Declare this action first.');
+  utilityAction(s,map,h,o.choice,o.value);
+  if(b)return segmentNext(s,map,enc);
+  return engage(s,map,enc);
+ }
  if(o.kind==='leave'){
   check(!b,'Finish combat or withdraw together.');
   if(!h.hp){h.hp=1;h.defeats++}
@@ -969,13 +1140,13 @@ function act(s,map,enc,id,uid,o,leader){
   }
   if(o.kind==='attack')check(['melee','wait'].includes(plan.key),'Melee was not declared.');
   if(o.kind==='move')check(!plan.moved&&['move','flee','melee','wait'].includes(plan.key),'Movement was not declared.');
-  if(o.kind==='door')check(['move','melee','wait'].includes(plan.key),'Door use unavailable.');
+  if(o.kind==='door')check(['move','melee','wait','door'].includes(plan.key),'Door use unavailable.');
   if(o.kind==='guard')check(['guard','melee','wait'].includes(plan.key),'End this action instead.');
  }
  if(opening(b)&&o.kind==='shoot'){
   shoot(s,lines,h,group(s).find(f=>f.id===o.target));return segmentNext(s,map,enc);
  }
- delete h.guard;
+ if(plan?.key!=='guard')delete h.guard;
  if(o.kind==='move'){
   check(!b||!b.moved,'Already moved. Attack, guard or end turn.');
   const limit=opening(b)?segmentSquares(h.move*10):plan?fullMove(h):b?Math.max(1,Math.floor(h.move/2)):12;
@@ -1064,7 +1235,7 @@ function act(s,map,enc,id,uid,o,leader){
    check(p?.active,'Choose a party member.');
    const why=targetReason(lines,b,h,p,'heal');check(!why,why);
    const gain=Math.min(p.max-p.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
-   p.hp+=gain;note(s,h.name+' · '+k+' · '+p.name+' +'+gain+' HP');
+   p.hp+=gain;p.bound=false;p.bleed=0;note(s,h.name+' · '+k+' · '+p.name+' +'+gain+' HP');
   }else if(k==='magic missile'){
    const f=group(s).find(x=>x.id===o.target),L=h.slots[k].level;
    const why=targetReason(lines,b,h,f,k);check(!why,why);
@@ -1074,7 +1245,7 @@ function act(s,map,enc,id,uid,o,leader){
   h.slots[k].n--;h.spent[k]=(h.spent[k]||0)+1;
  }else{
   check(b&&['guard','end'].includes(o.kind),'Choose a valid action.');
-  h.guard=o.kind==='guard';note(s,h.name+(h.guard?' guards.':' ends turn.'));
+  h.guard=o.kind==='guard'||plan?.key==='guard';note(s,h.name+(h.guard?' guards.':' ends turn.'));
  }
  if(b?.phase)segmentNext(s,map,enc);else if(b)next(s,map,enc);else engage(s,map,enc);
 }
@@ -1085,12 +1256,13 @@ function reflect(ctx,s,rev){
  const key=JSON.stringify([ctx.camp,ctx.pid,ctx.site]);
  const old=CUR._delves?.[key]||{};
  if(old.rev>=rev)return;
- const receipt={hp:h.hp,ammoSpent:h.ammoSpent||{},lostThrows:h.lostThrows||{},spent:h.spent,xp:h.xp,coins:h.coins,kills:h.kills,items:h.items.length,defeats:h.defeats,active:h.active};
+ const receipt={hp:h.hp,drank:h.drinks?.length||0,ammoSpent:h.ammoSpent||{},lostThrows:h.lostThrows||{},spent:h.spent,xp:h.xp,coins:h.coins,kills:h.kills,items:h.items.length,defeats:h.defeats,active:h.active};
  const sig=JSON.stringify(receipt);
  if(old.sig===sig)return;
  const saved=allChars().find(c=>c._id===CUR._id);
  check(saved&&saved._payment===CUR._payment&&saved._delves?.[key]?.rev===old.rev,'Character changed in another tab. Reload before continuing.');
  const c=structuredClone(CUR);
+ drinkReceipt(c,h,old);
  ammoReceipt(c,h,old);
  if(h.active||old.active||h.defeats>(old.defeats||0))c.hpCurrent=h.hp;
  if(h.defeats>(old.defeats||0))c.recoverUntil=nowAbs()+7*1440;
@@ -1184,6 +1356,7 @@ async function send(c,order){
   if(order.kind==='join'){
    check(!recovering()&&curHp()>0,'Recover before rejoining.');
    order.profile=profile();
+   check(new TextEncoder().encode(JSON.stringify(order)).length<=6000,'Equipment and spells exceed the order limit. Stow spare items or prepare fewer spells.');
   }
   await c.db.runTransaction(async tx=>{
    const live=await tx.get(c.ref);
@@ -1256,7 +1429,10 @@ function render(c){
  if(c.paused){d.innerHTML=html+'<p>Your character stays in the expedition. Play continues for everyone. Resume to act or leave.</p>';return}
  if(!s){d.innerHTML=html+'<p>'+ESC(c.message||'Waiting for the leader…')+'</p>';return}
  const lines=barriers(c.map,s),pcs=s.heroes.filter(p=>p.active),floor=level(c.map,s);
- const visible=f=>pcs.some(p=>p.hp>0&&distance(p,f)<=(floor.dark?6:12)&&clear(lines,p,f));
+ const lights=[...lightSources(s,c.map),...pcs.filter(p=>p.lit).map(p=>({...p,r:p.lamp}))];
+ const visible=f=>pcs.some(p=>p.hp>0&&clear(lines,p,f)&&(distance(p,f)<=(floor.dark?6:12)||
+  floor.dark&&lights.some(l=>distance(l,f)<=l.r&&clear(lines,l,f))));
+ const tools=(key)=>options9(s,c.map,h,key,lines).map(([v,label])=>action('utility',label,JSON.stringify([key,v]),!mine)).join('');
  const seen=b?group(s):foes(s).filter(visible);
  if(!seen.some(f=>f.id===c.target))c.target=null;
  const target=seen.find(f=>f.id===c.target);
@@ -1274,6 +1450,7 @@ function render(c){
  '<span>'+ESC(surprise?'Surprise · segment '+b.seg+' of '+b.ambush.max:b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
  '<div class="d2grid" data-d2="floor"></div>'+
+ lights.filter(l=>pcs.some(p=>p.hp&&clear(lines,p,l))).map(l=>'<span class="d9light" style="left:'+100*l.x/c.map.cols+'%;top:'+100*l.y/c.map.rows+'%;width:'+200*l.r/c.map.cols+'%"></span>').join('')+
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
  stairs(c.map,s).map(t=>token({...t,name:t.name,id:''},'stairs','⇅')).join('')+
  seen.map(f=>token(f,'foe',has(s,f,'sleep')?'Zz':has(s,f,'hold person')?'Ⅱ':f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
@@ -1284,7 +1461,7 @@ function render(c){
   active&&declare?(mine?'Choose a maneuver or a prepared spell before initiative. Casting spends one use.':'Waiting for '+turn.name+' to declare.'):
   active&&step?(b.foeTurn.length?'Enemies act. ':'')+(pending(b).filter(c=>c.due===tick(b)).map(c=>spellTitle(c.key)+' lands. ').join('')||'')+'Advance to resolve simultaneous actions.':
   active&&b?.phase==='act'?(mine?plan?'Declared · '+(actions[plan.key]||'Guard')+(plan.segs.length>1?' · segments '+plan.segs.join(', '):''):'Move, attack, guard or end your turn.':'Waiting for '+turn.name+'.'):!active?(b?'Join after this fight.':'Check your spells and weapon, then join.'):
-  !h.hp?'A companion can heal you.':held(s,h)?'Held · '+(turn===h?'Advance the round or ask the leader to withdraw.':'Your turn is skipped until the spell ends.'):!mine?'Wait for your turn. You can inspect enemies.':
+  !h.hp?(h.bleed>=10?'Return to the entrance after combat for recovery.':h.bound?'Stable. A companion can heal you.':'A companion can bind or heal you within 10 ft.'):held(s,h)?'Held · '+(turn===h?'Advance the round or ask the leader to withdraw.':'Your turn is skipped until the spell ends.'):!mine?'Wait for your turn. You can inspect enemies.':
   b?(b.moved?'Movement used. Attack, guard or end turn.':'Move up to '+Math.max(1,Math.floor(h.move/2))*5+' ft or act now. Cast before moving.'):
   'Click a square to move up to 60 ft. Click a nearby door to use it.';
  html+='<div class="d3turn'+(mine?' yours':'')+'" aria-live="polite"><strong>'+ESC(c.pending?'Waiting for the leader…':heading)+'</strong>'+
@@ -1299,19 +1476,24 @@ function render(c){
     '</div><small>P you · E enemies · segments surprised<br>'+ESC(pcs.map(p=>p.name+' '+a.delays[p.id]).join(' · ')+' · enemies '+a.foes)+'</small>';
   }else if(!declare){
    html+='<div class="d6rail" aria-label="Round segments">'+Array.from({length:10},(_,i)=>{
-    const n=i+1,marks=((plan?.segs||[b.pc]).includes(n)?'P':'')+(n===b.enemy?'E':'')+(pending(b).some(x=>x.due===(b.round-1)*10+n)?'✦':'');
+    const n=i+1,marks=((plan?.segs||[b.pc]).includes(n)?'P':'')+(n===b.enemy?'E':'')+(pending(b).some(x=>x.due===(b.round-1)*10+n)?'✦':'')+(b.doses?.some(x=>x.due===(b.round-1)*10+n)?'+':'');
     return '<span '+(b.seg===n?'aria-current="step"':'')+'>'+n+'<br>'+marks+'</span>';
    }).join('')+'</div><small>P your action · party '+b.pc+' · E enemies '+b.enemy+' · ✦ spell due</small>';
   }
+  for(const dose of b.doses||[])html+='<small>'+ESC(member(s,dose.id).name+' · potion due '+dueText(dose.due,b))+'</small>';
   if(step)html+=action('step',turn===h?'Resolve segment '+b.seg:'Waiting for '+turn.name,'',turn!==h);
   if(declare){
    html+=action('ready',h?.kit?'Melee or move':'Act on initiative · no spell','',!mine);
    if(mine&&h.kit&&b.plans){
     const opts=(pairs)=>pairs.map(([k,v])=>'<option value="'+ESC(k)+'">'+ESC(v)+'</option>').join('');
-    const choices=Object.entries(actions).filter(([k])=>available(s,lines,h,k));
+    const choices=Object.entries(actions).filter(([k])=>own(utility,k)?options9(s,c.map,h,k,lines).length:available(s,lines,h,k));
     const targets=seen.slice().sort((a,z)=>distance(a,h)-distance(z,h)).map(f=>[f.id,f.name+' · '+dist(f)]);
     const r=h.kit.shot;
-    const descriptions={melee:'Shift up to 10 ft and attack, or move without attacking.',
+    if(r&&!choices.some(([k])=>k==='shoot')){
+     const reasons=[...new Set(seen.map(f=>missileReason(s,lines,h,f)))];
+     html+='<small>Missile attack unavailable · '+ESC(reasons.join(' · ')||'No visible foe')+'</small>';
+    }
+    const descriptions={equip:'Spend this action readying another carried weapon.',bind:'Stop bleeding within 10 ft. Healing is still needed.',drink:'Choose a dose on your turn. Healing follows in 2–5 segments.',door:'Open or close a nearby door.',light:'A carried light occupies your shield hand.',frost:'50% chance to put out nearby flames within 10 ft.',melee:'Shift up to 10 ft and attack, or move without attacking.',
      charge:'Up to twice normal movement. +2 to hit, reduced defense. Once per 10 rounds.',
      close:'Approach the selected enemy without attacking.',move:'Click a destination on your turn.',
      flee:'Choose a destination. Each adjacent foe gets a free attack at +4.',
@@ -1323,7 +1505,7 @@ function render(c){
     html+='<div class="d8plan"><label>Maneuver<select id="d8choice">'+opts(choices)+'</select></label>'+
      '<small id="d8help"></small><label id="d8aim">Target<select id="d8target">'+opts(targets)+'</select></label>'+
      '<details id="d8alt"><summary>Contingency</summary><label>If<select id="d8when">'+opts([['','No contingency'],['hurt','Wounded'],['engaged','Engaged'],['clear','Clear of melee'],['fallen','An ally falls'],['charged','Charged'],['blocked','Action blocked']])+'</select></label>'+
-     '<label>Then<select id="d8then">'+opts([['melee','Melee'],['guard','Guard'],['flee','Flee'],['none','Pass']])+'</select></label></details>'+
+     '<label>Then<select id="d8then">'+opts([['melee','Melee'],['guard','Guard'],['flee','Flee'],['none','Pass'],['move','Move'],['close','Close'],['shoot','Missile attack'],['charge','Charge'],['parry','Parry'],...Object.entries(utility)])+'</select></label><label id="d9aim" hidden>Fallback target<select id="d8alternate">'+opts(targets)+'</select></label></details>'+
      action('plan','Declare maneuver')+'</div>';
     c.setupPlan=()=>{
      const select=d.querySelector('#d8choice'),aim=d.querySelector('#d8target');
@@ -1342,6 +1524,8 @@ function render(c){
       d.querySelector('#d8aim').hidden=!['charge','close','shoot'].includes(key);
       d.querySelector('#d8alt').hidden=['none','set','parry'].includes(key);
      };
+     const alt=d.querySelector('#d8then');
+     alt.onchange=()=>{d.querySelector('#d9aim').hidden=!['shoot','charge','close'].includes(alt.value)};
      select.onchange();
     };
    }
@@ -1371,6 +1555,8 @@ function render(c){
  }
  if(active&&b&&play){
   if(mine&&plan){
+   if(plan.key==='parry'||plan.key==='guard')html+='<small>Defense active. End turn to continue.</small>';
+   if(own(utility,plan.key))html+=tools(plan.key)||'<small>No eligible choice remains. End your turn.</small>';
    const aim=seen.find(x=>x.id===plan.target);
    if(['charge','close','shoot','heroic','talk','turn'].includes(plan.key))
     html+=action('execute',(actions[plan.key]||'Guard')+(aim?' → '+aim.name:''));
@@ -1429,7 +1615,7 @@ function render(c){
  html+='<h4>Party · '+pcs.length+' joined</h4>';
  for(const p of pcs){
   const status=caught(b,p)?'Surprised':b?.partyCasts?.some(x=>x.id===p.id&&!x.done&&!x.broken)?'Casting':!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
-  html+='<div class="d2row"><span>'+ESC(p.name+(p===h?' (you)':'')+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
+  html+='<div class="d2row"><span>'+ESC(p.name+((p===h?' (you)':'')+(p.lit?' · lit':'')+(!p.hp&&p.arms?p.bound?' · stable':p.bleed>=10?' · needs recovery':' · bleeding '+p.bleed+'/10':''))+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
   if(p.hp)html+=castButtons(['protection from evil'],p);
   if(active&&canCast&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
    const why=reason(p,'heal');
@@ -1441,6 +1627,12 @@ function render(c){
   const ready=Object.entries(h.slots).map(([k,z])=>spellName(k)+' × '+z.n);
   if(ready.length)html+='<p><b>Shared spells</b><br>'+ESC(ready.join(' · '))+'</p>';
   html+='<p>'+ESC(h.kit?.shot?h.kit.shot.name+' · '+h.kit.shot.count+' available':h.weapon)+(h.speed!=null?' · speed '+h.speed:'')+' · '+(has(s,h,'shield')?'melee AC '+Math.min(h.ac,4+(h.dex||0)):'AC '+h.ac)+' · '+h.xp+' expedition XP</p>';
+  if(h.lit)html+='<small>Light in off hand · shield slung</small>';
+  if(h.truncated)html+='<p>Some reserve weapons exceed the party order limit. Ready them on your sheet before rejoining.</p>';
+  if(!b&&mine){
+   const other=Object.keys(utility).filter(k=>k!=='door').map(tools).join('');
+   if(other)html+='<details class="d8plan"><summary>Equipment and aid</summary>'+other+'</details>';
+  }
   if(!b)html+=action('search','Search','',!mine)+action('leave','Return to solo');
  }
  if(lead&&b)html+='<h4>Party leader</h4>'+action('pass','Pass missing turn')+action('retreat','Withdraw party');
@@ -1479,9 +1671,10 @@ function click(c,e){
   return send(c,{kind:'move',x:Math.floor((e.clientX-r.left)*c.map.cols/r.width)+.5,y:Math.floor((e.clientY-r.top)*c.map.rows/r.height)+.5});
  }
  if(['pass','retreat'].includes(k)&&!confirm(k==='pass'?'Pass the current player’s turn?':'Withdraw all players? Downed PCs will need recovery.'))return;
+ if(k==='utility'){const [choice,value]=JSON.parse(id);return send(c,{kind:k,choice,value})}
  if(k==='plan'){
   const get=id=>c.dialog.querySelector('#d8'+id);
-  return send(c,{kind:'plan',choice:get('choice').value,target:get('target').value,when:get('alt').hidden?'':get('when').value,alt:get('then').value});
+  return send(c,{kind:'plan',choice:get('choice').value,target:get('target').value,when:get('alt').hidden?'':get('when').value,alt:get('then').value,alternate:get('alternate').value});
  }
  if(k==='shoot')return send(c,{kind:'shoot',target:id});
  if(k==='effect'&&id){const [spell,target,count]=JSON.parse(id);return send(c,{kind:'cast',spell,target,count})}
