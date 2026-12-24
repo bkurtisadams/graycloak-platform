@@ -313,6 +313,7 @@ Object.assign(actions,utility);
 function profile(){
  const base=singleProfile(),idx=wieldIdx(),old=CUR.wieldIdx;
  const rows=CUR.items||[],list=weaponList(),c={...CUR,hpCurrent:1,hpMax:2};
+ base.pick=root.Moathouse?Moathouse.skill(CUR):0;
  base.bags=[];
  for(const r of rows){
   const kind=ADNDUses.kind(r);
@@ -398,7 +399,7 @@ function options9(s,map,h,key,lines=barriers(map,s)){
  });
  if(key==='light'&&h.lamp&&!h.arms[h.hand].two)out.push(['toggle',(h.lit?'Extinguish ':'Light ')+(h.lamp===8?'torch':'lantern')]);
  if(key==='frost'&&h.arms?.[h.hand].frost&&fires(s,map,h,lines).length)out.push(['frost','Extinguish nearby flames · 50%']);
- if(key==='door')for(const d of level(map,s).doors)if(!d.locked&&d.kind!=='window'&&(!d.secret||s.found[doorKey(s,d)])&&reaches(lines,h,middle(d)))out.push([String(d.id),(closed(s,d)?'Open':'Close')+' door '+d.id]);
+ if(key==='door')for(const d of level(map,s).doors)if(!(s.watch?Moathouse.locked(s,d):d.locked)&&d.kind!=='window'&&(!d.secret||s.found[doorKey(s,d)])&&reaches(lines,h,middle(d)))out.push([String(d.id),(closed(s,d)?'Open':'Close')+' door '+d.id]);
  return out;
 }
 function applyDoses(s,all=false){
@@ -479,7 +480,7 @@ function enlist(s,id,p,map,uid){
   saveSpell:clamp(p.saveSpell||15,1,25),mental:clamp(p.mental,-5,5),dex:clamp(p.dex,-5,0),ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
   fistHit:clamp(p.fistHit,-12,20),fistDmg:clamp(p.fistDmg,-12,30),
   weapon:p.ranged?'Fists':String(p.weapon).slice(0,48),dmg:p.ranged?'1d2':bounded(p.dmg),large:p.ranged?'1d2':bounded(p.large||p.dmg),
-  kit:readKit(p.kit,bounded),ammoSpent:old?.ammoSpent||{},lostThrows:old?.lostThrows||{},thrown:0,
+  pick:clamp(p.pick,-1,100),kit:readKit(p.kit,bounded),ammoSpent:old?.ammoSpent||{},lostThrows:old?.lostThrows||{},thrown:0,
   slots:{},spent:old?.spent||{},xp:old?.xp||0,coins:old?.coins||{},kills:old?.kills||{},items:old?.items||[],defeats:old?.defeats||0};
  for(const e of p.spells||[])if(typeof e.key==='string'&&own(spells,e.key)&&e.count>0){
   const key=slotKey(e.key,e.cls);
@@ -1093,6 +1094,23 @@ function act(s,map,enc,id,uid,o,leader){
   return b.phase?segmentNext(s,map,enc):next(s,map,enc);
  }
  check(h?.active&&h.uid===uid,'Join the expedition first.');
+ // Upgrade only a legacy stock expedition, after an explicit leader order.
+ // The two new groups are the only HP rolls. All prior records remain in place.
+ if(o.kind==='addWatch'){
+  check(id===leader&&h.hp&&!b&&!s.edition&&!s.watch&&map.id==='moathouse'&&s.floor==='1st-floor','The leader can add the expansion on the original ground floor outside combat.');
+  const d=DungeonEditor.original(map,{scene:'moathouse',groups:enc.groups},SCENES.moathouse.start);
+  const added=d.groups.filter(g=>['watch','nest'].includes(g.id));
+  check(added.length===2&&!s.monsters.some(m=>m.floor==='2nd-floor'||['watch','nest'].includes(m.group)),'Existing custom encounters must be preserved.');
+  s.monsters.push(...create(map,{groups:added},d.start).monsters);
+  s.edition=d;s.editionNumber=0;s.watch={opened:[],attempts:[]};
+  note(s,'The party added Bell of the Watch. Look for a satchel inside the courtyard gate.');
+  return;
+ }
+ if(o.kind==='watch'){
+  check(!b&&h.hp>0&&s.watch,'Explore outside combat first.');
+  Moathouse.resolve(s,map,h,o.target,note,dice);
+  return engage(s,map,enc);
+ }
  if(o.kind==='utility'){
   check(h.hp>0&&own(utility,o.choice)&&(!b||b.phase==='act'&&b.queue[0]===h.id&&!held(s,h)&&planOf(s,h)?.key===o.choice),'Declare this action first.');
   utilityAction(s,map,h,o.choice,o.value);
@@ -1202,7 +1220,7 @@ function act(s,map,enc,id,uid,o,leader){
   const d=level(map,s).doors.find(x=>x.id===o.target);
   check(d&&d.kind!=='window'&&distance(h,middle(d))<=2&&clear(lines,h,middle(d)),'Move beside the door.');
   check(!d.secret||s.found[doorKey(s,d)],'Search for an entrance first.');
-  check(!d.locked,'Locked.');
+  check(!(s.watch?Moathouse.locked(s,d):d.locked),s.watch?'Locked. Use a cell key or the Pick Locks action.':'Locked.');
   s.doors[doorKey(s,d)]=!closed(s,d);note(s,h.name+(closed(s,d)?' closed':' opened')+' the door.');
  }else if(o.kind==='search'){
   check(!b,'Search outside combat.');
@@ -1399,10 +1417,12 @@ async function open(){
    if(!doc.exists&&current(c)){
     const published=await tx.get(DungeonEditor.reference(db,camp,site));
     const data=published.exists?published.data():null;
-    const draft=data?DungeonEditor.decode(data.payload,c.map,site):null;
+    const draft=data?DungeonEditor.decode(data.payload,c.map,site):
+     site==='moathouse'?DungeonEditor.original(c.map,{scene:site,groups:c.original.groups},SCENES[site].start):null;
     const pinned=edition(c,{edition:draft});
     const state=create(pinned.map,pinned.enc,draft?.start||SCENES[site].start);
-    if(draft){state.edition=draft;state.editionNumber=data.revision}
+    if(draft){state.edition=draft;state.editionNumber=data?.revision||0}
+    if(draft?.chapter==='watch-1')state.watch={attempts:[],opened:[]};
     if(current(c))tx.set(ref,pack(state,1));
    }
   });
@@ -1453,6 +1473,7 @@ function render(c){
  const lights=[...lightSources(s,c.map),...pcs.filter(p=>p.lit).map(p=>({...p,r:p.lamp}))];
  const visible=f=>pcs.some(p=>p.hp>0&&clear(lines,p,f)&&(distance(p,f)<=(floor.dark?6:12)||
   floor.dark&&lights.some(l=>distance(l,f)<=l.r&&clear(lines,l,f))));
+ const story=s.watch&&!b?Moathouse.points.filter(p=>p.level===s.floor&&!s.watch[p.id]&&visible(p)):[];
  const tools=(key)=>options9(s,c.map,h,key,lines).map(([v,label])=>action('utility',label,JSON.stringify([key,v]),!mine)).join('');
  const seen=b?group(s):foes(s).filter(visible);
  if(!seen.some(f=>f.id===c.target))c.target=null;
@@ -1466,13 +1487,14 @@ function render(c){
  const spellName=k=>k.replace('/',' · ').replace(/\b[a-z]/g,l=>l.toUpperCase());
  const dist=t=>Math.round(distance(h,t)*5)+' ft';
  const badges=p=>effects(s,p).map(e=>' · '+spellName(e.key)+' ('+(e.until-b.round)+'r)').join('');
- const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+' · '+p.hp+' HP'+badges(p))+'">'+ESC(label)+'</button>';
+ const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+(p.hp==null?'':' · '+p.hp+' HP'+badges(p)))+'">'+ESC(label)+'</button>';
  html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
  '<span>'+ESC(surprise?'Surprise · segment '+b.seg+' of '+b.ambush.max:b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
  '<div class="d2grid" data-d2="floor"></div>'+
  lights.filter(l=>pcs.some(p=>p.hp&&clear(lines,p,l))).map(l=>'<span class="d9light" style="left:'+100*l.x/c.map.cols+'%;top:'+100*l.y/c.map.rows+'%;width:'+200*l.r/c.map.cols+'%"></span>').join('')+
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
+ story.map(p=>token(p,'watch','!')).join('')+
  stairs(c.map,s).map(t=>token({...t,name:t.name,id:''},'stairs','⇅')).join('')+
  seen.map(f=>token(f,'foe',has(s,f,'sleep')?'Zz':has(s,f,'hold person')?'Ⅱ':f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
  '</div></div></section><aside>';
@@ -1489,6 +1511,20 @@ function render(c){
    (c.message?'<div role="alert">'+ESC(c.message)+'</div>':'')+
    '<div>'+ESC(prompt)+'</div>'+
    (b&&!b.phase?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
+ if(active&&s.watch&&!b){
+  const q=s.watch,options=Moathouse.available(s,c.map,h);
+  const doors=floor.doors.filter(d=>d.kind!=='window'&&(!d.secret||s.found[doorKey(s,d)])&&!Moathouse.locked(s,d)&&distance(h,middle(d))<=2&&clear(lines,h,middle(d)));
+  const nearLock=s.floor==='dungeon'&&floor.doors.some(x=>Moathouse.locked(s,x)&&distance(h,middle(x))<=2);
+  html+='<div class="d11"><strong>Bell of the Watch'+(q.rescue?' · complete':'')+'</strong><p>'+ESC(Moathouse.hint(s))+'</p>'+
+   '<small>'+[q.book?'Watch book':'',q.signal?'Relief called':'',q.spare||q.ring?'Cell keys':'',q.purse?'Payroll recovered':''].filter(Boolean).join(' · ')+'</small>'+
+   options.map(([id,text])=>action('watch',text,id,!mine)).join('')+
+   (nearLock&&!q.spare&&!q.ring?'<p>'+ESC(h.pick<0?'Carry thieves’ tools to pick this lock.':h.pick?'One attempt per picker per lock.':'A thief with tools can try the lock.')+'</p>':'')+
+   doors.map(d=>{
+    const p=middle(d),dir=(p.y<h.y?'N':p.y>h.y?'S':'')+(p.x<h.x?'W':p.x>h.x?'E':'');
+    return action('door',(closed(s,d)?'Open':'Close')+' door '+d.id+' · '+dir,d.id,!mine);
+   }).join('')+
+   (lead&&stairs(c.map,s).some(t=>distance(t,h)<2)?action('stairs','Take party to linked floor'):'')+'</div>';
+ }
  if(b?.phase){
   if(surprise){
    const a=b.ambush;
@@ -1656,6 +1692,8 @@ function render(c){
   }
   if(!b)html+=action('search','Search','',!mine)+action('leave','Return to solo');
  }
+ if(lead&&mine&&!b&&c.site==='moathouse'&&!s.edition&&!s.watch&&s.floor==='1st-floor')
+  html+='<h4>Party leader</h4>'+action('addWatch','Add Bell of the Watch');
  if(lead&&b)html+='<h4>Party leader</h4>'+action('pass','Pass missing turn')+action('retreat','Withdraw party');
  html+='<h4>Expedition log</h4>'+s.log.slice().reverse().map(x=>'<div class="d2line">'+ESC(x)+'</div>').join('')+'</aside></div>';
  const focusKey=JSON.stringify([turn?.id,b?.round,b?.phase,b?.seg,!!active,c.target]);
@@ -1687,10 +1725,16 @@ function click(c,e){
   const h=member(c.state,c.id),b=c.state.battle;
   if(b?.phase&&b.phase!=='act'||!h?.active||!h.hp||b&&b.queue[0]!==c.id||k==='floor'&&b?.moved)return;
  }
+ if(k==='watch'&&el.classList.contains('d2token')){
+  const opt=Moathouse.available(c.state,c.map,member(c.state,c.id)).find(([key])=>key===id||key==='recall'&&id==='signal');
+  if(!opt){c.message='Approach within 10 ft and clear any guards first.';return render(c)}
+  return send(c,{kind:'watch',target:opt[0]});
+ }
  if(k==='floor'){
   const r=el.getBoundingClientRect();
   return send(c,{kind:'move',x:Math.floor((e.clientX-r.left)*c.map.cols/r.width)+.5,y:Math.floor((e.clientY-r.top)*c.map.rows/r.height)+.5});
  }
+ if(k==='addWatch'&&!confirm('Add Bell of the Watch to this expedition permanently? This updates the rampart paths and adds two encounters. Your party, doors, previous battles and rewards are retained.'))return;
  if(['pass','retreat'].includes(k)&&!confirm(k==='pass'?'Pass the current player’s turn?':'Withdraw all players? Downed PCs will need recovery.'))return;
  if(k==='utility'){const [choice,value]=JSON.parse(id);return send(c,{kind:k,choice,value})}
  if(k==='plan'){

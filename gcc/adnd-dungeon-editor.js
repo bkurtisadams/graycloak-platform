@@ -26,7 +26,8 @@ function cutOpening(l,d){
  l.walls.splice(i,1,...pieces);
 }
 function original(map,enc,start){
- return clone({site:enc.scene,start,levels:map.levels.map(({id,doors,walls,lights,dark})=>({id,doors,walls,lights:lights||[],dark:!!dark})),stairs:map.stairs||[],groups:enc.groups});
+ const d=clone({site:enc.scene,start,levels:map.levels.map(({id,doors,walls,lights,dark})=>({id,doors,walls,lights:lights||[],dark:!!dark})),stairs:map.stairs||[],groups:enc.groups});
+ return root.Moathouse?Moathouse.expand(d):d;
 }
 const overlay=(base,data)=>({...base,levels:data.levels,stairs:data.stairs});
 const state=floor=>({floor,doors:{},heroes:[],monsters:[]});
@@ -46,7 +47,7 @@ function inspect(data,base,site,deep=false){
    if(d.locked&&!d.closed)errors.push(l.id+' · close locked door '+d.id);
    if(l.walls.some(w=>offset(centerDoor(d),w)<.001))warnings.push(l.id+' · wall crosses door '+d.id);
   }
-  if(l.doors.some(d=>d.locked))warnings.push(l.id+' · locked doors block shared movement. No key check is available.');
+  if(l.doors.some(d=>d.locked&&!(data.chapter&&l.id==='dungeon'&&d.id>=6&&d.id<=10)))warnings.push(l.id+' · locked doors block shared movement. No key check is available.');
   if(l.lights.some(p=>!inside(p.x,p.y)||!(p.r>0)))errors.push(l.id+' · invalid light.');
  }
  for(const t of data.stairs){
@@ -68,7 +69,14 @@ function inspect(data,base,site,deep=false){
   for(const m of g.members){
    if(!bundled.includes(m.type)||m.hp!=null&&(!Number.isInteger(m.hp)||m.hp<1||m.hp>999))errors.push(g.name+' · invalid monster or HP.');
    checkPoint(m,g.level,g.name);
+   if(data.chapter&&g.level==='2nd-floor'&&!Moathouse.walkable(m))errors.push(g.name+' · outside the battlements.');
   }
+ }
+ if(data.chapter==='watch-1'){
+  const cells=data.levels.find(l=>l.id==='dungeon').doors;
+  if(!cells.some(d=>d.id===8&&d.locked&&d.x1===27&&d.y1===20.63&&!d.secret))errors.push('Keep the third cell locked and in place for the rescue.');
+  if(data.start.level==='2nd-floor'&&!Moathouse.walkable(data.start))errors.push('Entrance outside the battlements.');
+  for(const t of data.stairs)if(t.levels.includes('2nd-floor')&&!Moathouse.walkable(center(t)))errors.push('Stair landing outside the battlements.');
  }
  if(deep&&!errors.length){
   const {paths}=SharedDungeon.geometry,map=overlay(base,data),queue=[data.start],visited=new Set();
@@ -189,6 +197,7 @@ async function open(){
     marker(p,({monster:g?String(g.members.indexOf(o)+1):'',start:'E',stairs:'⇅',light:'✦',note:'N'})[k],({monster:'#972b24',start:'#17633e',stairs:'#345386',light:'#94611a',note:'#703984'})[k],sel);
    }
   }
+  if(data.chapter&&!preview)for(const p of Moathouse.points)if(p.level===level)marker(p,'!','#885820');
   if(anchor)marker(anchor,'+','#225a65');
   if(preview)marker(preview.pc,'P','#1267ab');
  }
@@ -227,6 +236,7 @@ async function open(){
   }
   if(report)html+='<h3>Checks</h3>'+([...report.errors.map(x=>'Error · '+x),...report.warnings.map(x=>'Warning · '+x)].map(x=>'<p class="de-issue">'+esc(x)+'</p>').join('')||'No issues found.');
   html+='<p class="de-key"><span>━ Walls</span> <span>━ Doors</span> <span>━ Secret</span> <span>━ Locked</span></p>';
+  if(data.chapter&&!preview)html+='<h3>Bell of the Watch</h3><p>Gold ! markers are fixed story locations.</p>'+Moathouse.points.filter(p=>p.level===level).map(p=>'<p>'+esc(p.name)+' · '+p.x+', '+p.y+'</p>').join('');
   html+='<h3>Floor</h3>'+field('dark','Dark',l,'check')+'<p>'+l.walls.length+' walls · '+l.doors.length+' doors · '+groups.length+' encounters</p>'+
    '<div class="de-list">'+groups.map(g=>btn('pick-'+data.groups.indexOf(g),g.name+' ('+g.members.length+')')).join('')+'</div>'+
    '<details><summary>Draft and revisions</summary><p>Saved in this browser. Notes stay private. Publishing affects new shared parties only.</p>'+btn('latest','Load published')+btn('original','Original map')+

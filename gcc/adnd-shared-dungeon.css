@@ -47,3 +47,8 @@
 #d2 .d8plan button,#d2 button[data-d2=execute]{width:100%;margin:3px 0;background:#f4c16a;color:#241609}
 #d2 .d8plan [hidden]{display:none}
 #d2 .d9light{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1;border-radius:50%;pointer-events:none;background:radial-gradient(#ffcf5955,transparent 71%);outline:1px dashed #ffda7555}
+#d2 .d11{border:1px solid #85613d;background:#2d2115;border-radius:6px;padding:10px;margin:8px 0}
+#d2 .d11 strong{color:#f7c975}
+#d2 .d11 p{font-size:14px;margin:5px 0}
+#d2 .d11 button{width:100%;background:#efc275;color:#1b140b;font-weight:600}
+#d2 .d2token.watch{background:#7b4b06;border-color:#ffe3a4;color:#ffedbe;font-size:16px}

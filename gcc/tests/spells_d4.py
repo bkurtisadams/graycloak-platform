@@ -1,4 +1,4 @@
-"""D10 editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D11 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 """
 
@@ -206,7 +206,7 @@ with sync_playwright() as pw:
             f.press("#d10 textarea", "Tab")
             f.select_option("#de-floor", "2nd-floor")
             command("monster")
-            point(20.5, 20.5)
+            point(20.5, 8.5)
             command("undo")
             command("redo")
             f.select_option("#de-floor", "1st-floor")
@@ -331,7 +331,7 @@ with sync_playwright() as pw:
         if editor:
             before = state()
             assert any(
-                x["floor"] == "2nd-floor" and x["x"] == 20.5 and x["y"] == 20.5
+                x["floor"] == "2nd-floor" and x["x"] == 20.5 and x["y"] == 8.5
                 for x in before["monsters"]
             )
             assert before["editionNumber"] == 1 and any(
@@ -573,6 +573,107 @@ with sync_playwright() as pw:
             if state()["battle"]:
                 break
         fight("bandits")
+        if "--watch" in sys.argv:
+            assert martial and state()["watch"]
+
+            def travel(p, x, y, radius=0):
+                for i in range(16):
+                    s = state()
+                    if s["battle"]:
+                        fight(s["battle"]["group"])
+                        continue
+                    who = 0 if p == f else 1
+                    a = s["heroes"][who]
+                    if (
+                        (a["x"] - x - 0.5) ** 2 + (a["y"] - y - 0.5) ** 2
+                    ) ** 0.5 <= radius:
+                        return
+                    goal = p.evaluate(
+                        """([s,i,x,y,r])=>{
+                     const G=SharedDungeon.geometry,map={...RAW.moathouse,...s.edition};
+                     const end=G.paths(map,s,s.heroes[i],100).find(z=>Math.hypot(z.x-x-.5,z.y-y-.5)<=r);
+                     if(!end)return null;
+                     let z=end;while(z.steps>12)z=z.prev;return [z.x,z.y]}""",
+                        [s, who, x, y, radius],
+                    )
+                    print(
+                        "travel",
+                        a["name"],
+                        s["floor"],
+                        a["x"],
+                        a["y"],
+                        goal,
+                        "toward",
+                        x,
+                        y,
+                    )
+                    assert goal, (x, y, status(p))
+                    move(p, *goal)
+                    assert state()["battle"] or state()["heroes"][who] != a, status(p)
+                raise Exception("route failed")
+
+            def interact(key, k="watch"):
+                t = f.locator(
+                    "#d2 aside " + '[data-d2="' + k + '"][data-id="' + key + '"]'
+                ).first
+                assert t.count(), (key, status(f))
+                t.click(timeout=3000)
+                settle(f)
+                print("action", key, state()["log"][-2:])
+                assert view(f) == view(h)
+
+            def stairs11(x, y, floor):
+                travel(f, x, y, 1)
+                travel(h, x, y, 3)
+                f.locator("#d2 aside [data-d2=stairs]").click(timeout=4000)
+                settle(f)
+                print("stairs", state()["floor"])
+                assert state()["floor"] == floor
+                assert view(f) == view(h)
+
+            travel(f, 21, 26, 1)
+            interact("satchel")
+            stairs11(17, 30, "2nd-floor")
+            travel(f, 15, 28)
+            interact("1", "door")
+            travel(f, 14, 8)
+            interact("book")
+            travel(f, 36, 4)
+            interact("recall")
+            assert state()["watch"]["signal"]
+            travel(f, 41, 13)
+            interact("ring")
+            assert state()["watch"]["ring"]
+            travel(h, 37, 16, 1)
+            travel(f, 36, 30, 1)
+            interact("purse")
+            assert state()["watch"]["purse"]
+            travel(f, 18, 28)
+            interact("2", "door")
+            stairs11(17, 30, "1st-floor")
+            stairs11(24, 10, "dungeon")
+            travel(f, 27, 21)
+            interact("open8")
+            travel(f, 26, 21)
+            before = state()
+            prior = [
+                p.evaluate(
+                    "()=>{const copy=structuredClone(CUR);awardXPTo(copy,50);return [+copy.xpTotal,+copy.wealthGP]}"
+                )
+                for p in (f, h)
+            ]
+            interact("rescue")
+            after = state()
+            assert after["watch"]["rescue"]
+            for a, previous in zip(after["heroes"], before["heroes"]):
+                assert (
+                    a["xp"] == previous["xp"] + 50
+                    and a["coins"]["gp"] == previous["coins"].get("gp", 0) + 20
+                )
+            assert not f.locator("#d2 aside [data-id=rescue]").count()
+            for p, (xp, gp) in zip((f, h), prior):
+                assert p.evaluate("[+CUR.xpTotal,+CUR.wealthGP]") == [xp, gp + 20]
+            print("PASS upper watch, nest, keys, rescue, rewards", after["watch"])
         if editor:
             assert (
                 state()["editionNumber"] == 1
