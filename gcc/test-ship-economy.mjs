@@ -8,7 +8,7 @@ function setup(){
   const ctx={console,document:{readyState:'loading',addEventListener(){},dispatchEvent(){},querySelector(){return null;}},
     CustomEvent:class{},setTimeout(){},showToast(){},localStorage:{getItem:k=>db.get(k)||null,setItem:(k,v)=>db.set(k,v)},
     GCCVoyage:{state:{voyage:null},currentLocation:()=>ctx.GCCVoyage.state.voyage?.location},
-    GCCFleet:{active:ship,blocked:()=>false,otherPurchases:()=>0,economyChanged(){ship.economy=E.snapshot(ship.asset,F.getState(),C.getStore());}}};
+    GCCFleet:{canManage:true,active:ship,blocked:()=>false,otherPurchases:()=>0,economyChanged(){ship.economy=E.snapshot(ship.asset,F.getState(),C.getStore());}}};
   ctx.window=ctx;
   vm.createContext(ctx);
   for(const name of ['weather','ports','ship-economy','finance','voyage-finance','voyage-cargo'])

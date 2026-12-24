@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.33.0 — Voyage V19, Greyhawk waterways and OSRIC encounters
+// gcc-voyage.js v0.34.0 — Voyage V20, owned sloops and sailing watches
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.33.0 loaded');
+  LOG('gcc-voyage.js v0.34.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -289,7 +289,8 @@
   function profile(v){
     const p=state.panelEl;
     return mmo.profile(v?.shipId||p?.querySelector('#ve-ship')?.value||'cog',
-      v?.dailySail||p?.querySelector('#ve-speed')?.value);
+      v?.dailySail||p?.querySelector('#ve-speed')?.value,
+      v?.crewAboard??window.GCCFleet?.active?.asset?.voyageCondition?.crewAboard??p?.querySelector('#ve-complement')?.value);
   }
   function passage(leg,v){return mmo.passage(leg,profile(v));}
   function planningCondition(v){
@@ -297,7 +298,7 @@
     const p=state.panelEl,asset=window.GCCFleet?.active?.asset;
     const prior=asset?.voyageCondition||{};
     const hullMax=prior.hullMax||Number(p?.querySelector('#ve-hull')?.value);
-    return shipConditionMods({...prior,hullMax,
+    return shipConditionMods({...prior,shipId:p?.querySelector('#ve-ship')?.value,hullMax,
       hullCurrent:prior.hullCurrent??Math.max(1,Math.round(hullMax*(asset?.conditionPct??100)/100)),
       quality:p?.querySelector('#ve-quality')?.value||'average'});
   }
@@ -397,7 +398,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.33.0';
+  const VOYAGE_VERSION = '0.34.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -756,6 +757,7 @@
   function pushAlert(v, kind, text){
     if (!v) return;
     if (!Array.isArray(v.alerts)) v.alerts = [];
+    if(kind==='arrival')for(const a of v.alerts)if(a.kind==='arrival')a.ack=true;
     if (v.alerts.some(a => !a.ack && a.kind === kind)) return;
     v.alerts.push({ id:uid('al'), kind, text, day:v.dayNumber, date:v.currentDate || dateObjToText(v.calendar), ack:false });
     if (v.alerts.length > 10) v.alerts = v.alerts.slice(-10);
@@ -1212,7 +1214,7 @@
       }
       leg.path = path;
     }
-    if (v.crewRequired && v.crewAboard * 2 < v.crewRequired){
+    if (GCCSeafaring.shortCrew(v)){
       setStatus('Less than half crew. Restore the complement before sailing.', 'warn');
       return null;
     }
@@ -2043,6 +2045,7 @@
       ${route?totals.miles+' mi · '+(totals.days==null?'ETA unavailable':totals.days+' sailing days in fair weather')+'<br>Departure · '+esc(when):'Choose where the ship will sail next.'}
       <div>${route?'<button class="ve-btn primary" id="ve-depart">Depart</button> <button class="ve-btn" data-go="route">Edit route</button>':'<button class="ve-btn primary" data-go="route">Plan Voyage</button>'}</div>
       </div>
+      ${ship.setup?.ship==='sloop'?'<div class="prep-step">Sloop · '+GCCSeafaring.sloopWatch(crew).label+' · '+GCCSeafaring.sloopWatch(crew).base+' mi/day before weather and current</div>':''}
       <div class="prep-step ship-stats"><span>Hull <b>${esc(String(a.conditionPct??'—'))}%</b></span><span>Crew <b>${esc(String(crew||'Unspecified'))}</b></span><span>Cargo <b>${hold.loads} / ${hold.capacity} loads</b></span></div>
       ${row(true,'Captain · '+(captain||'Unassigned'),'setup','Ship Settings')}
       <h3>Optional before departure</h3>
@@ -2135,7 +2138,8 @@
     const p=state.panelEl,info=p.querySelector('#ve-mmo-rate');
     if(info){
       const model=profile();
-      info.textContent='MMO class · '+GCCSeafaring.SHIP_VESSELS[model.vessel].label+
+      p.querySelector('#ve-speed').readOnly=!!model.watch;
+      info.textContent=model.watch?model.watch.label+' · '+model.watch.hours+' h · '+model.watch.base+' mi/day before weather and current. 5 mph normal, 7 maximum. Includes 15% passage allowance. Two watches need 20 sailors.':'MMO class · '+GCCSeafaring.SHIP_VESSELS[model.vessel].label+
         '. Each hex uses its water and current. Editing sail rating scales the base rates ('+Math.round(model.scale*100)+'%).';
     }
     const day=p.querySelector('#ve-sday');
@@ -2151,6 +2155,7 @@
     const hullInp  = p.querySelector('#ve-hull');
     if (shipSel) shipSel.onchange = () => {
       const s = SHIP_TEMPLATES.find(x => x.id === shipSel.value);
+      if(s?.id==='sloop'&&!p.querySelector('#ve-complement').value)p.querySelector('#ve-complement').value=20;
       if (s){ speedInp.value = s.dailySail; hullInp.value = s.hull; }
       if(mmo){
         for(const leg of state.routeLegs){
@@ -2580,7 +2585,7 @@
     const shipId = p.querySelector('#ve-ship').value;
     const shipTpl = SHIP_TEMPLATES.find(s => s.id===shipId) || SHIP_TEMPLATES[0];
     const hullMax   = parseInt(p.querySelector('#ve-hull').value,10)  || shipTpl.hull;
-    const dailySail = Number(p.querySelector('#ve-speed').value);
+    const dailySail = shipId==='sloop'?102:Number(p.querySelector('#ve-speed').value);
     if(!Number.isInteger(dailySail)||dailySail<1||dailySail>120)return setStatus('Set a whole sail rating from 1 to 120 in More → Ship Settings.', 'warn');
     const crew      = p.querySelector('#ve-crew').value || 'average';
     const quality   = SHIP_QUALITY[p.querySelector('#ve-quality')?.value] ? p.querySelector('#ve-quality').value : 'average';
@@ -2630,6 +2635,9 @@
     const prior = asset?.voyageCondition;
     if (prior?.shipSank || asset?.conditionPct === 0) return setStatus('This vessel was lost. Select another ship.', 'warn');
     const required = Number(p.querySelector('#ve-complement')?.value || 0);
+    if(fleet && (shipId==='sloop'||fleet.setup.ship==='sloop') && fleet.setup.ship!==shipId)
+      return setStatus('Use Ships to register or convert a sloop before departing.', 'warn');
+    if(shipId==='sloop' && !(prior?.crewRequired?prior.crewAboard:required))return setStatus('Assign sailors before departure. A full watch needs 10.', 'warn');
     if (!Number.isInteger(required) || required < 0 || hullMax < 1 || dailySail < 1) return setStatus('Check crew, hull and sailing speed.', 'warn');
     if (state.voyage && !archiveVoyage(state.voyage, 'replaced')) return setStatus('Archive failed. Voyage retained.', 'err');
     state.routeLegs = legs.map(l => ({ ...l }));
@@ -2702,7 +2710,7 @@
     if(event('encounter'))return event('encounter');
     if(event('damage'))return event('damage');
     if(entry.weather?.voyageEffects?.hazardLevel||entry.weather?.precipitation?.key==='waterspout')return 'Dangerous weather · '+(entry.weather.summary||entry.weather.voyageEffects?.hazardLevel||"waterspout");
-    if(v.crewRequired && v.crewAboard*2<v.crewRequired)return 'Too few crew to continue.';
+    if(GCCSeafaring.shortCrew(v))return 'Too few crew to continue.';
     if(stores?.shortage(v))return 'Supplies depleted. Open Crew & stores.';
     return '';
   }
@@ -2786,8 +2794,16 @@
       : 'The voyage log and settlement are saved to the archive. '+plan;
     const finishLabel=state.voyage.finished?'Complete Voyage':'End Voyage';
     if (!(await confirmDialog(finishLabel, msg, { okText:finishLabel, danger: pending.length > 0 }))) return;
-    if (!archiveVoyage(state.voyage, 'ended')) return setStatus('Archive failed. Voyage retained.', 'err');
+    const record=archiveVoyage(state.voyage, 'ended');
+    if (!record) return setStatus('Archive failed. Voyage retained.', 'err');
     if(mmo && campaignShip){
+      // Only share a compact report. Keep the full archive on this device.
+      const ship=GCCFleet.active;
+      ship.lastReport={id:record.id,captain:record.captain,start:record.startDate,end:record.endDate,
+        route:[record.legs[0]?.from,...record.legs.map(l=>l.to)].filter(Boolean).slice(0,30).join(' → ').slice(0,800),
+        port:record.endedAtPort||record.summary.currentPort,days:record.summary.days,
+        miles:record.summary.distanceCovered,hull:state.voyage.hullCurrent,maximum:state.voyage.hullMax,
+        balance:ship.economy?.treasuryGp??0,posted:record.settlement.posted.length,pending:pending.length};
       GCCFleet.active.availableAt=mmo.stamp(state.voyage.calendar,state.voyage.minute??480);
       state.panelEl.querySelector('#ve-schedule').checked=false;
       delete GCCFleet.active.setup.scheduled;
@@ -2825,7 +2841,7 @@
     if (!port){ setStatus('No port to make for — the ship has no last visited port.', 'warn'); return; }
     const returnMiles = inPortMidRoute ? 0 : Number(v.milesOnLeg || 0);
     const cond = shipConditionMods(v);
-    if (returnMiles > 0 && v.crewRequired && v.crewAboard * 2 < v.crewRequired){
+    if (returnMiles > 0 && GCCSeafaring.shortCrew(v)){
       setStatus('Too few crew to sail back. Resolve rescue at the table.', 'warn');
       return;
     }
@@ -2979,6 +2995,7 @@
           <div>${reach?esc(reach.riverName||waterTypeLabel(reach.water))+' · '+rateText(reach.rate)+' mi/day in fair weather':''}</div>
           ${esc(weather)}
         </div>`:''}
+        ${v.shipId==='sloop'?'<div>'+GCCSeafaring.sloopWatch(v.crewAboard).label+' · '+GCCSeafaring.sloopWatch(v.crewAboard).hours+' sailing hours</div>':''}
         <div>Hull <b style="color:${hullCol}">${v.hullCurrent}/${v.hullMax}</b> · Crew ${v.crewRequired?v.crewAboard+'/'+v.crewRequired:'untracked'}${v.stores?' · Supplies '+stores.days(v)+' days':''} · Cargo ${hold.loads}/${hold.capacity||'—'}</div>
         ${badges}
         ${watchLine(last)}
@@ -3042,7 +3059,8 @@
   function renderHelmBanner(v){
     const slot = state.panelEl?.querySelector('#ve-banner-slot');
     if (!slot) return;
-    const alert = (v.alerts || []).filter(a => !a.ack).pop();
+    const alert = (v.alerts || []).filter(a => !a.ack && (a.kind!=='arrival' ||
+      (a.day===v.dayNumber && v.portCall && !v.portCall.departed))).pop();
     if (!alert){ slot.innerHTML = ''; return; }
     const gold = ['arrival','madeport'].includes(alert.kind);
     const jump = ['mast','leak','arrival','madeport'].includes(alert.kind)
@@ -3298,7 +3316,7 @@
       if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Ship Settings to retry or reload.');
     };
     try{
-      const board=await import('./gcc-naval-board.js?v=8b2a68cc');
+      const board=await import('./gcc-naval-board.js?v=9639c88d');
       await requireCurrent();
       if(document.getElementById('naval'))return;
       const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
@@ -3396,7 +3414,7 @@
       get('area').textContent=window.GCCVoyageEncounters?.context(water.value,area).area||'';
       choice.replaceChildren(...rules.encounters(water.value,area).map(n=>new Option(n,n)));
       output.replaceChildren();
-      get('live').disabled=water.value!==current||!!stores?.shortage(v)||!!(v.crewRequired&&v.crewAboard*2<v.crewRequired);
+      get('live').disabled=water.value!==current||!!stores?.shortage(v)||!!(GCCSeafaring.shortCrew(v));
     }
     populate();
     water.onchange=populate;
@@ -3532,7 +3550,7 @@
     const home=v.legs[v.currentLegIdx]?.from;
     const stopover=v.portCall&&!v.portCall.departed&&!v.finished;
     const canTurn=!v.finished&&!v.shipSank&&!v.returning&&(v.milesOnLeg>0||stopover);
-    const lowCrew=v.crewRequired&&v.crewAboard*2<v.crewRequired;
+    const lowCrew=GCCSeafaring.shortCrew(v);
     const disabled=short||lowCrew?'disabled':'';
     f.innerHTML = `
       ${short||lowCrew?'<div class="ve-secondary">'+(short?'Resupply required':'Too few crew to sail')+'</div>':''}

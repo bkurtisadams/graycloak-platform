@@ -437,16 +437,24 @@ service cloud.firestore {
         && (resource.data.ownerUid == request.auth.uid
             || !('ownerUid' in resource.data));
 
-      // V3 ships belong to the campaign. Ownership is in-game information,
-      // not permission to write or to read the GM's voyage and settlement.
+      // V20. A player-editable character ID alone never grants access.
+      // A GM pairs the signed-in UID with an owner on this specific ship.
       match /ships/{shipId} {
         function managesShips() {
           return isAuthed() && exists(/databases/$(database)/documents/campaigns/$(campaignId))
             && (isCampaignOwner(campaignId) || isGM());
         }
+        function operatesShip() {
+          let s = get(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)).data;
+          let pc = s.get('operators', {}).get(request.auth.uid, '');
+          return pc != '' && pc in s.ownerIds
+            && get(/databases/$(database)/documents/campaigns/$(campaignId)/players/$(request.auth.uid)).data.charId == pc;
+        }
         function shipRecord(rev) {
           let s = request.resource.data;
-          return s.keys().hasOnly(['version','campaignId','shipId','name','ownerIds','revision','updatedAt','card'])
+          return s.keys().hasOnly(['version','campaignId','shipId','name','ownerIds','revision','updatedAt','card','operators','marketCounts'])
+            && s.get('operators', {}) is map && s.get('operators', {}).size() <= 50
+            && s.get('marketCounts', {}) is map
             && (!('card' in s) || (s.card is map
               && s.card.keys().hasOnly(['port','captain','vessel','crew','speed','hull','status'])
               && s.card.port is string && s.card.captain is string && s.card.vessel is string
@@ -461,10 +469,13 @@ service cloud.firestore {
         }
         allow read: if isPartyViewer(campaignId);
         allow create: if managesShips() && shipRecord(1);
-        allow update: if managesShips() && shipRecord(resource.data.revision + 1);
+        allow update: if isAuthed() && (managesShips() || (operatesShip()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['revision','card','updatedAt','marketCounts'])))
+          && shipRecord(resource.data.revision + 1);
         match /private/{slot} {
-          allow get: if managesShips() && slot == 'current';
-          allow create, update: if managesShips() && slot == 'current'
+          allow get: if isAuthed() && slot == 'current' && (managesShips() || operatesShip());
+          allow create, update: if isAuthed() && slot == 'current' && (managesShips() || operatesShip())
             && request.resource.data.keys().hasOnly(['revision','savedBy','payload'])
             && request.resource.data.savedBy == request.auth.uid
             && request.resource.data.payload is string && request.resource.data.payload.size() <= 900000

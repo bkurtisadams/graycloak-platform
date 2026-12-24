@@ -2,13 +2,14 @@
 (function(root){
   'use strict';
   const sea=root.GCCSeafaring;
-  const classes={cog:'merchant_small',caravel:'merchant_small',sailing_ship:'merchant_small',
+  const classes={sloop:'merchant_small',cog:'merchant_small',caravel:'merchant_small',sailing_ship:'merchant_small',
     galley_large:'galley_large',galley_war:'galley_large',sailing_boat:'small_boat',
     keelboat:'barge_small',longship:'warship',merchantman:'merchant_large',dromond:'galley_large',
     rowboat:'small_boat',outrigger:'small_boat'};
-  function profile(id,speed){
+  function profile(id,speed,crew=20){
     const template=sea.SHIP_TEMPLATES.find(t=>t.id===id);
     if(!template||!classes[id])throw Error('Select a ship type in Setup.');
+    if(id==='sloop')return {vessel:classes[id],scale:1,oars:true,watch:sea.sloopWatch(crew)};
     return {vessel:classes[id],scale:Number(speed||template.dailySail)/template.dailySail,oars:template.dailyOar>0};
   }
   const date=c=>({year:c.year,monthIdx:c.month,day:c.day});
@@ -61,7 +62,9 @@
       const s=shipStepAt(leg.path,k+1,p.vessel);
       if(!s.miles)throw Error('This vessel cannot navigate the saved course. Check its water connections.');
       const oar=p.oars?sea.shipMilesPerDay(p.vessel,s.water,'oared'):0;
-      return {...s,base:s.base*p.scale,oar:oar||0,end:leg.distance-(leg.path.length-2-k)*span};
+      const base=p.watch?.base??s.base*p.scale;
+      const delta=p.watch?s.delta*p.watch.hours/8:s.delta;
+      return {...s,base,delta,oar:p.watch?.oar??(oar||0),end:leg.distance-(leg.path.length-2-k)*span};
     });
     const index=at=>edgeIndex(leg,at);
     function forecast(at=0,condition=1){
@@ -72,7 +75,7 @@
         if(!miles)continue;
         // The daily engine rounds when a condition modifier applies.
         const adjusted=condition===1?s.base:Math.round(s.base*condition);
-        const rate=adjusted>0?Math.max(1,adjusted+s.delta):0;
+        const rate=adjusted>0?Math.max(1,Math.min(adjusted,p.watch?.limit??Infinity)+s.delta):0;
         if(!rate)return {days:null,reaches:[]};
         const last=reaches.at(-1);
         if(last && last.water===s.water && last.base===s.base && last.delta===s.delta &&

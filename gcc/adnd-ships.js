@@ -1,4 +1,4 @@
-// Campaign Ships — shared by the scene and map sidebars. Only the GM reads checkpoints.
+// Campaign Ships — shared by the scene and map sidebars. Only GMs and explicitly authorized owners read checkpoints.
 (function(root){
   'use strict';
   const fleet=root.GCCFleet;
@@ -26,7 +26,25 @@
       setup:{capt,ship:kind,hull:t.hull,speed:t.dailySail,complement,crew:'average',quality:'average',
         nav:12,sail:12,smuggle:4,windexp:'reduced',...clock}};
   }
-  let host,key,store,manager,ships,pcs,selected,epoch=0;
+  let host,key,store,manager,ships,pcs,selected,epoch=0,accounts=[],assigned=null;
+  const maySail=s=>manager||fleet.operates(s,ADNDParty.me(),assigned);
+  function convertSloop(data){
+    const c=data.asset.voyageCondition,m=data.economy?.manifest;
+    if(data.voyage||data.previousPassage||c?.shipSank||data.asset.conditionPct===0)
+      throw Error('Complete or restore the existing passage before converting a sound ship in port.');
+    if((m?.cargo||[]).reduce((n,l)=>n+Number(l.loads),0)>16)
+      throw Error('Unload excess cargo before converting. The sloop holds 16 loads.');
+    const damage=c?.hullMax!=null?c.hullMax-c.hullCurrent:Math.round(24*(100-data.asset.conditionPct)/100);
+    if(!Number.isFinite(damage)||damage<0||damage>=24)throw Error('Repair the hull before converting.');
+    const t=vessel('sloop');
+    Object.assign(data.setup,{ship:t.id,hull:t.hull,speed:t.dailySail,capt:'Beldan',complement:c?.crewRequired||data.setup.complement||20});
+    data.asset.captain='Beldan';
+    data.officers={...data.officers,captainClass:'Fighter',captainLevel:6};
+    if(c)Object.assign(c,{hullMax:24,hullCurrent:24-damage});
+    data.asset.conditionPct=Math.round(100*(24-damage)/24);
+    if(m)m.holdCapacityLoads=16;
+    return data;
+  }
   const identity=()=>JSON.stringify([fleet.identity(),GCCSession.active()]);
   const ownerName=id=>pcs.find(p=>p.charId===id)?.name||id;
   function show(html){
@@ -38,7 +56,7 @@
     selected=null;
     const pc=String(GCCSession.active()||'');
     const rows=ships.map((s,i)=>{
-      const mine=s.ownerIds.includes(pc);
+      const mine=s.ownerIds.includes(manager?pc:assigned);
       return '<button type="button" class="person" data-ship-action="view" data-index="'+i+'"><span class="seal">⚓</span><span><b>'+esc(s.name)+'</b>'+
         (mine?' · Yours':'')+'<small>'+esc(s.card?[s.card.port,s.card.status].join(' · '):'Registered')+'</small></span></button>';
     });
@@ -88,6 +106,12 @@
       choices.map(p=>opt(p.name,p.name,from==='Verbobonc'?p.name==='Dyvers':from==='Dyvers'&&p.name==='City of Greyhawk')).join('')+
       '</select></label>'+btn('plan','Preview route',true)+'<small>Review the distance on the map before adding this leg.</small></div>';
   }
+  function report(r){
+    return '<details open><summary>Latest captain’s report</summary><p>'+esc(r.route)+'</p><dl>'+
+      line('Captain',r.captain)+line('Dates',r.start+' – '+r.end)+line('Final port',r.port)+
+      line('Passage',r.days+' days · '+Math.round(r.miles)+' mi')+line('Hull',r.hull+'/'+r.maximum)+
+      line('Treasury',r.balance+' gp')+line('Accounts',r.posted+' posted · '+r.pending+' pending')+'</dl></details>';
+  }
   function sheet(s,data){
     selected={s,data};
     const c=data?fleet.card(data):s.card;
@@ -112,14 +136,21 @@
       (stores?line('Rations',stores.rations+' · '+(condition.crewAboard?Math.floor(stores.rations/condition.crewAboard):0)+' full days')+
         line('Pay due',Math.floor(stores.earned/30)+' gp'):'')+
       (condition?.brokenMast?line('Mast','Broken'):'')+(condition?.leaking?line('Beams','Leaking'):'')+
-      (lost?'':line('Sail rating',c.speed||'Unknown')):'')+'</dl>'+
+      (lost?'':(c.vessel==='sloop'?line('Sail','5 mph · 7 max')+line('Watches',GCCSeafaring.sloopWatch(condition?.crewAboard??data?.setup.complement??parseInt(c.crew)).label):line('Sail rating',c.speed||'Unknown'))):'')+'</dl>'+
       (c&&ports().some(p=>p.name===c.port)?'<button type="button" class="ship-secondary" data-ship-action="port" data-port="'+esc(c.port)+'">View port · '+esc(c.port)+'</button>':'')+
       (data?'<dl>'+line('Treasury',books?books.treasuryGp.toLocaleString()+' gp':'Open trade to set up')+
         line('Hold',books?loads+' loads':'—')+line('Ledger',books?books.transactions.length+' entries':'—')+'</dl>'+
         (contact||lost?'':btn('trade','Trade &amp; ledger')):'')+
+      (data?.lastReport?report(data.lastReport):'')+
+      (data?.officers?'<details><summary>Officers & crew</summary><dl>'+
+        line('Captain',[data.asset.captain,data.officers.captainClass,data.officers.captainLevel].filter(Boolean).join(' '))+
+        line('First mate',data.officers.mate||'Unrecorded')+line('Other officer',data.officers.other||'Unrecorded')+
+        line('Sailors',data.officers.sailors||'Names unrecorded')+'</dl></details>':'')+
       routePicker(data)+
+      (data?btn('launch',launchLabel,!!data.voyage):s.ownerIds.includes(assigned)?'<small>Ask the GM to enable operating access for your account.</small>':'')+
+      (manager&&!lost&&!data.voyage&&!data.previousPassage&&data.setup.ship!=='sloop'&&(s.shipId==='asset_surprise'||s.name.trim().toLowerCase()==='surprise')?btn('convert','Convert Surprise to sloop'):'')+
       (!c?'<small>A GM can publish the ship details by saving the sheet.</small>':'')+
-      (manager?btn('launch',launchLabel,!!data.voyage)+(lost?'':btn('edit','Edit ship & owners'))+
+      (manager?(lost?'':btn('edit','Edit ship & owners'))+
         (data.voyage&&!data.voyage.shipSank&&!data.previousPassage?btn('restart','Set a new starting port'):'')+
         (!lost&&data.previousPassage&&!data.voyage?btn('undo','Restore previous voyage'):''):'')+
       '<small>Revision '+s.revision+'</small>');
@@ -131,6 +162,10 @@
     const options=pcs.slice();
     for(const id of ids) if(!pcs.some(p=>p.charId===id))options.push({charId:id,name:'Unavailable PC · '+id});
     const choices=options.map(p=>'<label class="ship-check"><input type="checkbox" name="owner" value="'+esc(p.charId)+'"'+(ids.includes(p.charId)?' checked':'')+'> '+esc(p.name)+'</label>').join('');
+    const officers=data?.officers||{};
+    const field=(key,label,def='')=>'<label>'+label+'<input name="'+key+'" maxlength="100" value="'+esc(officers[key]??def)+'"></label>';
+    const grants=accounts.map((u,i)=>'<label class="ship-check"><input type="checkbox" name="grant" value="'+i+'" '+
+      (data?.operators?.[u.uid]===u.pc?'checked':'')+'><span>'+esc(ownerName(u.pc))+' · '+esc(u.name)+'<br><small style="overflow-wrap:anywhere">'+esc(u.uid)+'</small></span></label>').join('');
     const list=ports().map(p=>p.name);
     const port=asset?.location||'Verbobonc';
     if (asset && !restart && !list.includes(port)) list.unshift(port);
@@ -138,12 +173,17 @@
       '<form data-mode="'+mode+'">'+
       (restart?'<p>This stops the current voyage and clears its route. Hull damage and crew losses remain. Starting another voyage will discard this recovery copy.</p>':
         '<label>Ship name<input name="shipName" required maxlength="120" value="'+esc(asset?.name||(initial?'Surprise':''))+'"></label>'+
-        (create?'<label>Vessel<select name="kind">'+templates.map(t=>opt(t.id,t.name,t.id==='merchantman')).join('')+'</select></label>':'')+
-        '<label>Captain<input name="capt" maxlength="40" required value="'+esc(data?.voyage?.captain||setup?.capt||asset?.captain||'Hired Captain')+'"></label>'+
-        (create?'<label>Full crew<input name="crew" type="number" min="1" max="10000" placeholder="Optional"></label>':''))+
+        (create?'<label>Vessel<select name="kind">'+templates.map(t=>opt(t.id,t.name,t.id===(initial?'sloop':'merchantman'))).join('')+'</select></label>':'')+
+        '<label>Captain<input name="capt" maxlength="40" required value="'+esc(data?.voyage?.captain||setup?.capt||asset?.captain||(initial?'Beldan':'Hired Captain'))+'"></label>'+
+        (create?'<label>Full crew<input name="crew" type="number" min="1" max="10000" value="'+(initial?'20':'')+'" placeholder="Optional"></label>':''))+
+      (restart?'':'<details '+(initial?'open':'')+'><summary>Officers & crew</summary>'+
+        field('captainClass','Captain class',initial?'Fighter':'')+field('captainLevel','Captain level',initial?'6':'')+
+        field('mate','First mate · name and level')+field('other','Other officer · role, name and level')+
+        '<label>Sailor names · one per line<textarea style="box-sizing:border-box;width:100%" name="sailors" rows="3" maxlength="5000">'+esc(officers.sailors||'')+'</textarea></label>'+
+        '<small>Sailors count toward watches. Officers are separate. The sloop needs 10 for day sailing or 20 for day and night.</small></details>')+
       (create||restart||(!data.voyage&&!data.asset.voyageCondition?.shipSank)?'<label>Starting port<select name="port">'+list.map(n=>opt(n,n,n===port)).join('')+'</select></label>':'')+
       (restart?'':'<fieldset><legend>PC owners</legend>'+ (choices||'<small>No campaign PCs found. Add PCs to this campaign, then refresh Ships.</small>')+
-        '<small>Leave blank for campaign ownership.</small></fieldset>')+
+        '<small>Leave blank for campaign ownership.</small></fieldset><fieldset><legend>Operating access</legend><small>Verify the account ID and select the PC above. Grants control of sailing, cargo, treasury and ship records.</small>'+(grants||'<p>No assigned player accounts.</p>')+'</fieldset>')+
       (create?'<small>Starts in port with a full hull. Any local voyage, cargo and accounts stay separate.</small>':'')+
       (!restart&&data?.deckHealth?.length&&!data.voyage?.pendingEncounter?
         '<fieldset><legend>Voyage HP</legend><small>Confirm healing here. Lower HP on the character sheet takes precedence.</small>'+
@@ -185,6 +225,13 @@
       }
       if(port && port!==data.asset.location){data.asset.location=port;data.routeLegs=[];}
     }
+    if(mode!=='restart'){
+      data.officers=Object.fromEntries(['captainClass','captainLevel','mate','other','sailors'].map(k=>[k,String(f.get(k)||'').trim()]));
+      if(!selected&&data.setup.ship==='sloop'&&!Number(data.setup.complement))throw Error('Enter the number of sailors aboard.');
+      const chosen=f.getAll('grant').map(i=>accounts[Number(i)]);
+      if(chosen.some(u=>!ids.includes(u.pc)))throw Error('Select the matching PC owner for each operating account.');
+      data.operators=Object.fromEntries(chosen.map(u=>[u.uid,u.pc]));
+    }
     await commit(data);
   }
   async function commit(data){
@@ -195,7 +242,7 @@
     if(token!==epoch||identity()!==key)return;
     data.revision=revision;
     fleet.syncSheet(data);
-    const s={shipId:data.asset.id,name:data.asset.name,ownerIds:data.ownerIds,revision,card:fleet.card(data)};
+    const s={shipId:data.asset.id,name:data.asset.name,operators:data.operators,ownerIds:data.ownerIds,revision,card:fleet.card(data)};
     ships=ships.filter(x=>x.shipId!==s.shipId).concat(s);
     sheet(s,data);notice('Saved to campaign.');
   }
@@ -218,8 +265,12 @@
       const db=firebase.firestore();
       const repo=fleet.repository(db,c,uid,()=>firebase.firestore.FieldValue.serverTimestamp(),()=>identity()===pin);
       const gm=await ADNDParty.isCampaignGM(c);
+      const players=gm?await db.collection('campaigns').doc(c).collection('players').get():null;
+      const pc=gm?null:(await ADNDParty.myPlayer(c)).charId;
       const [list,owners]=await Promise.all([repo.list(),fleet.ownersFor(db,c,gm)]);
       if(token!==epoch||identity()!==pin)return;
+      accounts=(players?.docs||[]).map(d=>({uid:d.id,pc:d.data().charId,name:d.data().displayName||d.data().name||'Account'})).filter(u=>u.pc);
+      assigned=pc;
       store=repo;manager=gm;ships=list;pcs=owners;directory();
     });
   }
@@ -233,14 +284,16 @@
     if(a==='port')return portSheet(b.dataset.port);
     if(a==='view')return run(async token=>{
       const s=ships[Number(b.dataset.index)];
-      const data=manager?await store.read(s.shipId):null;
+      const data=maySail(s)?await store.read(s.shipId):null;
       if(token===epoch)sheet(data?{...s,revision:data.revision,name:data.asset.name,ownerIds:data.ownerIds}:s,data);
     });
-    if(!manager)return;
-    if(a==='cancel')return selected?sheet(selected.s,selected.data):directory();
+    if(['plan','trade','launch'].includes(a)&&(!selected?.data||!maySail(selected.s)))return;
     if(a==='plan')return launch(selected.s.shipId,host.querySelector('.ship-stop select').value);
     if(a==='trade')return launch(selected.s.shipId,null,true);
     if(a==='launch')return launch(selected.s.shipId);
+    if(!manager)return;
+    if(a==='cancel')return selected?sheet(selected.s,selected.data):directory();
+    if(a==='convert'&&confirm('Convert to a 24 HP sloop with a 16-load hold and Captain Beldan (Fighter 6)? Existing crew count, damage, accounts and history remain.'))return run(()=>commit(convertSloop(structuredClone(selected.data))));
     if(a==='undo')return run(async()=>{
       const data=structuredClone(selected.data);
       const {voyage,routeLegs,location}=data.previousPassage;
@@ -280,7 +333,7 @@
       const list=await store.list();
       const s=list.find(row=>row.shipId===id);
       if(token!==epoch||!s)return;
-      const data=manager?await store.read(id):null;
+      const data=maySail(s)?await store.read(id):null;
       if(token===epoch){
         ships=list;sheet(data?{...s,name:data.asset.name,ownerIds:data.ownerIds,revision:data.revision}:s,data);
         const pick=host.querySelector('.ship-stop select');
@@ -290,5 +343,5 @@
   }
   root.addEventListener?.('focus',update);
   root.addEventListener?.('gcc:ship-saved',update);
-  root.GCCShips={mount,fresh,update};
+  root.GCCShips={mount,fresh,update,convertSloop};
 })(globalThis);

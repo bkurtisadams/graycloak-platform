@@ -89,6 +89,18 @@
   // Ship templates: dailySail in miles-per-10-hour-sailing-day, hull in HP.
   // dailyOar: miles-per-day rowed (Seafaring ship table, rowed column).
   // 0 = no meaningful oar power; ship is dead in the water when becalmed.
+  // Surprise's two watches are a campaign rule. Use the historical 15%
+  // passage allowance once, before wind, damage and mapped currents.
+  function sloopWatch(crew){
+    const n=Number(crew)||0,rate=SHIP_HOURLY_MPH.merchant_small;
+    const hours=n>=20?24:n>=10?12:n>=5?6:n>0?2:0;
+    return {hours,base:Math.round(hours*rate.sailNorm*.85),limit:hours*rate.sailMax,
+      oar:Math.min(hours,8)*rate.oarNorm,
+      label:hours===24?'Day and night':hours===12?'Day watch':hours===6?'Short watch':hours?'Emergency only':'Adrift'};
+  }
+  function shortCrew(v){
+    return v.shipId==='sloop'?!(v.crewAboard>0):!!(v.crewRequired && v.crewAboard * 2 < v.crewRequired);
+  }
   const SHIP_TEMPLATES = [
     { id:'cog',           name:'Cog',                   dailySail:35, dailyOar:15, hull:21 },
     { id:'caravel',       name:'Caravel',               dailySail:48, dailyOar:0,  hull:18 },
@@ -101,6 +113,7 @@
     { id:'merchantman',   name:'Merchantman',           dailySail:24, dailyOar:0,  hull:34 },
     { id:'dromond',       name:'Dromond (Large Galley)',dailySail:50, dailyOar:30, hull:16 },
     { id:'rowboat',       name:'Rowboat / Skiff',       dailySail:18, dailyOar:9,  hull:3  },
+    { id:'sloop',         name:'Sloop (former pirate)', dailySail:102, dailyOar:4, hull:24 },
     { id:'outrigger',     name:'Outrigger',             dailySail:24, dailyOar:18, hull:6  },
   ];
 
@@ -270,7 +283,7 @@
     if (v.brokenMast){ mult *= 0.5; bits.push('broken mast −50%'); }
     const dmgPct = v.hullMax ? Math.max(0, 1 - Number(v.hullCurrent || 0) / Number(v.hullMax)) : 0;
     if (dmgPct >= 0.75) return { multiplier:0, deadInWater:true, note:'Dead in the water.', dmgPct };
-    if (v.crewRequired && v.crewAboard < v.crewRequired){
+    if (v.shipId!=='sloop' && v.crewRequired && v.crewAboard < v.crewRequired){
       mult *= v.crewAboard * 2 < v.crewRequired ? 0 : 2/3;
       bits.push(mult ? 'skeleton crew' : 'insufficient crew');
     }
@@ -388,6 +401,14 @@
     // Seafaring optional wind rule (non-hazard wind): no sail under 5 mph,
     // −1" (4 mi/day) per 10 mph under 20, +2" (8 mi/day) per 10 mph over 30.
     // Gale/storm/hurricane days keep the weather module's force multipliers.
+    function passageSpeed(base,weather,duty,wetRoll){
+      // The DMG maximum assumes a strong breeze. Keep the same wet-sail roll
+      // when crossing a hex, and apply the passage allowance only once.
+      const fast=duty && weather.wind?.forceKey==='strong' && !weather.voyageEffects?.hazardLevel;
+      const result=calculateSailingSpeed(fast?Math.round(duty.limit*.85):base,weather,wetRoll);
+      if(fast)result.note='Strong breeze · 7 mph before passage allowance. '+result.note;
+      return result;
+    }
     function calculateSailingSpeed(baseSpeed, weather, wetRoll){
       const w = Number(weather?.wind?.speed || 0);
       const fx = weather?.voyageEffects;
@@ -862,7 +883,7 @@
     // the returned events and repair estimates only after a successful step.
     async function sailDay(v, { weather, weatherText, riverAt, travel, appraisal, persistent=false, selection, encounterArea=travel, chooseEncounter=()=>1 }){
       if (v.finished || v.shipSank || v.pendingEncounter || v.hullCurrent <= 0 ||
-          (v.crewRequired && v.crewAboard * 2 < v.crewRequired)) return null;
+          shortCrew(v)) return null;
       const leg = v.legs[v.currentLegIdx];
       if (!leg || !(leg.distance > 0) || !weather?.wind) throw new Error('Invalid sailing leg or weather');
       v.hullDamageTaken ??= 0;
@@ -871,7 +892,8 @@
       const repairs = [];
 
       v.lastWeather = weather;
-      let speedInfo = calculateSailingSpeed(travel?.base ?? v.dailySail, weather);
+      const duty=v.shipId==='sloop'?sloopWatch(v.crewAboard):null;
+      let speedInfo = passageSpeed(duty?.base ?? travel?.base ?? v.dailySail, weather,duty);
       const events = [];
       // Becalmed sail power, but the ship has oars → row instead. Only when
       // there's no active weather hazard (rowing through a gale is not a plan).
@@ -954,6 +976,10 @@
         speedInfo = { ...speedInfo, speed:Math.round(speedInfo.speed * cond.multiplier), note:`${speedInfo.note} ${cond.note}`, held:!cond.multiplier };
       }
 
+      if(duty){
+        speedInfo.speed=Math.min(speedInfo.speed,duty.limit);
+        speedInfo.note+=' '+duty.label+' · '+duty.hours+' h · '+v.crewAboard+' sailors.';
+      }
       if(enc && persistent && !v.shipSank){
         const c=sighting(enc,v,waterType,speedInfo);
         if(c){
@@ -969,6 +995,7 @@
     // Resume only the movement step. Weather, hazards, food and wages were
     // committed when the sighting was saved, even if the GM has since reloaded.
     function finishPassage(v,{weather,waterType,speedInfo,events,repairs=[],travel,riverAt,appraisal}){
+      const duty=v.shipId==="sloop"?sloopWatch(v.crewAboard):null;
       const leg=v.legs[v.currentLegIdx],dateStr=v.currentDate;
       let milesThisDay=0,arrival=null;
       if (speedInfo.becalmed){
@@ -1007,8 +1034,8 @@
           // roll and condition. Apply navigation/chase losses only once.
           const condition=shipConditionMods(v).multiplier;
           const adjusted=base=>{
-            const raw=speedInfo.rowed?base:calculateSailingSpeed(base,weather,speedInfo.wetPct??0).speed;
-            return condition===1?raw:Math.round(raw*condition);
+            const raw=speedInfo.rowed?base:passageSpeed(base,weather,duty,speedInfo.wetPct??0).speed;
+            return Math.min(duty?.limit??Infinity,condition===1?raw:Math.round(raw*condition));
           };
           const first=adjusted(speedInfo.rowed?travel.oar:travel.base);
           const fraction=first>0?navMiles/first:0;
@@ -1050,7 +1077,7 @@
   }
 
   const api = Object.freeze({
-    SHIP_VESSELS, SHIP_RATES, SHIP_HOURLY_MPH, SHIP_TEMPLATES, SHIP_QUALITY,
+    sloopWatch, shortCrew, SHIP_VESSELS, SHIP_RATES, SHIP_HOURLY_MPH, SHIP_TEMPLATES, SHIP_QUALITY,
     CREW_QUALITY_MOD, WIND_EXPOSURE, REPAIR_GP_PER_HULL,
     shipDefaultPropulsion, shipMilesPerDay, shipConditionMods, estimateRepairCost,
     hexDistance, shipStep, shipRoute, voyageRoute, currentMiles, checkLoss, resolveBattle, createRules

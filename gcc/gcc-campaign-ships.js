@@ -1,5 +1,5 @@
 // Voyage V4. One durable identity per campaign and Finance ship ID.
-// The public registry and the GM-only checkpoint always advance together.
+// The public registry and the restricted checkpoint always advance together.
 (function(root){
   'use strict';
   const clone = x => JSON.parse(JSON.stringify(x));
@@ -71,7 +71,7 @@
     return {...pc,sheetHp:pc.hp,voyageHp:saved.hp,
       hp:Number.isFinite(sheet)?Math.max(0,Math.min(saved.hp,sheet)):saved.hp};
   }
-  function repository(db, campaign, uid, stamp, current){
+  function repository(db, campaign, uid, stamp, current, player=false){
     if (!validId(campaign) || !uid) throw Error('Select a campaign and sign in.');
     const ships = db.collection('campaigns').doc(campaign).collection('ships');
     function check(){ if (!current()) throw Error('Campaign or account changed. Reopen the map.'); }
@@ -94,11 +94,17 @@
       const counts={};
       for(const other of ids){
         if(other===id)continue;
-        const ref=refs(other)[1];
+        // Public stock totals keep another ship's private ledger out of player reads.
+        const ref=refs(other)[player?0:1];
         const doc=await (tx?tx.get(ref):ref.get({source:'server'}));
         check();
         if(!doc.exists)throw Error('Missing ship inventory.');
-        const bought=JSON.parse(doc.data().payload).economy?.purchases||{};
+        const bought=player?doc.data().marketCounts:(JSON.parse(doc.data().payload).economy?.purchases||{});
+        if(!bought){
+          if(tx)throw Error('Ask the GM to re-save older ships to synchronize market stock.');
+          counts.unpublished=true;
+          continue;
+        }
         for(const [k,n] of Object.entries(bought))counts[k]=(counts[k]||0)+n;
       }
       return counts;
@@ -118,12 +124,14 @@
             body.asset.type!=='ship' || (body.voyage && body.voyage.assetId!==id)) throw Error('Ship identity mismatch.');
         root.GCCShipEconomy?.validate(body.asset,body.economy);
         known.set(id,JSON.stringify(body.economy?.purchases||{}));
+        delete body.operators;
+        if(info.operators)body.operators=info.operators;
         return { ...body, revision:info.revision, ownerIds:info.ownerIds };
       }
       throw Error('Incomplete ship record. Reload the ship.');
     }
     async function write(snapshot){
-      const { ownerIds, revision, ...body }=snapshot;
+      const { ownerIds, revision, operators, ...body }=snapshot;
       const {id,name,type}=body.asset;
       if (type!=='ship' || !name?.trim() || name.length>120 || (body.voyage && body.voyage.assetId!==id))
         throw Error('Invalid ship or voyage identity.');
@@ -147,7 +155,10 @@
           root.GCCShipEconomy.checkSupply(before,purchases,await stock(id,ids,tx));
           check();
         }
-        tx.set(ship,{version:1,campaignId:campaign,shipId:id,name,card:card(body),ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});
+        const grants=Object.fromEntries(Object.entries(operators||{}).filter(([,pc])=>ownerIds.includes(pc)));
+        if(player && prior.exists && (prior.data().name!==name ||
+          JSON.stringify(prior.data().ownerIds)!==JSON.stringify(ownerIds)))throw Error('Only the GM can change ownership.');
+        tx.set(ship,{...(operators?{operators:grants}:{}),...(body.setup?.ship||body.economy?{marketCounts:purchases}:{}),version:1,campaignId:campaign,shipId:id,name,card:card(body),ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});
         tx.set(saved,{revision:next,savedBy:uid,payload});
       });
       check();
@@ -192,6 +203,11 @@
   const el=id=>panel()?.querySelector('#'+id);
   const campaign=()=>root.GCCSession?.campaign?.()||'';
   const user=()=>typeof ADNDParty!=='undefined' && ADNDParty.me();
+  function operates(ship,uid,pc){
+    return !!(uid && pc && ship?.operators?.[uid]===pc && ship.ownerIds?.includes(pc));
+  }
+  let assigned=null;
+  const allowed=s=>admin||operates(s,user(),assigned);
   const identity=()=>JSON.stringify([campaign(),user()]);
   const status=text=>{const node=el('vs-status'); if(node) node.textContent=text;};
   const storage=(key,value)=>{try{if(value==null) sessionStorage.removeItem(key);else sessionStorage.setItem(key,value);}catch{}};
@@ -222,24 +238,32 @@
         <button class="ve-btn" id="vs-retry" hidden>Retry save</button>
       </div>
       <button class="ve-btn" id="vs-refresh">Refresh ships</button>
-      <div style="font-size:12px;margin-top:5px">Registered ships share cargo and accounts with campaign GMs. Local play stays on this device.</div></div>`;
+      <div style="font-size:12px;margin-top:5px">GMs and authorized owners share the ship’s cargo and accounts. Local play stays on this device.</div></div>`;
   }
   function controls(){
     if (!el('vs-gm')) return;
-    el('vs-gm').hidden=!admin;
-    el('vs-register').hidden=!!active;
+    el('vs-gm').hidden=!admin&&!ships.some(allowed);
+    for(const id of ['ve-ship','ve-speed','ve-complement','ve-hull','ve-capt','ve-quality','ve-crew','ve-nav','ve-sail','ve-smuggle']){
+      if(el(id))el(id).disabled=!!active&&!admin;
+    }
+    if(el('ve-ship')){
+      const type=el('ve-ship'),sloop=type.querySelector('option[value="sloop"]');
+      if(sloop)sloop.disabled=!!active && active.setup.ship!=='sloop';
+      if(active?.setup.ship==='sloop')type.disabled=true;
+    }
+    el('vs-register').hidden=!admin||!!active;
     const local=!!root.GCCVoyage.state.voyage;
-    el('vs-import-row').hidden=!!active || !local;
-    el('vs-start').hidden=!!active || (local && el('vs-import').checked);
+    el('vs-import-row').hidden=!admin||!!active || !local;
+    el('vs-start').hidden=!admin||!!active || (local && el('vs-import').checked);
     el('vs-register').textContent=local && !el('vs-import').checked?'Register fresh ship':'Register ship';
     el('vs-local').hidden=!active;
     const lost=!!(active?.voyage?.shipSank||active?.asset.voyageCondition?.shipSank||active?.asset.conditionPct===0);
-    el('vs-save').hidden=!active||lost;
+    el('vs-save').hidden=!admin||!active||lost;
     const owners=el('vs-owners')?.closest('details');
-    if(owners)owners.hidden=lost;
+    if(owners)owners.hidden=!admin||lost;
     el('vs-retry').hidden=!queue?.failed || queue.conflict;
     el('vs-save').disabled=busy || !!queue?.failed;
-    el('vs-open').disabled=!ships.length || busy;
+    el('vs-open').disabled=!ships.some(allowed) || busy;
     el('vs-open').textContent=active && el('vs-ship').value===active.asset.id?'Reload ship':'Load ship';
     for (const name of ['register','refresh','local','retry']) el('vs-'+name).disabled=busy;
     const lock=busy || queue?.failed;
@@ -251,8 +275,8 @@
     if (!el('vs-ship')) return;
     el('vs-camp').textContent=campaign() ? 'Campaign '+campaign() : 'Open the map from a campaign to register a ship.';
     const menu=el('vs-ship');
-    menu.replaceChildren(...ships.map(s=>new Option(s.name+' · r'+s.revision,s.shipId)));
-    if (!ships.length) menu.add(new Option('No registered ships',''));
+    menu.replaceChildren(...ships.filter(allowed).map(s=>new Option(s.name+' · r'+s.revision,s.shipId)));
+    if (!ships.some(allowed)) menu.add(new Option('No registered ships',''));
     if (active) menu.value=active.asset.id;
     const port=el('vs-port');
     const previous=port.value;
@@ -337,7 +361,7 @@
     if (data){
       fill({stime:'08:00',...data.setup});
       api.refreshTravel?.();
-      status(data.asset.name+' · Saved · r'+data.revision);
+      status(data.asset.name+' · Saved · r'+data.revision+(stock.unpublished?' · Buying disabled until GM saves older ships.':''));
     }else status('Local simulator');
     render();
   }
@@ -385,17 +409,19 @@
     const db=firebase.firestore();
     const manager=await ADNDParty.isCampaignGM(c);
     if (!valid()) return;
-    const store=repository(db,c,uid,()=>firebase.firestore.FieldValue.serverTimestamp(),()=>identity()===pinned);
+    const store=repository(db,c,uid,()=>firebase.firestore.FieldValue.serverTimestamp(),()=>identity()===pinned,!manager);
+    const assignment=manager?null:(await ADNDParty.myPlayer(c)).charId;
     const list=await store.list();
     const pcs=manager ? await ownersFor(db,c,true,true) : [];
     if (!valid()) return;
-    repo=store; ships=list; roster=pcs; admin=manager; render();
-    if (!active) status(manager ? 'Local simulator · choose a campaign ship or register one.' : 'Campaign ship list · read only');
-    if (requested && !manager){
+    assigned=assignment; repo=store; ships=list; roster=pcs; admin=manager; render();
+    if (!active) status(manager ? 'Local simulator · choose a campaign ship or register one.' : ships.some(allowed)?'Choose your ship below.':'Campaign ship list · read only');
+    if(active && !list.some(s=>s.shipId===active.asset.id && allowed(s)))bind(null);
+    if (requested && !list.some(s=>s.shipId===requested.id && allowed(s))){
       requested=null;
-      status('Only a campaign owner or GM can operate a registered voyage.');
+      status('Ask the GM for operating access to this ship.');
     }
-    if (requested && manager){
+    if (requested){
       const {id,to,trade}=requested;
       requested=null;
       if (!list.some(x=>x.shipId===id)) throw Error('Ship not found in this campaign.');
@@ -404,14 +430,14 @@
       if(loaded&&to&&valid())root.GCCVoyage.planStop(to);
       return;
     }
-    if (restore && manager){
+    if (restore){
       let id;
       try {id=sessionStorage.getItem(sessionKey());}catch{}
       if (id && list.some(s=>s.shipId===id)) await open(id,valid,true);
     }
   }
   async function open(id,valid,restore=false){
-    if (!id || !admin) return;
+    if (!id || !ships.some(s=>s.shipId===id && allowed(s))) return;
     if (queue?.pending && !queue.failed) await queue.flush();
     if (!valid()) return;
     if (queue?.failed && !root.confirm('Discard unsaved ship changes and load the server copy?')) return;
@@ -429,7 +455,7 @@
       }
     }
     storage(recoveryKey,null);
-    if(!data.economy){
+    if(admin&&!data.economy){
       const old=root.GCCShipEconomy.legacy(data.asset,':'+key);
       if(old){
         const description=old.treasuryGp+' gp, '+old.transactions.length+' entries, '+(old.manifest?.cargo.length||0)+' cargo lots';
@@ -453,6 +479,7 @@
     el('vs-refresh').onclick=()=>action(refresh);
     el('vs-open').onclick=()=>action(valid=>open(el('vs-ship').value,valid));
     el('vs-register').onclick=()=>action(async valid=>{
+      if(!admin)return;
       const data=localShip();
       const fresh=!!root.GCCVoyage.state.voyage && !data.voyage;
       const detail=fresh?'Start at '+data.asset.location+' with a sound hull and no itinerary.': 'Include the current ship, route and any voyage log and settlement.';
@@ -468,6 +495,7 @@
     });
     el('vs-save').onclick=()=>action(async valid=>{
       if (!valid() || queue?.failed) return;
+      if(!admin)return;
       active.ownerIds=owners();
       active.setup=inputs();
       save(); await queue.flush();
@@ -500,9 +528,10 @@
     if(active?.asset.id===data.asset.id && !busy && !queue?.pending && !root.GCCVoyage.state.active && identity()===key)
       bind(clone(data),otherStock);
   }
-  root.GCCFleet={economyChanged,otherPurchases:k=>otherStock[k]||0,syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active) active.setup=inputs(); },repository,writer,html,mount,save,scope,
+  root.GCCFleet={operates,economyChanged,otherPurchases:k=>otherStock.unpublished?Number.MAX_SAFE_INTEGER:otherStock[k]||0,syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active && admin) active.setup=inputs(); },repository,writer,html,mount,save,scope,
     recordHealth,deckProfile,
     deckPC:id=>admin?deckProfile(active,roster.find(row=>row.charId===id)||{charId:id}):null,
+    get canManage(){return admin;},
     get canTestEncounters(){return !!(admin && active && key===identity());},
     get active(){return active;},
     blocked:()=>busy || !!(active && (queue?.failed || identity()!==key)),

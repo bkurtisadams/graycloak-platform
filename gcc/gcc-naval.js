@@ -31,7 +31,7 @@ export function create(v,name){
   const galley=/galley|dromond/.test(v.shipId),small=/rowboat|outrigger|sailing_boat/.test(v.shipId);
   const p=unit(name,(-Math.floor(distance/2)||0),0,0,v.hullCurrent,v.crewRequired?v.crewAboard:Math.max(1,10-(v.crewLost||0)),
     galley?'galley':small?'boat':'ship');
-  Object.assign(p,{max:v.hullMax,full:v.crewRequired||p.crew,mast:!!v.brokenMast,leak:!!v.leaking,
+  Object.assign(p,{shipId:v.shipId,max:v.hullMax,full:v.crewRequired||p.crew,mast:!!v.brokenMast,leak:!!v.leaking,
     quality:v.quality??'average',rate:globalThis.GCCVoyageMMO?.classes?.[v.shipId]|| (galley?'galley_large':small?'small_boat':'merchant_small'),
     oars:!!v.dailyOar,catapult:galley||['longship','merchantman'].includes(v.shipId)});
   // Group water creatures above the board limit. A population is never a ship count.
@@ -66,9 +66,10 @@ export function speed(b,u){
   const from=bearings.indexOf(b.wind.direction);
   const off=from<0?90:diff(u.heading,from*22.5);
   const factor=b.wind.speed<5||off<22.5?0:off<67.5?.5:off>=135?1.5:1;
-  const condition=sea.shipConditionMods({hullMax:u.max,hullCurrent:u.hull,quality:u.quality,
+  const condition=sea.shipConditionMods({shipId:u.shipId,hullMax:u.max,hullCurrent:u.hull,quality:u.quality,
     crewRequired:u.full,crewAboard:u.crew,brokenMast:false}).multiplier;
   const mph=Math.max(u.oars?rate.oarNorm:0,u.mast?0:factor*rate.sailNorm);
+  if(u.shipId==='sloop')return u.crew&&mph?Math.max(1,Math.min(rate.sailMax,Math.round(mph*condition*(u.crew>=10?1:u.crew/10)))):0;
   return mph*condition>0?Math.max(1,Math.round(mph*condition)):0;
 }
 function free(b,q,r){

@@ -55,6 +55,7 @@
     longship:20,
     cog:40,
     sailing_ship:20,
+    sloop:16,
     merchantman:40,
     caravel:10,
     galley_large:30,
@@ -442,7 +443,11 @@
     queueRender();
   }
 
+  function mayResize(){
+    return !window.GCCFleet?.active || !!window.GCCFleet.canManage;
+  }
   function setHoldCapacity(loads){
+    if(!mayResize())throw Error('Only a GM can change hold capacity.');
     if(shipLost())throw Error('A lost ship has no usable hold.');
     const m = currentManifest();
     window.GCCShipEconomy?.ready();
@@ -554,7 +559,7 @@
       <div class="vc-muted">Buy and Sell update the treasury immediately.</div>
       <div class="vc-warning" role="status" hidden></div>
       ${blocked}
-      <details class="vc-section">
+      <details class="vc-section" ${mayResize()?'':'hidden'}>
         <summary>Hold settings</summary>
         <div class="vc-hold-row">
           <label class="ve-lbl">Hold Capacity (loads)<input class="ve-input" id="vc-hold-capacity" type="number" min="${holdUsed}" value="${Number(manifest.holdCapacityLoads || 0)}"></label>
