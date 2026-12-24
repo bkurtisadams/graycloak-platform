@@ -409,7 +409,7 @@ function applyDoses(s,all=false){
  b.doses=b.doses.filter(d=>{
   if(!all&&d.due>tick(b))return true;
   const h=member(s,d.id),gain=h.hp?Math.min(h.max-h.hp,d.amount):0;
-  h.hp+=gain;note(s,h.name+' · potion +'+gain+' HP');return false;
+  if(gain)impact(s,h,-gain);h.hp+=gain;note(s,h.name+' · potion +'+gain+' HP');return false;
  });
 }
 function utilityAction(s,map,h,key,value){
@@ -592,6 +592,14 @@ function enchant(s,lines,h,o,resolved){
 function threatened(s,lines,h){
  return group(s).some(x=>!helplessFoe(s,x)&&distance(x,h)<=2.05&&clear(lines,h,x));
 }
+// Journal only resolved effects in the same transaction as the attack.
+// The sequence lets each client consume new events once, including rapid blows.
+function impact(s,t,n){
+ if(!Number.isFinite(n))return;
+ s.impactSeq=(s.impactSeq||0)+1;
+ (s.impacts??=[]).push({seq:s.impactSeq,floor:s.floor,...pos(t),party:s.heroes.includes(t),n});
+ if(s.impacts.length>32)s.impacts.shift();
+}
 function strikeTarget(s,a,b,th,hit,what,ranged){
  let ac=b.ac;
  if(has(s,b,'shield'))ac=Math.min(ac,(ranged?(/axe|javelin|spear|rock|dart|knife/i.test(what)?2:3):4)+(b.dex||0));
@@ -607,6 +615,7 @@ function strike(s,a,b,th,modifier,dmg,bonus,what,ranged=false,multiple=1){
  const roll=dice(20),ok=attackHits(gate,roll,roll+hit);
  const mighty=a.kit?.fighter>=8&&!ranged?Math.max(0,hit-gate.need):0;
  const damage=ok?multiple*Math.max(1,ADNDMonsters.rollDice(dmg)+bonus+mighty):0;
+ impact(s,b,damage);
  b.hp=Math.max(0,b.hp-damage);
  note(s,a.name+' → '+b.name+' · '+what+' · d20 '+roll+(hit?' ('+(hit>0?'+':'')+hit+')':'')+' vs '+gate.need+(ok?' · '+damage+' damage'+(!b.hp?' · down':''):' · miss'));
 }
@@ -743,9 +752,9 @@ function resolveCasts(s,map,due){
    if(!result.ok){delete t.guard;apply(t,4+L)}
   }else if(k==='magic missile'){
    const n=Math.ceil(L/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
-   t.hp=Math.max(0,t.hp-damage);note(s,label+' · '+damage+' damage'+(!t.hp?' · down':''));
+   impact(s,t,damage);t.hp=Math.max(0,t.hp-damage);note(s,label+' · '+damage+' damage'+(!t.hp?' · down':''));
   }else if(k==='cure light wounds'){
-   const gain=Math.min(t.max-t.hp,dice(8));t.hp+=gain;note(s,label+' · +'+gain+' HP');
+   const gain=Math.min(t.max-t.hp,dice(8));if(gain)impact(s,t,-gain);t.hp+=gain;note(s,label+' · +'+gain+' HP');
   }else if(k==='shield'){note(s,label);apply(f,5*L)}
   else if(k==='bless'){
    const allies=blessTargets(s,lines,f);
@@ -843,10 +852,10 @@ function playerRelease(s,map,c){
   if(why)return miss(why);
   if(heal){
    const gain=Math.min(t.max-t.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
-   t.hp+=gain;t.bound=false;t.bleed=0;note(s,h.name+' · '+k+' · '+t.name+' +'+gain+' HP');
+   if(gain)impact(s,t,-gain);t.hp+=gain;t.bound=false;t.bleed=0;note(s,h.name+' · '+k+' · '+t.name+' +'+gain+' HP');
   }else{
    const n=Math.ceil(h.slots[c.spell].level/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
-   t.hp=Math.max(0,t.hp-damage);note(s,h.name+' · magic missile · '+t.name+' −'+damage+' HP');
+   impact(s,t,damage);t.hp=Math.max(0,t.hp-damage);note(s,h.name+' · magic missile · '+t.name+' −'+damage+' HP');
   }
   return;
  }
@@ -1242,10 +1251,10 @@ function act(s,map,enc,id,uid,o,leader){
   if(fists)strike(s,h,f,h.th,h.fistHit||0,damage,h.fistDmg||0,'Fists');
   else if(!helplessFoe(s,f))tiedMelee(s,h,f,damage);
   else if(!threatened(s,lines,h)){
-   f.hp=0;note(s,h.name+' finishes helpless '+f.name+'.');
+   impact(s,f,f.hp);f.hp=0;note(s,h.name+' finishes helpless '+f.name+'.');
   }else{
    const blow=Math.max(1,maxDice(damage)+h.bonus),hits=f.hp>blow?2:1;
-   f.hp=Math.max(0,f.hp-hits*blow);
+   impact(s,f,hits*blow);f.hp=Math.max(0,f.hp-hits*blow);
    note(s,h.name+' strikes helpless '+f.name+' · '+hits+' × '+blow+' damage'+(!f.hp?' · down':''));
   }
  }else if(o.kind==='cast'){
@@ -1256,12 +1265,12 @@ function act(s,map,enc,id,uid,o,leader){
    check(p?.active,'Choose a party member.');
    const why=targetReason(lines,b,h,p,'heal');check(!why,why);
    const gain=Math.min(p.max-p.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
-   p.hp+=gain;p.bound=false;p.bleed=0;note(s,h.name+' · '+k+' · '+p.name+' +'+gain+' HP');
+   if(gain)impact(s,p,-gain);p.hp+=gain;p.bound=false;p.bleed=0;note(s,h.name+' · '+k+' · '+p.name+' +'+gain+' HP');
   }else if(k==='magic missile'){
    const f=group(s).find(x=>x.id===o.target),L=h.slots[k].level;
    const why=targetReason(lines,b,h,f,k);check(!why,why);
    const n=Math.ceil(L/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
-   f.hp=Math.max(0,f.hp-damage);note(s,h.name+' · magic missile · '+f.name+' −'+damage+' HP');
+   impact(s,f,damage);f.hp=Math.max(0,f.hp-damage);note(s,h.name+' · magic missile · '+f.name+' −'+damage+' HP');
   }else enchant(s,lines,h,o);
   h.slots[k].n--;h.spent[k]=(h.spent[k]||0)+1;
  }else{
@@ -1435,6 +1444,7 @@ async function open(){
    if(!current(c)||doc.metadata.hasPendingWrites||doc.metadata.fromCache)return;
    if(!doc.exists){c.message='Waiting for the party leader to open this site.';render(c);return}
    const v=doc.data();if(v.revision<=c.rev)return;
+   const previous=c.state;
    c.rev=v.revision;c.state=JSON.parse(v.payload);Object.assign(c,edition(c,c.state));
    const h=member(c.state,id),r=c.state.reply;
    if(c.pending)c.message=r?.token!==c.pending?'Party moved first. Please retry.':r.error||'';
@@ -1445,6 +1455,7 @@ async function open(){
     c.blocked=false;
    }catch(e){c.blocked=true;c.message=e.message}
    render(c);
+   CombatFeedback.shared(c,previous);
   },e=>fail(c,e)));
  }catch(e){fail(c,e)}
 }
@@ -1568,7 +1579,7 @@ function render(c){
  const title=SCENES[c.site].name;
  const action=(k,label,id='',off=false)=>btn(k,label,id,!!lock||off);
  let html='<header><b>'+ESC(title)+' · Shared expedition'+(s?.editionNumber?' · v'+Number(s.editionNumber):'')+'</b><span>'+ESC(s?level(c.map,s).name:'Party')+'</span>'+
-  (h?.active&&!c.blocked?btn('pause',c.paused?'Resume':'Pause view'):btn('close','Close'))+'</header>';
+  (b?CombatFeedback.controls():'')+(h?.active&&!c.blocked?btn('pause',c.paused?'Resume':'Pause view'):btn('close','Close'))+'</header>';
  if(c.paused){d.innerHTML=html+'<p>Your character stays in the expedition. Play continues for everyone. Resume to act or leave.</p>';return}
  if(!s){d.innerHTML=html+'<p>'+ESC(c.message||'Waiting for the leader…')+'</p>';return}
  const lines=barriers(c.map,s),pcs=s.heroes.filter(p=>p.active),floor=level(c.map,s);

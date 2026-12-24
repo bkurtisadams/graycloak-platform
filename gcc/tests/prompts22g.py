@@ -46,6 +46,35 @@ async def check(p):
         await q.evaluate('CombatPrompt.hover(null)')
         await q.evaluate("()=>{tok.x=stepX(3);CB.phase='declare';barState();declWin()}")
         print('PASS persistent HP, disabled melee, movement advice and legal attack')
+        # Observe the real playback path, including the muted case.
+        await q.evaluate("""()=>{
+          window.clipsPlayed=[];
+          const start=AudioBufferSourceNode.prototype.start;
+          AudioBufferSourceNode.prototype.start=function(...args){
+            const v=start.apply(this,args);clipsPlayed.push(this.buffer.duration);return v;
+          };
+        }""")
+        mute=q.locator('#abar .combat-volume button')
+        await mute.click()
+        assert await mute.get_attribute('aria-pressed')=='true'
+        await q.evaluate('CombatFeedback.solo(ME0,0)')
+        await q.wait_for_selector('#vp .combat-impact.miss')
+        assert await q.evaluate('clipsPlayed.length===0')
+        await mute.click()
+        await q.locator('#abar .combat-volume input').press("ArrowRight")
+        assert await q.evaluate("JSON.parse(localStorage.getItem('gcc-combat-sound-v1')).level===46")
+        await q.wait_for_timeout(600)
+        await q.evaluate("""()=>{
+          CombatFeedback.solo(F0,3);CombatFeedback.solo(ME0,2);
+          CombatFeedback.solo(F0,0);CombatFeedback.solo(ME0,-4);
+        }""")
+        await q.wait_for_function("clipsPlayed.length===3")
+        assert await q.evaluate("new Set(clipsPlayed).size===3")
+        assert await q.inner_text('#vp .combat-impact.hit')=='HIT −3'
+        assert await q.inner_text('#vp .combat-impact.hurt')=='HIT −2'
+        assert await q.inner_text('#vp .combat-impact.heal')=='+4 HP'
+        await q.wait_for_function("!document.querySelector('.combat-impact')")
+        print('PASS sound controls, persisted volume, three clips, damage, healing and cleanup')
         primary=q.locator('#decl-go:visible, #combat-prompt button:visible')
         assert await primary.count()==1 and 'Commit Actions' in await primary.inner_text()
         await q.evaluate("()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:' ',repeat:true}))")

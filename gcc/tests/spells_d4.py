@@ -1,4 +1,4 @@
-"""D12.1 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D12.2 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 --ranger starts at the cellar approach with a level 1 ranger.
 --first runs two level 1 fighters against the courtyard frogs.
@@ -67,6 +67,19 @@ def seed(suffix, fields):
 def profile(uid):
     p = b.new_context(viewport={"width": 1450, "height": 980}).new_page()
     p.add_init_script("window.name='" + uid + "'")
+    if first:
+        p.add_init_script("""
+        window.cues=[];window.plays=[];
+        new MutationObserver(records=>{
+          for(const rec of records)for(const tag of rec.addedNodes)
+            if(tag.classList?.contains('combat-impact'))cues.push(tag.textContent);
+        }).observe(document,{childList:true,subtree:true});
+        const start=AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start=function(...args){
+          const value=start.apply(this,args);
+          plays.push([this.buffer.duration,this.context.state]);return value;
+        };
+        """)
     p.set_default_timeout(30000)
     p.on("pageerror", lambda e: print("PAGE ERR", e.stack[:270]))
     p.on("dialog", lambda d: d.accept())
@@ -125,6 +138,7 @@ with sync_playwright() as pw:
                     [pc,first,solo],
                 )
                 if solo:
+                    p.mouse.click(2, 2)
                     p.set_viewport_size({"width":1280,"height":800})
                     p.evaluate("""async()=>{
                       await loadScene('moathouse','dungeon');
@@ -139,6 +153,9 @@ with sync_playwright() as pw:
                         phase=p.evaluate("CB?.phase")
                         if not phase:
                             assert not p.locator("#combat-hud").count()
+                            p.wait_for_timeout(850)
+                            print("solo feedback",p.evaluate("[cues,plays]"))
+                            assert p.evaluate("cues.length>0")
                             print("solo finish",p.evaluate("[curHp(),document.querySelector('#combat-result')?.innerText]"))
                             sys.exit(0)
                         if phase not in ['declare','pc']:continue
@@ -398,6 +415,7 @@ with sync_playwright() as pw:
 
         def fight(group):
             reloaded = False
+            guest_baseline = 0
             for i in range(135):
                 s = state()
                 bt = s["battle"]
@@ -521,6 +539,15 @@ with sync_playwright() as pw:
                         )
                         h.wait_for_selector("#d2 .d2view")
                         assert view(h) == view(f) and state()["battle"] == bt
+                        if first:
+                            h.wait_for_timeout(250)
+                            assert h.evaluate('cues.length===0 && plays.length===0')
+                            # A reloaded browser needs a user gesture for audio.
+                            await_input=h.locator('#d2 .combat-audio-hint')
+                            if await_input.count():
+                                await_input.click()
+                                await_input.wait_for(state='detached', timeout=3000)
+                            guest_baseline=state().get('impactSeq',0)
                         reloaded = True
                         print("PASS reconnect at segment", bt)
                     click(p, "step")
@@ -621,6 +648,17 @@ with sync_playwright() as pw:
             print("end", state()["log"][-8:])
             if first:
                 assert not state()["battle"]
+                f.wait_for_timeout(850)
+                received=f.evaluate('cues')
+                expected=['MISS' if not v['n'] else 'HIT −'+str(v['n']) if v['n']>0 else '+'+str(-v['n'])+' HP' for v in state()['impacts']]
+                print('leader feedback',received,f.evaluate('plays'))
+                print('guest feedback',h.evaluate('[cues,plays]'))
+                assert len(received)==state()['impactSeq']
+                guest=h.evaluate('cues')
+                assert len(guest)==len(received)-guest_baseline
+                assert f.evaluate("plays.length") == len(received)
+                assert h.evaluate("plays.length") == len(guest)
+                if len(received)<=32:assert sorted(received)==sorted(expected)
                 print("PASS first level",group,[(x["name"],x["hp"],x["xp"],x["defeats"]) for x in state()["heroes"]])
                 return
             assert not state()["battle"] and all(
