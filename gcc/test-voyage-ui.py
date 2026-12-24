@@ -1,4 +1,4 @@
-"""V18 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
+"""V19 isolated Chromium playthrough. Run from gcc with Python Playwright and Chromium installed.
 The fleet persistence boundary is in memory. Map routing, calendar, weather, economy
 and all dialog interactions use the shipped modules. Fix rolls to avoid encounters.
 """
@@ -25,6 +25,8 @@ with sync_playwright() as pw:
         src = html[html.index('function ' + fn + '('):]
         end = '}\n' if fn == 'hexIdStr' else '\n}'
         p.add_script_tag(content=src[:src.index(end) + len(end)])
+    for module in ['gcc-encounter-data','adnd-bestiary','osric-wilderness','gcc-encounters','gcc-voyage-encounters']:
+        p.add_script_tag(path=module+'.js')
     for n in ['landmarks', 'regions', 'terrain', 'world-rivers', 'world-roads', 'paths', 'seafaring', 'time', 'weather', 'weather-tables', 'land-weather', 'climate', 'voyage-mmo', 'ship-stores', 'ports', 'ship-economy', 'rng','subhex-data', 'voyage-map', 'voyage', 'finance', 'voyage-finance', 'voyage-cargo']:
         p.add_script_tag(path='gcc-' + n + '.js')
     p.add_script_tag(content="""
@@ -229,6 +231,7 @@ with sync_playwright() as pw:
     click('[data-tab=route]')
     assert not p.is_visible('#ve-addleg') and not p.is_visible('#ve-start')
     click('[data-tab=voyage]')
+    assert 'Velverdyva' in read('#ve-strip')
     assert '3/3 watches' in read('#ve-strip') and '14 / 14 / 14' in read('#ve-strip')
     assert not p.locator('#vh-gm').count()
     if os.getenv('GM_EVENTS'):
@@ -239,12 +242,19 @@ with sync_playwright() as pw:
         click('#vh-gm')
         p.select_option('#vt-water','lake')
         assert p.is_disabled('#vt-live')
+        assert 'Nyr Dyv' in read('#vt-area')
+        p.select_option('#vt-choice','Lake patrol warship')
+        click('#vt-practice')
+        assert 'Lake patrol warship' in read('#vt-result')
         p.select_option('#vt-choice','Lake monster')
         click('#vt-practice')
         click('#vt-result [data-contact=fight]')
         assert 'Battle joined' in read('#vt-result')
         assert original==ev('JSON.stringify(GCCVoyage.state.voyage)')
         p.select_option('#vt-water','river')
+        p.select_option('#vt-choice','Fish, giant pike')
+        click('#vt-practice')
+        assert 'OSRIC' in read('#vt-result') and 'AC 5' in read('#vt-result'), read('#vt-result')
         p.select_option('#vt-choice','Log jam')
         click('#vt-live')
         assert 'GM selection' in read('#ve-strip') and 'Log jam' in read('#ve-helm-footer')
@@ -258,11 +268,25 @@ with sync_playwright() as pw:
         assert ev('!GCCVoyage.state.voyage.pendingEncounter && GCCVoyage.state.voyage.dayNumber===2')
         assert original==ev('GCCVoyage.state.voyage.stores.rations')
         print('resolved',read('#ve-feedback'))
+        click('#vh-gm')
+        p.select_option('#vt-choice','Fish, giant pike')
+        click('#vt-live')
+        saved=ev('JSON.stringify(GCCVoyage.state.voyage.pendingEncounter.greyhawk.profile)')
+        ev('()=>{GCCFleet.active=JSON.parse(JSON.stringify(GCCFleet.active));GCCVoyage.restoreShip(GCCFleet.active)}')
+        assert saved==ev('JSON.stringify(GCCVoyage.state.voyage.pendingEncounter.greyhawk.profile)')
+        assert 'AC 5' in read('#ve-helm-footer') and '6 encountered' in read('#ve-helm-footer')
+        print('saved OSRIC contact',read('#ve-helm-footer'))
+        click('[data-contact=pass]')
+        assert ev('GCCVoyage.state.voyage.dayNumber===3 && GCCVoyage.state.voyage.stores.rations===540')
     elif os.getenv('CONTACT'):
         ev('()=>{Math.random=()=>0.01}')
         click('#vh-until')
         assert ev('GCCVoyage.state.voyage.dayNumber===2 && !!GCCVoyage.state.voyage.pendingEncounter')
         print('contact',read('#ve-helm-footer'))
+        assert 'Rhennee barges' in read('#ve-helm-footer')
+        assert ev('GCCVoyage.state.voyage.pendingEncounter.count===7')
+        click('#ve-helm-footer details summary')
+        assert 'Greyhawk d100 2' in read('#ve-helm-footer')
         assert not p.is_visible('#vh-until')
         click('[data-contact=deter]')
         ev('()=>{Math.random=()=>0.69}')
@@ -282,6 +306,7 @@ with sync_playwright() as pw:
         p.wait_for_selector('#vh-pause',state='detached',timeout=15000)
         print('stop',read('#ve-feedback'))
     check_layout('end')
+    assert 'Nyr Dyv' in read('#ve-strip'),read('#ve-strip')
     assert p.is_visible('#vh-end') and not p.is_visible('#vh-until')
     assert ev("!document.querySelector('.voyage-route') && !!document.querySelector('.voyage-trail')")
     p.set_viewport_size({'width': 390, 'height': 844})

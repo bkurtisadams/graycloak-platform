@@ -465,13 +465,17 @@
           { n:'Log jam' },
         ],
       };
-    const encounters=water=>(ENC[water]||ENC.coastal).map(item=>item.n);
+    function encounters(water,travel){
+      const list=(ENC[water]||ENC.coastal).map(item=>item.n);
+      const tables=root.GCCVoyageEncounters;
+      return tables?[...new Set([...tables.choices(tables.context(water,travel)),...list])]:list;
+    }
     function checkEncounter(waterType, weather,perWatch,selection){
       const thresholds = { coastal:2, openWater:1, lake:3, river:3 };
       const threshold = perWatch ?? (thresholds[waterType] || 2);
       if (!selection && rollD(20) > threshold) return null;
       const list = ENC[waterType] || ENC.coastal;
-      const enc = selection?list.find(item=>item.n===selection):list[Math.floor(random()*list.length)];
+      const enc = selection?.info?selection:selection?list.find(item=>item.n===selection):list[Math.floor(random()*list.length)];
       if(!enc)throw Error('Choose an encounter for this water type.');
       // RAW encounter range: surface vessels are first spotted at maximum
       // visibility (crow's nest: clear 9 mi, cloudy 3, gale 2, hurricane 1,
@@ -479,7 +483,7 @@
       // makes evasion meaningful. Only creatures that can approach submerged
       // appear close: 6d4" = 60–240 yds. (Was a flat d6×10 yds — boarding
       // range — for everything.)
-      const vessel = /pirate|vessel|squadron|ship|smuggler|bandit|patrol|raft|convoy|fleet|traders|barge|ferry|fishermen/i.test(enc.n);
+      const vessel = enc.regional || /pirate|vessel|squadron|ship|smuggler|bandit|patrol|raft|convoy|fleet|traders|barge|ferry|fishermen/i.test(enc.n);
       let distance;
       if (vessel || (perWatch && /stranded|sailors|toll|hermit|wreck/i.test(enc.n))){
         const w = Number(weather?.wind?.speed || 0);
@@ -494,7 +498,7 @@
       } else {
         distance = `${rollDN(6,4)*10} yds`;
       }
-      return { name:enc.n, hostile:!!enc.h, distance, vessel };
+      return { name:enc.n, hostile:!!enc.h, distance, vessel, ...(enc.info?{greyhawk:enc.info}:{}) };
     }
 
     // Seafaring evasion table (abridged): base 80%, open water −50%,
@@ -520,16 +524,19 @@
 
     // Campaign contacts use independent watches. Pause at the first actionable
     // sighting. The standalone simulator keeps its original encounter dialog.
-    function watch(waterType,weather,events=[],selection){
+    function watch(waterType,weather,events=[],selection,travel){
+      const tables=root.GCCVoyageEncounters;
+      const ctx=tables?.context(waterType,travel);
       const count={lake:3,river:3,coastal:2,openWater:1}[waterType]||2;
       for(let i=1;i<=count;i++){
         const roll=selection?null:rollD(20);
         const hit=selection||roll===1;
-        events.push({type:'watch',watch:i,checks:count,roll,waterType,
+        events.push({type:'watch',watch:i,checks:count,roll,waterType,area:ctx?.area||'',
           text:(selection?'GM selection':`Watch ${i}/${count} · d20 ${roll}`)+(hit?' · encounter':' · clear')});
         if(!hit)continue;
         const table=ENC[waterType]||ENC.coastal;
-        const choice=selection||table[Math.floor(random()*table.length)].n;
+        const choice=ctx?tables.pick(ctx,table,selection,rollD):selection||table[Math.floor(random()*table.length)].n;
+        if(ctx)events.push({type:'table',text:choice.info.trace});
         const contact=checkEncounter(waterType,weather,1,choice);
         if(contact)return {...contact,watch:i,checks:count,forced:!!selection};
       }
@@ -551,12 +558,12 @@
         hex:v.lastWeather?.hex||'',speedInfo:{...speedInfo},turn:0,
         target:Math.min(19,Math.max(1,Number(v.navSkill||12)+Number(v.crewMod||0)))};
       const vessel=enc.vessel&&!/on shore/i.test(enc.name);
-      const people=vessel||/elves|merfolk|hermit|sailors|toll|nixies|bandits/i.test(enc.name);
+      const people=vessel||/elves|merfolk|hermit|sailors|toll|nixie|bandits|triton|merman|locathah|sahuagin/i.test(enc.name);
       const reaction=rollDN(2,6);
       const hostile=enc.hostile || (reaction<=3 && !/stranded|needing aid/i.test(enc.name));
       const attitude=hostile?'Hostile':reaction>=10?'Friendly':reaction<=6?'Wary':'Neutral';
-      const count=enc.name.includes('1d4+1')?rollD(4)+1:enc.name.includes('2d6')?rollDN(2,6):null;
-      const name=enc.name.replace(/ \(.*ships\)$/,'')+(count?' · '+count+' ships':'');
+      const count=enc.greyhawk?.ships||(enc.name.includes('1d4+1')?rollD(4)+1:enc.name.includes('2d6')?rollDN(2,6):null);
+      const name=enc.name.replace(/ \(.*ships\)$/,'')+(count?' · '+count+(enc.greyhawk?.ships?'':' ships'):'');
       const range=parseFloat(enc.distance)*(enc.distance.endsWith('mi')?1760:1);
       return {...enc,name,vessel,people,reaction,attitude,hostile,count,range,day:v.dayNumber,
         date:v.currentDate,waterType,phase:'sighted',turn:0,speedInfo:{...speedInfo},
@@ -853,7 +860,7 @@
     // Resolve one day on the caller's draft. No state is retained between
     // calls. The host supplies the date and observed weather and commits
     // the returned events and repair estimates only after a successful step.
-    async function sailDay(v, { weather, weatherText, riverAt, travel, appraisal, persistent=false, selection, chooseEncounter=()=>1 }){
+    async function sailDay(v, { weather, weatherText, riverAt, travel, appraisal, persistent=false, selection, encounterArea=travel, chooseEncounter=()=>1 }){
       if (v.finished || v.shipSank || v.pendingEncounter || v.hullCurrent <= 0 ||
           (v.crewRequired && v.crewAboard * 2 < v.crewRequired)) return null;
       const leg = v.legs[v.currentLegIdx];
@@ -881,7 +888,7 @@
       // Encounters are checked whether or not the ship makes way — a becalmed
       // ship is still on the water (DMG daily encounter checks).
       let engaged = false;
-      const enc = persistent?watch(waterType,weather,events,selection):checkEncounter(waterType,weather);
+      const enc = persistent?watch(waterType,weather,events,selection,encounterArea):checkEncounter(waterType,weather);
       if (enc&&!persistent){
         if (enc.hostile){
           const choice = await chooseEncounter(enc);

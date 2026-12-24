@@ -130,3 +130,17 @@ test('escape and surrender yield the V9 results and never spend another day',()=
   assert.equal(GCCSeafaring.resolveBattle(v,outcome,damage,losses),false);
   assert.equal(v.dayNumber,1);
 });
+test('OSRIC creature groups retain AC and the full number across at most 12 counters',()=>{
+  const b=start({},{name:'Nixie',people:true,vessel:false,greyhawk:{creature:true,profile:{id:'nixie',number:51,ac:7}}});
+  assert.equal(b.units.length,13);
+  assert.equal(b.units.slice(1).reduce((n,u)=>n+u.members,0),51);
+  assert.ok(b.units.slice(1).every(u=>u.ac===7&&u.kind==='beast'&&u.osricId==='nixie'));
+  const [p,t]=b.units,need=shot(b,p,t,'bow').need;
+  t.ac=4;
+  assert.equal(shot(b,p,t,'bow').need,need+3);
+});
+test('wilderness pirate numbers are people, not ship counts',()=>{
+  const b=start({},{name:'Pirate vessel',greyhawk:{creature:false,profile:{id:'buccaneer-pirate',number:175}}});
+  assert.equal(b.units.length,2);
+  assert.equal(b.units[1].kind,'raider');
+});

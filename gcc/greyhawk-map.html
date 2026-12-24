@@ -1094,7 +1094,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="adnd-bestiary.js?v=3936f5f6"></script>
 <script src="osric-wilderness.js?v=5dd79452"></script>
-<script src="gcc-encounters.js?v=192600"></script>
+<script src="gcc-encounters.js?v=917cc309"></script>
 <script src="gcc-travel-storage.js?v=194200"></script>
 <script src="gcc-flight.js?v=192600"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
@@ -1143,14 +1143,15 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 #gh-field select{background:#151310;color:inherit;padding:7px;border:1px solid #725939}
 #gh-field .pair:last-child{position:sticky;bottom:0;background:#201d19;padding:5px 0}
 </style>
-<script src="gcc-seafaring.js?v=c6073c58"></script>
+<script src="gcc-voyage-encounters.js?v=6ff0f11b"></script>
+<script src="gcc-seafaring.js?v=48835357"></script>
 <script src="gcc-ports.js?v=42f6a2eb"></script>
 <script src="gcc-ship-economy.js?v=aea709e7"></script>
 <script src="gcc-campaign-ships.js?v=26c84f84"></script>
-<script src="gcc-voyage-mmo.js?v=a0b3fd92"></script>
+<script src="gcc-voyage-mmo.js?v=462e202c"></script>
 <script src="gcc-ship-stores.js?v=f44cedf0"></script>
 <script src="gcc-voyage-map.js?v=32c81b80"></script>
-<script src="gcc-voyage.js?v=50ac99f3"></script>
+<script src="gcc-voyage.js?v=0799f519"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
 <script src="gcc-subhex-edit.js?v=1890"></script>
 <script src="gcc-subhex-view.js?v=1888"></script>
@@ -1500,6 +1501,7 @@ function waterTypeAtHex(col, row){
   const terrain = getHexTerrain(col, row);
   if (terrain === 'swamp') return 'marsh';
   if (terrain === 'water_fresh' || terrain === 'water_inland_sea') return 'lake';
+  if (terrain === 'water' && window.GCCVoyageEncounters?.lakeAt(col,row)) return 'lake';
   if (String(terrain).startsWith('water')) return 'sea';
   return null;
 }

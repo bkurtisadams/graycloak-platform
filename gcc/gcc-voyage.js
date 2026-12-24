@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.32.0 — Voyage V18, encounter watches and decisions
+// gcc-voyage.js v0.33.0 — Voyage V19, Greyhawk waterways and OSRIC encounters
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.32.0 loaded');
+  LOG('gcc-voyage.js v0.33.0 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -397,7 +397,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.32.0';
+  const VOYAGE_VERSION = '0.33.0';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -3131,7 +3131,7 @@
     const end=checks.at(-1);
     const label=end.roll==null?'GM selection · no d20 rolled':
       `${checks.length}/${end.checks} watches · d20 ${checks.map(x=>x.roll).join(' / ')} · ${end.roll===1?'Encounter':'Clear'}`;
-    return `<div class="ve-brief" title="Each watch has a 1 in 20 chance. Stop on the first 1.">Checks · ${esc(waterTypeLabel(end.waterType))}<br>${esc(label)}</div>`;
+    return `<div class="ve-brief" title="Each watch has a 1 in 20 chance. Stop on the first 1.">Checks · ${esc(end.area||waterTypeLabel(end.waterType))}<br>${esc(label)}</div>`;
   }
 
   function dayCardHTML(e, isLatest){
@@ -3227,7 +3227,11 @@
   function decisionHTML(v){
     const c=v.pendingEncounter;
     const phase={event:'Event',sighted:'Sighted',pursued:'Under pursuit',chasing:'Pursuing',alongside:'Close contact',truce:'Truce'}[c.phase];
-    const details=[c.attitude,waterTypeLabel(c.waterType),c.hex,c.kind?c.distance:rules.contactRange(c),
+    const profile=c.greyhawk?.profile;
+    const stats=profile?[profile.name,profile.number!=null?(profile.number+' '+(c.vessel?'people':'encountered')):null,
+      profile.ac!=null?'AC '+profile.ac:null,profile.hd?'HD '+profile.hd:profile.hp?'HP '+profile.hp:null,profile.damage?'Damage '+profile.damage:null,
+      profile.page?'p. '+profile.page:null].filter(Boolean).join(' · '):'';
+    const details=[c.attitude,c.greyhawk?.area||waterTypeLabel(c.waterType),c.hex,c.kind?c.distance:rules.contactRange(c),
       c.turn?'Chase '+c.turn+'/3':c.forced?'GM selection':'Watch '+c.watch+'/'+c.checks];
     const help={
       obstruction:'Take the cautious route for half progress or roll d20 against '+c.target+'. Failure costs all progress today.',
@@ -3238,6 +3242,7 @@
     return `<b>${esc(phase)} · ${esc(c.name)}</b>
       <div style="font:14px/1.4 system-ui;margin:4px 0;color:#e6c88e">${esc(details.filter(Boolean).join(' · '))}
       ${last && (c.turn||c.hailed||c.driven)?'<br>'+esc(last.text):''}</div>
+      ${c.greyhawk?`<details class="ve-secondary"><summary>${stats?'OSRIC · '+esc(stats):'Encounter table'}</summary>${esc(c.greyhawk.trace)}${c.vessel&&profile?'<br>Wilderness numbers describe the whole group. Naval combat uses ship complements.':''}</details>`:''}
       <div style="font:14px/1.4 system-ui;margin-bottom:6px">${esc(help[c.kind]||'Each chase exchange costs 10% of the day, up to three. Battle uses the day.')}</div>
       <div class="btnrow">${rules.contactOptions(v).map(([key,label])=>
         '<button class="ve-btn" data-contact="'+key+'">'+esc(label)+'</button>').join('')}</div>`;
@@ -3293,7 +3298,7 @@
       if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Ship Settings to retry or reload.');
     };
     try{
-      const board=await import('./gcc-naval-board.js?v=185db254');
+      const board=await import('./gcc-naval-board.js?v=8b2a68cc');
       await requireCurrent();
       if(document.getElementById('naval'))return;
       const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
@@ -3367,14 +3372,16 @@
       !sailing&&!advancing&&!v.pendingEncounter&&!v.finished&&!v.shipSank&&!fleet.blocked();
     if(!valid())return;
     const day=v.dayNumber;
-    const current=passage(v.legs[v.currentLegIdx],v).at(v.milesOnLeg).waterType;
+    const reach=passage(v.legs[v.currentLegIdx],v).at(v.milesOnLeg);
+    const current=reach.waterType;
+    const areaFor=w=>w===current?reach:w==='lake'?{lakeName:'Nyr Dyv'}:w==='river'?{riverName:'Velverdyva'}:{};
     const d=document.createElement('dialog');
     d.id='vh-tests';
     d.style.cssText='width:min(390px,85vw);max-height:80vh;overflow:auto;background:#20170e;color:#f4e4b8;border:1px solid #ad833d;border-radius:8px;font:15px/1.4 system-ui;';
     d.innerHTML=`<style>#vh-tests :is(button,select){background:#362816;color:#ffdf99;border:1px solid #926e40;border-radius:5px;min-height:38px;padding:6px;font:inherit;cursor:pointer;margin:4px 2px;max-width:100%}#vh-tests select{width:97%}#vh-tests button:disabled{opacity:.45;cursor:default}</style>
       <button style="float:right" id="vt-close">Close</button><h3>GM encounter tools</h3>
       <label>Water<select id="vt-water">${['river','lake','coastal','openWater'].map(k=>`<option value="${k}">${esc(waterTypeLabel(k))}</option>`).join('')}</select></label>
-      <label>Encounter<select id="vt-choice"></select></label>
+      <div id="vt-area"></div><label>Encounter<select id="vt-choice"></select></label>
       <p>Practice with a sample ship in fair weather. Choices and rolls stay here. Practice ends when battle begins.</p>
       <button id="vt-practice">Run practice</button>
       <div role="status" id="vt-result"></div>
@@ -3385,7 +3392,9 @@
     const water=get('water'),choice=get('choice'),output=get('result');
     water.value=current;
     function populate(){
-      choice.replaceChildren(...rules.encounters(water.value).map(n=>new Option(n,n)));
+      const area=areaFor(water.value);
+      get('area').textContent=window.GCCVoyageEncounters?.context(water.value,area).area||'';
+      choice.replaceChildren(...rules.encounters(water.value,area).map(n=>new Option(n,n)));
       output.replaceChildren();
       get('live').disabled=water.value!==current||!!stores?.shortage(v)||!!(v.crewRequired&&v.crewAboard*2<v.crewRequired);
     }
@@ -3397,7 +3406,7 @@
       const sample={legs:[{distance:1000,waterType:water.value}],currentLegIdx:0,milesOnLeg:0,
         totalDistance:1000,distanceCovered:0,dayNumber:1,currentDate:'Practice',hullMax:34,hullCurrent:34,
         crewAboard:20,crewRequired:20,stores:{rations:200},navSkill:12,crewMod:0,dailySail:35,log:[{events:[]}]};
-      const result=await rules.sailDay(sample,{persistent:true,selection:choice.value,weather:{wind:{speed:25},sky:'Clear',hex:'Practice'}});
+      const result=await rules.sailDay(sample,{persistent:true,selection:choice.value,encounterArea:areaFor(water.value),weather:{wind:{speed:25},sky:'Clear',hex:'Practice'}});
       function show(turn){
         sample.log[0].events.push(...turn.events);
         if(sample.pendingEncounter?.phase==='battle'){output.textContent='Battle joined. Practice complete.';return;}
@@ -3412,7 +3421,7 @@
     };
     get('live').onclick=async()=>{
       const name=choice.value;
-      if(!valid()||water.value!==current||!rules.encounters(current).includes(name))return;
+      if(!valid()||water.value!==current||!rules.encounters(current,reach).includes(name))return;
       d.close();
       if(!await confirmDialog('Advance the campaign ship?',name+' replaces the next encounter roll. This spends a sailing day, including provisions, wages and weather. The result is saved.',{danger:true,okText:'Sail 1 Day'}))return;
       if(valid()&&v.dayNumber===day&&state.active&&state.activeTab==='voyage')await advanceDay(name);
@@ -3566,7 +3575,7 @@
   // this pane holds completed/discarded voyages only.
   function archiveWatches(record){
     const rows=(record.log||[]).map(day=>{
-      const entries=(day.events||[]).filter(e=>['watch','encounter'].includes(e.type));
+      const entries=(day.events||[]).filter(e=>['watch','table','encounter'].includes(e.type));
       return entries.length?`<p><b>Day ${esc(day.day)} · ${esc(day.date)}</b><br>${entries.map(e=>esc(e.text)).join('<br>')}</p>`:'';
     }).join('');
     return rows?`<details class="ve-secondary"><summary>Checks & encounters</summary>${rows}</details>`:'';

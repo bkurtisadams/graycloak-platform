@@ -1135,6 +1135,7 @@
     checkParty,hexHasWater,
     contextFor,
     lookupMonster,
+    statsFromBestiary,
     rollDice,           // exposed for testing
     REGION_TABLE_KEY,   // exposed for inspection
     TERRAIN_TO_DMG,     // exposed for inspection

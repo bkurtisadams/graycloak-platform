@@ -15,6 +15,8 @@ for(const fn of ['darleneToInternal','hexIdStr','darleneColLabel','darleneDiagon
 }
 for(const f of ['landmarks','regions','terrain','world-rivers','world-roads','paths','seafaring','time','weather','weather-tables','land-weather','climate','voyage-mmo'])
   vm.runInContext(read('gcc-'+f+'.js'),ctx);
+for(const f of ['gcc-encounter-data','adnd-bestiary','osric-wilderness','gcc-encounters','gcc-voyage-encounters'])
+  vm.runInContext(read(f+'.js'),ctx);
 ctx.GH_CALENDAR=ctx.GHWeatherTables;
 const m=ctx.GCCVoyageMMO,sea=ctx.GCCSeafaring,weather=ctx.GHLandWeather;
 const a=ctx.darleneToInternal('P4-95'),b=ctx.darleneToInternal('H4-89');
@@ -175,4 +177,63 @@ test('time spent on an obstacle reduces both sail progress and downstream drift'
   assert.equal(rules.respond(v,'detour',{travel}).miles,25.5);
   assert.equal(v.dayNumber,1);
   assert.equal(v.distanceCovered,25.5);
+});
+
+const tables=ctx.GCCVoyageEncounters;
+test('the Dyvers route changes from the river to the lake and back in either direction',()=>{
+  const course=m.passage(leg,p);
+  assert.equal(tables.context('river',course.at(0)).area,'Velverdyva');
+  assert.equal(tables.context('lake',course.at(270)).area,'Nyr Dyv');
+  assert.equal(tables.context('lake',course.at(310)).area,'Nyr Dyv');
+  const back=m.passage({...leg,path:[...path].reverse()},p);
+  assert.equal(tables.context('lake',back.at(0)).area,'Nyr Dyv');
+  assert.equal(tables.context('river',back.at(90)).area,'Velverdyva');
+});
+test('stock lake basins use inland movement, never the salt water table',()=>{
+  for(const [col,row,name] of [[59,24,'Whyestil Lake'],[37,25,'Lake Quag'],[60,44,'Nyr Dyv']]){
+    assert.equal(tables.lakeAt(col,row),name);
+    assert.equal(tables.context('lake',{hex:{col,row}}).area,name);
+  }
+  for(const dest of ['X3-77','Q3-73','R3-80','D4-86']){
+    const way=m.route(b,ctx.darleneToInternal(dest),p);
+    assert.ok(way?.length>1);
+    for(let i=1;i<way.length;i++)assert.notEqual(ctx.shipStepAt(way,i,p.vessel).water,'sea',dest);
+  }
+});
+test('all regional percentiles dispatch through the existing geographic tables',()=>{
+  for(const [water,area,special] of [['river',{riverName:'Selintan'},20],['lake',{lakeName:'Nyr Dyv'},80],['coastal',{},40],['openWater',{},40]]){
+    const region=tables.context(water,area);
+    let count=0;
+    for(let i=1;i<=100;i++){
+      let first=true;
+      const e=tables.pick(region,[{n:'Log jam'}],null,()=>{if(first){first=false;return i;}return 1});
+      assert.ok(e.n);
+      if(e.regional)count++;
+      if(water==='lake'&&i===51)assert.equal(e.n,'Pirate vessel');
+      if(water==='lake'&&i===61)assert.equal(e.info.ships,7);
+    }
+    assert.equal(count,special);
+  }
+  assert.equal(tables.context('river',{riverName:'Javan'}).table.length,0);
+  assert.equal(tables.context('lake',{lakeName:'Other lake'}).table.length,0);
+});
+test('OSRIC water table uses bank terrain and persists actual number encountered',()=>{
+  const region=tables.context('river',{riverName:'Velverdyva',hex:a});
+  const dice=[99,1,12,6];
+  const e=tables.pick(region,[{n:'Crocodiles'}],null,()=>dice.shift());
+  assert.equal(e.info.profile.id,'fish-giant-giant-pike');
+  assert.equal(e.info.profile.number,6);
+  assert.equal(e.info.profile.ac,5);
+  assert.match(e.info.trace,/OSRIC plains water d20 12/);
+  assert.equal(tables.context('river',{hex:path[3]}).terrain,'forest');
+  assert.deepEqual(JSON.parse(JSON.stringify(e.info)).profile.number,6);
+});
+test('GM tables cover the current area and the marine fallback has real stat blocks',()=>{
+  const rules=sea.createRules(()=>.5);
+  assert.ok(rules.encounters('river',{riverName:'Veng'}).includes('Rhennee barges'));
+  assert.ok(!rules.encounters('river',{riverName:'Javan'}).includes('Rhennee barges'));
+  for(const water of ['coastal','openWater']){
+    const region=tables.context(water);
+    for(const [,name] of region.creatures)assert.ok(tables.pick(region,[],name,()=>1).info.profile?.id,name);
+  }
 });

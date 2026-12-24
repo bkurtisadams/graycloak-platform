@@ -34,15 +34,24 @@ export function create(v,name){
   Object.assign(p,{max:v.hullMax,full:v.crewRequired||p.crew,mast:!!v.brokenMast,leak:!!v.leaking,
     quality:v.quality??'average',rate:globalThis.GCCVoyageMMO?.classes?.[v.shipId]|| (galley?'galley_large':small?'small_boat':'merchant_small'),
     oars:!!v.dailyOar,catapult:galley||['longship','merchantman'].includes(v.shipId)});
-  const wind=v.lastWeather?.wind||{},n=Math.max(1,Math.min(12,c.count||(/squadron/i.test(c.name)?3:1)));
+  // Group water creatures above the board limit. A population is never a ship count.
+  const profile=c.greyhawk?.creature?c.greyhawk.profile:null;
+  const members=profile?.number||1;
+  const wind=v.lastWeather?.wind||{},n=Math.max(1,Math.min(12,profile?members:c.count||(/squadron/i.test(c.name)?3:1)));
   const b={water:c.waterType,precipitation:v.lastWeather?.precipitation||{},round:1,units:[p],log:[],river,hex:c.hex||'',startHull:p.hull,startCrew:p.crew,
     startRange:c.range??300,wind:{direction:wind.direction||'N',speed:Number(wind.speed)||0},heroes:[],outcome:null};
   for(let i=0;i<n;i++){
     const r=(i%2?1:-1)*Math.ceil((i%7)/2)||0,q=p.q+distance+Math.max(0,-r)+Math.floor(i/7)*2;
-    const shore=/on shore|toll collectors/i.test(c.name),beast=!shore&&!c.vessel&&!c.people&&!/pirate|ship|vessel|barge|raft|fleet/i.test(c.name);
+    const shore=/on shore|toll collectors/i.test(c.name),beast=!!profile||(!shore&&!c.vessel&&!c.people&&!/pirate|ship|vessel|barge|raft|fleet/i.test(c.name));
     const foe=unit(c.name.split(' · ')[0]+(n>1?' '+(i+1):''),q,shore?-4:r,180,
       beast?16:shore?1:river?10:16,beast?1:river?8:12,shore?'shore':beast?'beast':'raider');
     Object.assign(foe,{oars:true,rate:'galley_small',catapult:!river&&i%3===1});
+    if(profile){
+      foe.osricId=profile.id;
+      foe.members=Math.floor(members/n)+(i<members%n?1:0);
+      if(foe.members>1)foe.name+=' ×'+foe.members;
+      if(Number.isInteger(profile.ac))foe.ac=profile.ac;
+    }
     b.units.push(foe);
   }
   if(!v.crewRequired)log(b,'Untracked complement · using '+p.crew+' hands for this fight.');
@@ -98,7 +107,7 @@ export function shot(b,a,t,key){
   const mod=key==='bow'?(yards>120?-5:yards>60?-2:0):
     (key==='bolt'?4:0)+(motion?motion>4?-5:-3:3)+(t.max>=20?4:2)+
     (b.wind.speed>=55?-4:b.wind.speed>=32?-2:b.wind.speed<5?1:0);
-  const ac=key==='stone'?(t.kind==='galley'?5:0):key==='bolt'?10:7;
+  const ac=Number.isInteger(t.ac)?t.ac:key==='stone'?(t.kind==='galley'?5:0):key==='bolt'?10:7;
   const need=resolveAttackTarget({linearThac0:18,armorClass:ac,rollModifier:mod}).requiredRoll;
   return {why,need:Math.min(20,Math.max(2,need))};
 }

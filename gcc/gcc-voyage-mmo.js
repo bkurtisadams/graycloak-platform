@@ -108,7 +108,7 @@
       const i=index(miles),s=steps[i];
       const waterType=s.water==='sea'?(leg.waterType==='openWater'?'openWater':'coastal'):
         s.water==='lake'?'lake':'river';
-      return {...s,hex:leg.path[i+(leg.span && miles===0 && leg.span>steps[0].end+1e-9?1:0)],waterType,progress};
+      return {...s,nextHex:leg.path[i+1],hex:leg.path[i+(leg.span && miles===0 && leg.span>steps[0].end+1e-9?1:0)],waterType,progress};
     }
     return {at,estimate,forecast};
   }
