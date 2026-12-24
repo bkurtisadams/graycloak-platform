@@ -1,4 +1,4 @@
-// gcc-hex-edit.js v1.9.0 — M2 map site search and editing safeguards
+// gcc-hex-edit.js v1.10.0 — M3 terrain and path tools
 // v1.8.5: opening the editor puts back landmarks deleted at 30 miles that the 3-mile map still has as a named feature
 //   (gcc-subhex-edit.js v0.8.0); placing a landmark with no 3-mile pin pins it to the subhex clicked when that subhex has no feature.
 // v1.8.4: moving a landmark to another hex moves its 3-mile pin to the subhex clicked (the old one stayed behind); a New landmark
@@ -698,6 +698,12 @@
     // Paint tab wiring
     p.querySelectorAll('.he-swatch').forEach(sw =>
       sw.onclick = () => setPaintTerrain(sw.dataset.terrain));
+    p.querySelector('#he-sample').onclick=()=>{
+      if(state.sampling)return setPaintTerrain(state.paintTerrain);
+      state.sampling=true;
+      p.querySelector('#he-sample').setAttribute('aria-pressed','true');
+      p.querySelector('#he-paint-status').textContent='Click a world hex to copy terrain. Esc cancels.';
+    };
     p.querySelector('#he-paint-export').onclick = onPaintExport;
     p.querySelector('#he-paint-reset').onclick  = onPaintReset;
     const opacityInput = p.querySelector('#he-opacity');
@@ -812,6 +818,8 @@
     // full labels live in TERRAIN[id].label and show in the hover readout.
     const types = [
       { id:'plains',           short:'Plains'    },
+      { id:'clear',            short:'Clear'     },
+      { id:'forest',           short:'Forest'    },
       { id:'hardwood',         short:'Hwd Forest'},
       { id:'conifer',          short:'Con Forest'},
       { id:'jungle',           short:'Jungle'    },
@@ -838,7 +846,10 @@
     const pct = Math.round(state.paintOpacity * 100);
     return `
       <div class="he-pane" id="he-pane-paint">
-        <label class="he-lbl">Terrain</label>
+        <div class="m3-world">
+          <button type="button" class="he-btn" id="he-sample" aria-pressed="false">Sample</button>
+          <div id="he-paint-status" role="status">Click or drag to paint</div>
+        </div>
         <div class="he-palette">
           ${swatches}
           <button class="he-swatch he-swatch-erase" data-terrain="__erase" title="Clear paint on clicked hex (reverts to base)"><span class="he-swatch-chip he-swatch-chip-erase">⌫</span><span class="he-swatch-lbl">Erase</span></button>
@@ -850,7 +861,7 @@
             <span class="he-opacity-val" id="he-opacity-val">${pct}%</span>
           </div>
         </div>
-        <div class="he-status" id="he-paint-status">Pick a terrain, then click or drag over hexes.</div>
+
         <div class="he-btns">
           <button class="he-btn" id="he-paint-export">Export</button>
           <button class="he-btn he-danger" id="he-paint-reset">Reset All</button>
@@ -1680,6 +1691,18 @@
       #he-detail .hs-cellcard .hs-btn {font:600 13px system-ui;padding:8px}
       #he-detail .hs-cellcard :is([data-move-site],[data-confirm-move]){color:#241a0a;background:#e4b75f}
       #he-detail .hs-preview {background:#392d1c;padding:9px;border-left:3px solid #e4b75f;color:#ffe3a8}
+      #hex-edit-panel :is(.m3-world,.m3-brush,.m3-trace,.m3-new){font:13px/1.4 system-ui;color:#eddcbb}
+      #hex-edit-panel .m3-world{position:sticky;top:-10px;z-index:1;display:flex;gap:8px;align-items:center;background:#2d2518;padding:8px;margin:-10px -10px 8px}
+      #hex-edit-panel :is(.m3-trace,.m3-brush){display:grid;gap:6px}
+      #hex-edit-panel :is(.m3-trace,.m3-brush) b{font-size:15px;color:#f8d58b;overflow-wrap:anywhere}
+      #hex-edit-panel :is(.m3-new,.m3-brush,.m3-trace) .hs-btn{padding:6px 4px;flex:1;font:600 12px system-ui}
+      #hex-edit-panel :is(.m3-brush,.m3-trace) .hs-btn.on,#hex-edit-panel #he-sample[aria-pressed=true]{background:#edc16c;color:#241807}
+      #hex-edit-panel .m3-trace .hs-btn:disabled{opacity:.52;cursor:default}
+      #hex-edit-panel .hs-acts.m3-new{position:static}
+      #hex-edit-panel .hs-card.hs-pin:not(.m3-brush){position:static}
+      #hex-edit-panel .m3-trace input{font:14px system-ui;padding:7px}
+      #hex-edit-panel [data-trace-error]:empty{display:none}
+      #hex-edit-panel [data-trace-error]{color:#ffcd98}
       #he-detail:empty { display:none; }
       #hex-edit-panel #he-detail:not(:empty) { overflow:auto; min-height:0; flex:1; }
       #hex-edit-panel #he-detail:not(:empty) ~ .he-sub { display:none; }
@@ -1699,6 +1722,7 @@
   }
 
   function setActiveTab(id){
+    if(state.sampling)setPaintTerrain(state.paintTerrain);
     const prev = state.activeTab;
     state.activeTab = id;
     if (!state.panelEl) return;
@@ -2260,6 +2284,8 @@
 
   // ── Paint tab ─────────────────────────────────────────────────────────────
   function setPaintTerrain(t){
+    state.sampling=false;
+    state.panelEl?.querySelector('#he-sample')?.setAttribute('aria-pressed','false');
     state.paintTerrain = t;
     if (!state.panelEl) return;
     state.panelEl.querySelectorAll('.he-swatch').forEach(sw =>
@@ -2268,7 +2294,7 @@
       ? 'Erase'
       : (typeof TERRAIN !== 'undefined' && TERRAIN[t]?.label) || t;
     const el = state.panelEl.querySelector('#he-paint-status');
-    if (el) el.textContent = `Armed: ${label}. Click or drag over hexes.`;
+    if (el) el.textContent = `${label} · 30 mi · Drag to paint or Alt-click to sample.`;
   }
 
   function applyPaintToCell(col, row){
@@ -2288,15 +2314,18 @@
     if (!m) return;
     const hit = mapToHex(m.x, m.y);
     if (!hit) return;
-    const key = `${hit.col}-${hit.row}`;
-    if (key === state.lastPaintKey) return;
-    state.lastPaintKey = key;
-    if (state.paintTerrain === '__erase'){
-      GCCTerrain.clear(hit.col, hit.row);
-    } else {
-      GCCTerrain.set(hit.col, hit.row, state.paintTerrain);
+    const here={Q:hit.col,R:hit.row-Math.floor(hit.col/2)};
+    const prev=state.lastPaintKey;
+    if(prev && prev.Q===here.Q && prev.R===here.R)return;
+    state.lastPaintKey=here;
+    const cells=prev && window.GCCSubhexPaths?GCCSubhexPaths.hexLine(prev,here).slice(1):[here];
+    for(const {Q,R} of cells){
+      const row=R+Math.floor(Q/2);
+      if(row<0||row>=GRID_ROWS||Q<0||Q>=GRID_COLS)continue;
+      if(state.paintTerrain==='__erase')GCCTerrain.clear(Q,row);
+      else GCCTerrain.set(Q,row,state.paintTerrain);
+      applyPaintToCell(Q,row);
     }
-    applyPaintToCell(hit.col, hit.row);
     updatePaintStats();
   }
 
@@ -2311,6 +2340,14 @@
     ev.stopPropagation();
     ev.stopImmediatePropagation();
     ev.preventDefault();
+    if(state.sampling||ev.altKey){
+      const m=screenToMap(ev.clientX,ev.clientY),hit=m&&mapToHex(m.x,m.y);
+      if(!hit)return;
+      const t=getHexTerrain(hit.col,hit.row);
+      if(![...state.panelEl.querySelectorAll('.he-swatch')].some(sw=>sw.dataset.terrain===t))return showToast('No world brush for this terrain.');
+      setPaintTerrain(t);return;
+    }
+    window.GCCMapLayers?.closeStep?.();
     window.GCCMapLayers?.beginStep?.();
     state.paintDragging = true;
     state.lastPaintKey = null;
@@ -2327,6 +2364,7 @@
     if (!state.paintDragging) return;
     state.paintDragging = false;
     window.GCCMapLayers?.endStep?.();
+    window.GCCMapLayers?.closeStep?.();
     state.lastPaintKey = null;
     document.body.classList.remove('he-painting');
   }
@@ -4427,6 +4465,7 @@
   function toggle(){ state.active ? exit() : enter(); }
 
   function onKey(e){
+    if(state.sampling && e.key==='Escape'){setPaintTerrain(state.paintTerrain);e.preventDefault();return;}
     if (e.key === 'Escape'){
       if (state.pfArmed){ pfDisarm(); pfSetStatus('Cancelled.'); e.preventDefault(); return; }
       exit(); return;

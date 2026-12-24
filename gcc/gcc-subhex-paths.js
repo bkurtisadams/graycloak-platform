@@ -1,4 +1,4 @@
-// gcc-subhex-paths.js v2.8.1 — 2026-12-08
+// gcc-subhex-paths.js v2.8.2 — Create a completed trace in one write.
 // v2.8.1: fix — subhexBoundaryInfo counted only 'road' (and the retired 'track') as a road over a 30-mile hex edge, so
 //         a subhex TRAIL gave 30-mile journeys no road speed. Trails count now, and the result says which it is
 //         (roadKind: 'road' | 'trail') so a trail keeps a trail's speed.
@@ -339,7 +339,8 @@
     return best;
   }
 
-  function createPath(kind, name){
+  function createPath(kind, name, initial=[]){
+    if (!Array.isArray(initial) || initial.some((c,i)=>!Number.isInteger(c?.Q)||!Number.isInteger(c?.R)||(i&&!isNeighbor(initial[i-1],c))))return null;
     if (!PATH_KINDS_SET.has(kind) || !name) return null;
     // Dedup guard: refuse to create a second path with the same
     // kind+name. Authoring "Velverdyva (river)" twice is almost
@@ -362,7 +363,7 @@
       tier: kind === 'river' ? 'river' : null,
       name: String(name).trim(),
       notes: '',
-      cells: [],
+      cells: initial.map(({Q,R})=>({Q,R})),
       headwaters: null,
       mouth: null,
       schemaVersion: SCHEMA_VERSION,

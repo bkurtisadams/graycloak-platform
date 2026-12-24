@@ -1,4 +1,4 @@
-// gcc-subhex-edit.js v0.9.0 — Site finder, protected placement and move previews.
+// gcc-subhex-edit.js v0.10.0 — Terrain sampling and staged path drawing.
 // v0.8.0: a 3-mile feature named after a 30-mile landmark is that landmark — placing or naming one moves the landmark to the
 //   feature's hex (bringing it back if it was deleted) and pins it there. Opening the Map Editor does the same for landmarks
 //   already deleted at 30 miles that have a like-named feature.
@@ -43,12 +43,12 @@
   const TIER_LABEL = { stream: 'stream', river: 'river', great_river: 'great river' };
 
   const S = {
-    on: false, tab: 'paint', terrain: 'forest', brush: 3, withRegion: false, pick: false,
+    on: false, tab: 'paint', terrain: 'forest', brush: 1, withRegion: false, pick: false,
     path: null, pathMode: null,            // pathMode: 'draw' | 'split' | 'join'
     feature: null, featureName: '', world: null,
     lake: null, lakeTool: 'add', region: null, regionTool: 'add',
     stroke: null, drag: null, card: null, hover: null, flushT: null, fog: false, fogHide: false,
-    pf: 'all', newOpen: false, xi: 0,
+    pf: 'all', xi: 0,
   };
 
   // ── geometry ──
@@ -130,20 +130,22 @@
   }
   function paintPane(){
     const reg = S.region && SD().getRegion(S.region);
+    if(!reg||reg.terrain!==S.terrain)S.withRegion=false;
     return `
+      <div class="hs-card hs-pin m3-brush">
+        <b>${S.pick?'Click to sample terrain':S.terrain?esc(label(S.terrain)):'Restore base terrain'}</b>
+        <div class="hs-acts">${[1,3,7].map(n=>`<button class="hs-btn${S.brush===n?' on':''}" data-hs-brush="${n}" aria-pressed="${n===S.brush}">${n} wide</button>`).join('')}</div>
+        <div class="hs-acts"><button class="hs-btn${S.pick?' on':''}" data-hs-pick>Sample (P)</button><button class="hs-btn" data-hs-terrain="">Erase paint</button></div>
+        <small data-brush-info>${brushCells({Q:0,R:0}).length} cells per stamp · Alt-click to sample</small>
+      </div>
       <div class="hs-lbl">Terrain</div>
       <div class="hs-grid2">
         ${TERRAINS.filter(t => TERRAIN[t]).map(t => `<button type="button" class="hs-item${S.terrain === t && !S.pick ? ' on' : ''}" data-hs-terrain="${t}">${swatch(t)}<span>${esc(label(t))}</span></button>`).join('')}
-        <button type="button" class="hs-item${S.terrain === null && !S.pick ? ' on' : ''}" data-hs-terrain="">${swatch(null)}<span>Clear · reset</span></button>
       </div>
-      <div class="hs-row"><span class="hs-lbl">Brush</span>
-        ${[1, 3, 7].map(n => `<button type="button" class="hs-btn hs-num${S.brush === n ? ' on' : ''}" data-hs-brush="${n}">${n}</button>`).join('')}
-        <span class="hs-note">cells across</span>
-        <button type="button" class="hs-btn${S.pick ? ' on' : ''}" data-hs-pick title="Click a cell to see its details (P)">⌖ Pick</button></div>
       <div class="hs-lbl">Also paint</div>
       <label class="hs-radio"><input type="radio" name="hs-also" value="0" ${S.withRegion ? '' : 'checked'}> Terrain only</label>
-      <label class="hs-radio"><input type="radio" name="hs-also" value="1" ${S.withRegion ? 'checked' : ''} ${reg ? '' : 'disabled'}> Terrain + region <i>${reg ? '(' + esc(reg.name) + ')' : '(pick one in Regions)'}</i></label>
-      <div class="hs-hint">Click or drag to paint. Right-drag pans. ⌖ Pick (or P) shows a cell's details.</div>`;
+      <label class="hs-radio"><input type="radio" name="hs-also" value="1" ${S.withRegion ? 'checked' : ''} ${reg && reg.terrain===S.terrain ? '' : 'disabled'}> Terrain + region <i>${reg ? '(' + esc(reg.name) + ' · ' + esc(label(reg.terrain)) + ')' : '(pick one in Regions)'}</i></label>
+      <div class="hs-hint">Drag to paint. Erase paint restores the underlying terrain. Use Inspect for cell details.</div>`;
   }
   function pathsInView(){
     const bb = viewBox();
@@ -178,7 +180,55 @@
     toast('Added a ' + kind + ' at Q' + free.Q + ', R' + free.R);
     render();
   }
+  // Keep preview points separate from the shared map until Finish.
+  let trace=null;
+  function traceCells(){
+    const cells=[];
+    for(const c of trace.points){
+      if(!cells.length)cells.push(c);
+      else cells.push(...SP().hexLine(cells.at(-1),c).slice(1));
+    }
+    return cells;
+  }
+  function tracePanel(){
+    const cells=traceCells(), river=trace.kind==='river';
+    return `<div class="hs-card m3-trace">
+      <div class="hs-lbl">Preview · ${esc(trace.kind)}</div>
+      <label class="hs-field">Path name<input data-trace-name value="${esc(trace.name)}" placeholder="Name this ${trace.kind}" autocomplete="off"></label>
+      <small data-trace-error role="status"></small>
+      <div>${trace.points.length} points · ${cells.length} cells · ${Math.max(0,cells.length-1)*3} mi</div>
+      <div>${cells.length?'Click the next bend or destination.':river?'Click the headwaters and draw downstream.':'Click the starting cell on the map.'}</div>
+      ${river?'<small>First point is upstream. Last point is downstream.</small>':''}
+      <button class="hs-btn on" data-trace="finish" ${cells.length<2?'disabled':''}>Finish path</button>
+      <div class="hs-acts"><button class="hs-btn" data-trace="back" ${!cells.length?'disabled':''}>Back one point</button>
+      <button class="hs-btn" data-trace="cancel">Cancel</button></div>
+      <small>Enter to finish · Backspace to step back · Esc to cancel. Publish after finishing.</small>
+    </div>`;
+  }
+  function traceAction(action){
+    if(!trace)return;
+    if(action==='back'){trace.points.pop();render();return;}
+    if(action==='finish'){
+      const cells=traceCells();
+      if(cells.length<2)return toast('Choose at least two different cells.');
+      if(cells.some(c=>!SD().ownerOf(c.Q,c.R)))return toast('The path leaves the map. Back up one point.');
+      trace.name=trace.name.trim();
+      if(!trace.name||SP().findByKindName(trace.kind,trace.name)){
+        host.querySelector('[data-trace-error]').textContent=trace.name?'Name already used. Choose a different name.':'Enter a name to finish.';
+        host.querySelector('[data-trace-name]').focus();return;
+      }
+      const L=window.GCCMapLayers;
+      L?.closeStep?.(); label2('Draw '+trace.name);
+      const p=SP().createPath(trace.kind,trace.name,cells);
+      L?.closeStep?.();
+      if(!p)return toast('Could not save this path. Check the points.');
+      S.path=p.id;
+      toast(p.name+' added to the draft. Publish to share it.');
+    }
+    trace=null;render();
+  }
   function pathsPane(){
+    if(trace)return tracePanel();
     const all = pathsInView(), list = all.filter(p => S.pf === 'all' || p.kind === S.pf);
     const sel = S.path && SP().getPath(S.path);
     const mode = S.pathMode;
@@ -188,10 +238,12 @@
       const what = sel.kind === 'river' ? 'A road or trail crosses it' : 'It crosses a river';
       card = `
       <div class="hs-card hs-pin">
-        <div class="hs-card-title"><b>${esc(sel.name)}</b><span>${esc(kindLabel(sel))} · ${sel.cells.length} cells${a ? ' · ' + esc(parentLabel(a.Q, a.R)) + ' to ' + esc(parentLabel(z.Q, z.R)) : ''}</span></div>
+        <div class="hs-card-title"><b>${esc(sel.name)}</b><span>${esc(kindLabel(sel))} · ${Math.max(0,sel.cells.length-1)*3} mi · ${sel.cells.length} cells${a ? ' · ' + esc(parentLabel(a.Q, a.R)) + ' to ' + esc(parentLabel(z.Q, z.R)) : ''}</span></div>
         ${sel.kind === 'river' ? `<label class="hs-field">Size<select data-hs-tier>${['great_river', 'river', 'stream'].map(t => `<option value="${t}" ${sel.tier === t ? 'selected' : ''}>${TIER_LABEL[t][0].toUpperCase() + TIER_LABEL[t].slice(1)}</option>`).join('')}</select></label>` : ''}
         <div class="hs-acts">
-          <button type="button" class="hs-btn${mode === 'draw' ? ' on' : ''}" data-hs-pact="draw">Draw on</button>
+          <button type="button" class="hs-btn${mode === 'draw' ? ' on' : ''}" data-hs-pact="draw">${mode==='draw'?'Finish extending':'Extend end'}</button>
+          <button class="hs-btn" data-hs-pact="first" ${a?'':'disabled'}>${sel.kind==='river'?'Headwaters':'Show start'}</button>
+          <button class="hs-btn" data-hs-pact="last" ${z?'':'disabled'}>${sel.kind==='river'?'Mouth':'Show end'}</button>
           <button type="button" class="hs-btn" data-hs-pact="rename">Rename</button>
           <button type="button" class="hs-btn" data-hs-pact="reverse">Reverse</button>
           ${sel.kind !== 'river' ? '<button type="button" class="hs-btn" data-hs-pact="snap" title="Run each end on into the town, village or city it serves">Snap ends</button>' : ''}
@@ -224,23 +276,22 @@
     const chips = [['all', 'All'], ['river', 'Rivers'], ['road', 'Roads'], ['trail', 'Trails']];
     return `
       ${card}
+      <div class="hs-acts m3-new">${['road','trail','river'].map(k=>`<button type="button" class="hs-btn" data-hs-new="${k}">+ ${k}</button>`).join('')}</div>
       <div class="hs-bar">
         <div class="hs-chips">${chips.map(([k, l]) => `<button type="button" class="hs-fchip${S.pf === k ? ' on' : ''}" data-hs-filter="${k}">${l}</button>`).join('')}</div>
-        <button type="button" class="hs-btn hs-plus${S.newOpen ? ' on' : ''}" data-hs-newtoggle title="Start a new river, road or trail">+</button>
       </div>
-      ${S.newOpen ? `<div class="hs-acts"><button type="button" class="hs-btn" data-hs-new="river">New river</button><button type="button" class="hs-btn" data-hs-new="road">New road</button><button type="button" class="hs-btn" data-hs-new="trail">New trail</button></div>` : ''}
       <div class="hs-list hs-tight">${list.length ? list.map(p => `
         <button type="button" class="hs-li hs-one${p.id === S.path ? ' on' : ''}" data-hs-path="${esc(p.id)}">
           <svg width="22" height="10" aria-hidden="true"><path d="M1 7 Q7 1 11 5 T21 3" fill="none" stroke="${KIND_COLOR[p.kind] || '#2f5f86'}" stroke-width="3" ${p.kind === 'trail' ? 'stroke-dasharray="4 3"' : ''}></path></svg>
           <b>${esc(p.name)}</b><i>${esc(kindLabel(p))}</i></button>`).join('')
-        : `<div class="hs-note">${all.length ? 'None of that kind in view.' : 'No subhex paths in view. Click a path on the map to pick it, or start a new one with +.'}</div>`}</div>
+        : `<div class="hs-note">${all.length ? 'None of that kind in view.' : 'No subhex paths in view. Click a path on the map to pick it, or choose + road, + trail or + river.'}</div>`}</div>
       ${worldList}`;
   }
   // The hint for what the mouse does now sits in a strip along the foot of the map, out of the panel.
   function modeStrip(){
     let el = document.getElementById('hs-modebar');
     const sel = S.tab === 'paths' && S.path && SP().getPath(S.path);
-    const text = S.on && S.tab === 'paths' ? pathHint(sel) : '';
+    const text = S.on && S.tab === 'paths' ? (trace?'Preview · '+(trace.name||trace.kind)+' · Click to add points · Enter to finish':pathHint(sel)) : '';
     if (!text){ if (el) el.remove(); return; }
     if (!el){ el = document.createElement('div'); el.id = 'hs-modebar'; (document.getElementById('map-status') || document.body).appendChild(el); }
     el.textContent = text;
@@ -307,9 +358,24 @@
     q('[data-hs-pick]', b => b.onclick = () => { S.pick = !S.pick; render(); });
     q('input[name="hs-also"]', r => r.onchange = () => { S.withRegion = r.value === '1' && r.checked; });
     q('[data-hs-path]', b => b.onclick = () => { S.path = b.dataset.hsPath; S.pathMode = null; S.world = null; render(); });
+    q('[data-trace-name]',input=>{
+      input.oninput=()=>{
+        trace.name=input.value;
+        host.querySelector('[data-trace-error]').textContent='';
+        modeStrip();
+      };
+      input.onkeydown=e=>{
+        if(e.key==='Enter'||e.key==='Escape'){
+          e.preventDefault();e.stopPropagation();
+          if(e.key==='Escape')traceAction('cancel');
+          else if(trace.points.length>1)traceAction('finish');
+          else input.blur();
+        }
+      };
+    });
+    q('[data-trace]',b=>b.onclick=()=>traceAction(b.dataset.trace));
     q('[data-hs-new]', b => b.onclick = () => newPath(b.dataset.hsNew));
     q('[data-hs-filter]', b => b.onclick = () => { S.pf = b.dataset.hsFilter; render(); });
-    q('[data-hs-newtoggle]', b => b.onclick = () => { S.newOpen = !S.newOpen; render(); });
     q('[data-hs-xshow]', b => b.onclick = () => { const sel = S.path && SP().getPath(S.path), xs = openCrossings(sel); if (!xs.length) return; const i = S.xi % xs.length; centerOnCell(xs[i].at); S.xi = i + 1; render(); });
     q('[data-hs-xfix]', b => b.onclick = () => fixCrossing(b.dataset.hsXfix));
     q('[data-hs-world]', b => b.onclick = () => { S.world = S.world === b.dataset.hsWorld ? null : b.dataset.hsWorld; S.path = null; S.pathMode = null; render(); });
@@ -346,20 +412,17 @@
     render();
   }
   function focusPath(id,cell,kind){
+    if(trace)return toast('Finish or cancel the open path preview first.');
     if(kind) return newPath(kind);
     if(!SP().getPath(id)) return toast('Path no longer available');
-    S.path=id; S.world=null; S.pathMode=null; S.newOpen=false; S.xi=0; S.pf='all';
+    S.path=id; S.world=null; S.pathMode=null; S.xi=0; S.pf='all';
     if(cell) centerOnCell(cell);
     render();
     host.scrollTop=0;
   }
   function newPath(kind){
-    const name = (prompt(`Name for the new ${kind}:`) || '').trim();
-    if (!name) return;
-    const p = SP().createPath(kind, name);
-    if (!p){ toast(`There is already a ${kind} called ${name}`); return; }
-    S.path = p.id; S.pathMode = 'draw'; S.world=null; S.newOpen=false; S.pf='all';
-    toast(`Click cells to draw ${name}`);
+    trace={name:'',kind,points:[]};
+    S.path=null; S.pathMode=null; S.world=null; S.pf='all';
     render();
   }
   // A road or trail ends in the settlement it serves: an end within `reach` cells of a city, town or village runs on
@@ -379,6 +442,7 @@
   }
   function pathAction(a){
     const p = SP().getPath(S.path); if (!p) return;
+    if(a==='first'||a==='last'){const c=a==='first'?p.cells[0]:p.cells.at(-1);if(c)centerOnCell(c);return;}
     if (a === 'draw' || a === 'split' || a === 'join'){ S.pathMode = S.pathMode === a ? null : a; render(); return; }
     if (a === 'rename'){ const n = (prompt('New name:', p.name) || '').trim(); if (n && n !== p.name){ SP().renamePath(p.id, n); render(); } return; }
     if (a === 'reverse'){ label2(`Reverse ${p.name}`); SP().reverseCells(p.id); toast(`${p.name} now runs the other way`); render(); return; }
@@ -407,7 +471,7 @@
     if (!n) return;
     const tail = p.cells.slice(i);
     label2(`Split ${p.name}`);
-    const q = SP().createPath(p.kind, n);
+    const q = SP().createPath(p.kind, n, tail);
     if (!q){ toast(`There is already a ${p.kind} called ${n}`); return; }
     const links=window.GHRoads?.links?.(p)||[];
     if(links.length){
@@ -417,7 +481,6 @@
       SP().setWorldLinks(q.id,part(k=>tailHexes.has(k)));
     }
     if (p.tier) SP().setPathTier(q.id, p.tier);
-    tail.forEach(x => SP().appendCell(q.id, x.Q, x.R));
     SP().replaceSpan(p.id, i + 1, p.cells.length - 1, []);
     S.pathMode = null; render();
     toast(`Split ${p.name}: ${i + 1} and ${tail.length} cells`);
@@ -438,9 +501,9 @@
     if (!cells){ toast(a.kind === 'river' ? `${other.name} doesn't start where ${a.name} ends (Reverse one first?)` : `${other.name} has no end next to an end of ${a.name}`); return; }
     if (!confirm(`Join ${other.name} onto ${a.name}? ${other.name} becomes part of ${a.name}.`)) return;
     label2(`Join ${other.name} onto ${a.name}`);
-    if(window.GHRoads?.links && a.kind!=='river')
-      SP().setWorldLinks(a.id,[...GHRoads.links(a),...GHRoads.links(other)]);
-    SP().replaceSpan(a.id, 0, a.cells.length - 1, cells.map(x => ({ Q: x.Q, R: x.R })));
+    const links=window.GHRoads?.links && a.kind!=='river'?[...GHRoads.links(a),...GHRoads.links(other)]:null;
+    if(!SP().replaceSpan(a.id,0,a.cells.length-1,cells))return toast('Join failed. Both paths were kept.');
+    if(links)SP().setWorldLinks(a.id,links);
     SP().deletePath(other.id);
     S.pathMode = null; render();
   }
@@ -449,13 +512,12 @@
     if (!p.cells.length){ SP().appendCell(p.id, c.Q, c.R); return; }
     const last = p.cells[p.cells.length - 1];
     if (same(last, c)) return;
-    const line = SP().hexLine(last, c).slice(1);
-    line.forEach(x => SP().appendCell(p.id, x.Q, x.R));
+    SP().replaceSpan(p.id,p.cells.length-1,p.cells.length-1,SP().hexLine(last,c));
   }
   function prependTo(c){
     const p = SP().getPath(S.path); if (!p || !p.cells.length) return;
     const first = p.cells[0]; if (same(first, c)) return;
-    SP().hexLine(first, c).slice(1).forEach(x => SP().prependCell(p.id, x.Q, x.R));
+    SP().replaceSpan(p.id,0,0,SP().hexLine(first,c).reverse());
   }
   function newLake(){
     const name = (prompt('Name for the new lake:') || '').trim(); if (!name) return;
@@ -493,6 +555,8 @@
     for (const x of brushCells(c)){
       const pt = parentTerrainOf(x.Q, x.R);
       if (S.tab === 'paint'){
+        if(!D.ownerOf(x.Q,x.R)||S.drag.painted.has(key(x)))continue;
+        S.drag.painted.add(key(x));
         const t = S.terrain;
         const cur = D.peekOverride(x.Q, x.R);
         if ((cur && cur.terrain || null) !== t) D.setSubhexOverride(x.Q, x.R, { terrain: t }, { deferSave: true });
@@ -790,6 +854,13 @@
   }
   function polyD(cells){ return cells.map((c, i) => { const p = stagePt(c.Q, c.R); return (i ? 'L' : 'M') + p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(''); }
   function drawOverlay(){
+    if(S.tab==='paint' && S.hover && host){
+      const info=host.querySelector('[data-brush-info]');
+      if(info && SD().ownerOf(S.hover.Q,S.hover.R)){
+        const c=S.hover;
+        info.textContent=parentLabel(c.Q,c.R)+' · '+label(subAt(c.Q,c.R).terrain)+' · '+(S.drag?.painted?S.drag.painted.size+' covered':brushCells(c).length+' per stamp');
+      }
+    }
     const g = overlay(); if (!g) return;
     g.innerHTML = '';
     if (!S.on) return;
@@ -809,6 +880,23 @@
       ring.setAttribute('d',subhexHexD(m.x,m.y,R));
       ring.setAttribute('fill','#e8b84033'); ring.setAttribute('stroke','#ffda7b');
       ring.setAttribute('stroke-width','2'); ring.setAttribute('vector-effect','non-scaling-stroke'); g.appendChild(ring);
+    }
+    if(S.tab==='paths'&&trace?.points.length){
+      const line=(points,preview)=>{
+        const el=document.createElementNS(NS,'path');
+        el.setAttribute('d',polyD(points));el.setAttribute('fill','none');
+        el.setAttribute('stroke',preview?'#fff9d1':'#f6b128');
+        el.setAttribute('stroke-width',R*.65);
+        if(preview)el.setAttribute('stroke-dasharray',R+' '+R);
+        g.appendChild(el);
+      };
+      line(traceCells(),false);
+      if(S.hover)line(SP().hexLine(trace.points.at(-1),S.hover),true);
+      trace.points.forEach((c,i)=>{
+        const a=stagePt(c.Q,c.R), dot=document.createElementNS(NS,'circle');
+        dot.setAttribute('cx',a.x);dot.setAttribute('cy',a.y);dot.setAttribute('r',R*.58);
+        dot.setAttribute('fill',i?'#ffdb77':'#89ffb7');dot.setAttribute('stroke','#342313');dot.setAttribute('stroke-width',R*.12);g.appendChild(dot);
+      });
     }
     if (S.tab === 'paths' && S.path){
       const p = SP().getPath(S.path);
@@ -836,7 +924,7 @@
         d += 'Z';
       }
       const ring = document.createElementNS(NS, 'path');
-      ring.setAttribute('d', d); ring.setAttribute('fill', 'rgba(255,243,200,.18)'); ring.setAttribute('stroke', '#fff3c8'); ring.setAttribute('stroke-width', R * 0.15);
+      ring.setAttribute('d', d); ring.setAttribute('fill', S.tab==='paint'&&TERRAIN[S.terrain]?.rgb?'rgba('+TERRAIN[S.terrain].rgb+',.55)':'rgba(255,243,200,.18)'); ring.setAttribute('stroke', '#fff3c8'); ring.setAttribute('stroke-width', R * 0.15);
       g.appendChild(ring);
     }
     if (S.tab === 'features' && S.hover && S.feature){
@@ -857,10 +945,23 @@
       if (SD().ownerOf(c.Q,c.R)) showCard(c);
       return;
     }
+    if(S.tab==='paths'&&trace){
+      if(!SD().ownerOf(c.Q,c.R))return toast('Choose a cell on the map.');
+      if(!same(trace.points.at(-1),c))trace.points.push(c);
+      render();return;
+    }
     S.drag = { start: c, last: key(c), moved: false };
     if (S.fog){ S.fogHide = ev.shiftKey; S.stroke = true; applyBrush(c); return; }
     if (S.tab === 'paint'){
-      if (S.pick){ showCard(c, ev); S.drag = null; return; }
+      if (!SD().ownerOf(c.Q,c.R)){ S.drag=null; return; }
+      if (S.pick||ev.altKey){
+        S.drag=null;
+        const t=subAt(c.Q,c.R).terrain;
+        if(!useTerrain(t))return toast('This terrain has no brush.');
+        S.pick=false; render(); toast('Sampled '+label(t)); return;
+      }
+      S.drag.prev=c; S.drag.painted=new Set();
+      window.GCCMapLayers?.closeStep?.();
       beginStroke(); applyBrush(c);
     } else if (S.tab === 'lakes' && S.lake){ beginStroke(); applyBrush(c); }
     else if (S.tab === 'regions' && S.region){ beginStroke(); applyBrush(c); }
@@ -903,6 +1004,13 @@
       if (i === 0 || i === p.cells.length - 1){ S.drag = null; return; }
       d.mode = 'move'; d.index = i;
     }
+    if(S.stroke && S.tab==='paint'){
+      if(!SD().ownerOf(c.Q,c.R)){d.prev=null;return;}
+      const cells=d.prev?SP().hexLine(d.prev,c).slice(1):[c];
+      for(const point of cells)applyBrush(point);
+      d.prev=c;
+      drawOverlay();return;
+    }
     if (S.stroke){ applyBrush(c); drawOverlay(); return; }
     if (d.mode === 'extend'){ extendTo(c); drawOverlay(); }
     else if (d.mode === 'prepend'){ prependTo(c); drawOverlay(); }
@@ -923,6 +1031,7 @@
     if (S.stroke){ S.stroke = null; clearTimeout(S.flushT); S.flushT = null; if (S.fog){ if (window.GCCFog) GCCFog.flush(); } else SD().flushOverrides(); }
     if (d && d.moved && (d.mode === 'extend' || d.mode === 'prepend') && S.path) snapEnds(S.path, 2);
     if (S.held){ S.held = false; if (window.GCCMapLayers && GCCMapLayers.endStep) GCCMapLayers.endStep(); }
+    if(d?.painted)window.GCCMapLayers?.closeStep?.();
     if (d && d.mode === 'move' && d.target && d.mid){
       label2('Bend the path');
       if (!SP().replaceSpan(S.path, d.span[0], d.span[1], d.mid)) SP().moveCell(S.path, d.index, d.target.Q, d.target.R);
@@ -963,6 +1072,12 @@
     }
     const t = ev.target, tag = t && t.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if(trace&&S.tab==='paths'&&!ev.ctrlKey&&!ev.metaKey){
+      const action={Escape:'cancel',Backspace:'back',Enter:'finish'}[ev.key];
+      if(action&&!(ev.key==='Enter'&&tag==='BUTTON')){
+        ev.preventDefault();ev.stopImmediatePropagation();traceAction(action);return;
+      }
+    }
     if (ev.key === 'Escape' && (S.pathMode || S.pick || S.card)){ S.pathMode = null; S.pick = false; closeCard(); render(); ev.stopImmediatePropagation(); ev.preventDefault(); }
     else if ((ev.key === 'p' || ev.key === 'P') && !ev.ctrlKey && !ev.metaKey && S.tab === 'paint'){ S.pick = !S.pick; render(); }
   }
@@ -979,6 +1094,16 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach); else attach();
 
   // Subhex data changed (undo, pull, another tool): refresh the list and overlay.
+  let restorePath=null;
+  window.addEventListener('gcc-map-undo',()=>{
+    if(!S.on||S.tab!=='paths'||trace)return;
+    if(S.path&&!SP().getPath(S.path)){
+      restorePath=S.path;S.path=null;S.pathMode=null;
+    }else if(!S.path&&!S.world&&restorePath&&SP().getPath(restorePath)){
+      S.path=restorePath;restorePath=null;
+    }
+    render();
+  });
   let refreshT = null;
   window.addEventListener('gcc-subhex-changed', () => {
     if (!S.on) return;
