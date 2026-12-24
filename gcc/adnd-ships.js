@@ -199,7 +199,7 @@
       (create||restart||(!data.voyage&&!data.asset.voyageCondition?.shipSank)?'<label>Starting port<select name="port">'+list.map(n=>opt(n,n,n===port)).join('')+'</select></label>':'')+
       (restart?'':'<fieldset><legend>PC owners</legend>'+ (choices||'<small>No campaign PCs found. Add PCs to this campaign, then refresh Ships.</small>')+
         '<small>Leave blank for campaign ownership.</small></fieldset><fieldset><legend>Operating access</legend><small>Verify the account ID and select the PC above. Grants control of sailing, cargo, treasury and ship records.</small>'+(grants||'<p>No assigned player accounts.</p>')+'</fieldset>'+
-        '<fieldset><legend>Private voyage journal</legend><small>Operators receive reports automatically. Select additional owner accounts here for reports only. New access applies to future voyages.</small>'+(readers||'<p>No assigned player accounts.</p>')+'</fieldset>')+
+        '<fieldset><legend>Private voyage journal</legend><small>Operators receive reports automatically. Select other owners here to receive reports and collect their own dividends without operating the ship. New access applies to future voyages.</small>'+(readers||'<p>No assigned player accounts.</p>')+'</fieldset>')+
       (create?'<small>Starts in port with a full hull. Any local voyage, cargo and accounts stay separate.</small>':'')+
       (!restart&&data?.deckHealth?.length&&!data.voyage?.pendingEncounter?
         '<fieldset><legend>Voyage HP</legend><small>Confirm healing here. Lower HP on the character sheet takes precedence.</small>'+

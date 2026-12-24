@@ -747,7 +747,7 @@ tr.inv-nocarry td input{color:var(--ink-lt)}
 <script src="gcc-header.js?v=8669c2de"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=dc620d93"></script>
-<script src="gcc-sync.js?v=bf7d0b33"></script>
+<script src="gcc-sync.js?v=b9be81ca"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
 <script src="adnd-party.js?v=79d6a918"></script>
 <script src="adnd-henchmen.js?v=499dd1ff"></script>
@@ -1782,6 +1782,9 @@ function saveChar(){
   const chars=getAllChars();
   const idx=chars.findIndex(c=>c._id===CHAR._id);
   function doSave(){
+    if(idx>=0 && (getAllChars().find(c=>c._id===CHAR._id)?._dividendVersion||0)!==(CHAR._dividendVersion||0)){
+      MPDialog.alert('Purse changed','Reopen this character before saving. A dividend was collected.');return;
+    }
     const isNew=idx<0;
     if(idx>=0)chars[idx]=CHAR;else chars.push(CHAR);
     try{localStorage.setItem(STORAGE_KEY,JSON.stringify(chars));autosave();

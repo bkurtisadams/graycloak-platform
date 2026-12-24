@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.34.5 — Voyage V20, owned sloops and sailing watches
+// gcc-voyage.js v0.34.6 — Voyage V20, owned sloops and sailing watches
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.34.5 loaded');
+  LOG('gcc-voyage.js v0.34.6 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -398,7 +398,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.34.5';
+  const VOYAGE_VERSION = '0.34.6';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -2835,8 +2835,11 @@
     const finishLabel=state.voyage.finished?'Complete Voyage':'End Voyage';
     const closing=state.voyage,shipAtClose=window.GCCFleet?.active;
     const division=campaignShip?GCCShipEconomy.division(shipAtClose,closing,GCCFinance.getState()):null;
+    const readers=Object.values({...shipAtClose?.journalReaders,...shipAtClose?.operators});
+    const unpaidAccess=division?.shares.filter(x=>x.role==='Owner'&&x.cp>0&&!readers.includes(x.pc)).map(x=>x.name)||[];
+    const accessNote=unpaidAccess.length?'\nNo journal access for '+unpaidAccess.join(', ')+'. Cancel and grant access before closing or handle these payments manually.':'';
     const summary=division?'\n\n'+division.lines.join('\n')+(division.debit?
-      '\nRecord '+division.debit+' gp paid from the ship. PC purses stay separate.':
+      '\nRecord '+division.debit+' gp paid from the ship. Owners collect their dividends in Journal.'+accessNote:
       division.profit>0?'\nCancel to resolve these items, or close without paying shares.':''):'';
     const action=division?.debit?'Divide & complete':division?.profit>0?'Close without shares':finishLabel;
     if (!(await confirmDialog(finishLabel, msg+esc(summary).replaceAll('\n','<br>'), { okText:action, danger: pending.length > 0 }))) return;
@@ -2860,7 +2863,10 @@
         port:record.endedAtPort||record.summary.currentPort,days:record.summary.days,
         miles:record.summary.distanceCovered,hull:state.voyage.hullCurrent,maximum:state.voyage.hullMax,
         balance:ship.economy?.treasuryGp??0,posted:record.settlement.posted.length,pending:pending.length};
-      ship.pendingJournal={...ship.lastReport,ship:ship.asset.name,
+      // Only the net owner payouts actually debited at close become collectible.
+      const dividends=Object.fromEntries((division?.debit ? division.shares : [])
+        .filter(x=>x.role==='Owner' && x.cp>0).map(x=>[x.pc,x.cp]));
+      ship.pendingJournal={...ship.lastReport,ship:ship.asset.name,dividends,
         crew:state.voyage.crewAboard??null,lost:!!state.voyage.shipSank,
         log:record.log.map(d=>({day:d.day,date:d.date,miles:d.miles,weather:d.weather,location:d.location,
           events:d.events.filter(e=>!['watch','table','officer'].includes(e.type)).map(e=>e.text).filter(Boolean)}))};

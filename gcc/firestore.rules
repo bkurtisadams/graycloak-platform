@@ -392,7 +392,10 @@ service cloud.firestore {
       allow read, write: if isAuthed() && request.auth.uid == userId;
       match /items/{itemId} {
         allow read: if isAuthed();
-        allow write: if isAuthed() && request.auth.uid == userId;
+        allow create, delete: if isAuthed() && request.auth.uid == userId;
+        allow update: if isAuthed() && request.auth.uid == userId
+          && (listKey != 'gcc-add1e-chars' ||
+            request.resource.data.get('dividendVersion',0) >= resource.data.get('dividendVersion',0));
       }
     }
 
@@ -488,7 +491,8 @@ service cloud.firestore {
           let old = get(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)).data;
           let r = request.resource.data;
           return s.revision == old.revision + 1 && r.revision == s.revision
-            && r.keys().hasOnly(['revision','createdAt','recipients','payload'])
+            && r.keys().hasOnly(['revision','createdAt','recipients','payload','dividends'])
+            && r.get('dividends',{}) is map && r.get('dividends',{}).keys().hasOnly(s.ownerIds)
             && r.createdAt == request.time && r.payload is string && r.payload.size() <= 850000
             && r.recipients == s.get('journalReaders', s.get('operators', {}));
         }
@@ -496,6 +500,22 @@ service cloud.firestore {
           allow read: if isAuthed() && (managesShips() || (journalPC() != ''
             && resource.data.recipients[request.auth.uid] == journalPC()));
           allow create: if isAuthed() && (managesShips() || operatesShip()) && publishesReport();
+        }
+        // One immutable receipt per owner and voyage, even across device changes.
+        match /dividendAccounts/{pc}/claims/{reportId} {
+          function validCollection() {
+            let r = get(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)/reports/$(reportId)).data;
+            let c = request.resource.data;
+            let item = /databases/$(database)/documents/users/$(request.auth.uid)/lists/gcc-add1e-chars/items/$(pc);
+            return c.keys().hasOnly(['uid','amountCp','claimedAt'])
+              && c.uid == request.auth.uid && c.claimedAt == request.time
+              && r.recipients[request.auth.uid] == pc
+              && c.amountCp is int && c.amountCp > 0 && r.dividends[pc] == c.amountCp
+              && getAfter(item).data.dividendVersion == get(item).data.get('dividendVersion',0) + 1
+              && getAfter(item).data.json != get(item).data.json;
+          }
+          allow read: if isAuthed() && journalPC() == pc;
+          allow create: if isAuthed() && journalPC() == pc && validCollection();
         }
         match /reportReads/{reader} {
           function ownReads() {

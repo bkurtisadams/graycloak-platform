@@ -171,7 +171,8 @@
           const report=JSON.stringify(pendingJournal);
           if(new TextEncoder().encode(report).length>850000)throw Error('Voyage report exceeds the journal limit.');
           tx.set(ship.collection('reports').doc(pendingJournal.id),{
-            revision:next,createdAt:stamp(),recipients:readers,payload:report
+            revision:next,createdAt:stamp(),recipients:readers,payload:report,
+            dividends:pendingJournal.dividends||{}
           });
         }
         tx.set(ship,{...(journalReaders?{journalReaders:readers}:{}),...(operators?{operators:grants}:{}),...(body.setup?.ship||body.economy?{marketCounts:purchases}:{}),version:1,campaignId:campaign,shipId:id,name,card:card(body),ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});

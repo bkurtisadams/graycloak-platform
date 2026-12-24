@@ -15,6 +15,65 @@
       (days?'<details><summary>Daily log · weather &amp; encounters</summary>'+days+'</details>':'')+
       '<p>Signed by <b>'+esc(r.captain)+'</b></p>';
   }
+  const charsKey='gcc-add1e-chars';
+  const valid=cp=>Number.isSafeInteger(cp)&&cp>0;
+  const money=cp=>[Math.floor(cp/100)+' gp',cp%100?cp%100+' cp':''].filter(Boolean).join(' ');
+  const list=()=>JSON.parse(localStorage.getItem(charsKey)||'[]');
+  const actor=(items,pc)=>items.find(c=>String(c?._id)===pc);
+  const signature=c=>JSON.stringify([c?._id,c?._payment,c?._saved,c?._dividendVersion,c?.wealthGP,c?.wealthCP]);
+  function credit(c,cp){
+    if(!valid(cp))throw Error('Invalid dividend.');
+    const patch={wealthGP:Number(c.wealthGP||0)+Math.floor(cp/100),wealthCP:Number(c.wealthCP||0)+cp%100,
+      _saved:Math.max(Date.now(),Number(c._saved||0)+1),_dividendVersion:(c._dividendVersion||0)+1};
+    if(!Object.values(patch).every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('Check the character’s purse.');
+    patch._payment='dividend-'+patch._dividendVersion+'-'+patch._saved;
+    return patch;
+  }
+  // The report is the deposit. The receipt and purse credit must commit together.
+  async function collect(s,row,live){
+    const pc=s.active,db=firebase.firestore(),receipt=row.ship.claims.doc(row.id);
+    const item=db.collection('users').doc(s.uid).collection('lists').doc(charsKey).collection('items').doc(pc);
+    if(typeof GCCSync!=='undefined')await GCCSync.flushPendingSaves?.();
+    if(!live(s))throw Error('Active character changed.');
+    const local=actor(list(),pc),before=signature(local);
+    if(!local)throw Error('Load this character on this device first.');
+    const unchanged=()=>live(s)&&signature(actor(list(),pc))===before;
+    const patch=await db.runTransaction(async tx=>{
+      const prior=await tx.get(receipt);
+      if(prior.exists)return null;
+      const report=(await tx.get(row.ref)).data(),cp=report?.dividends?.[pc];
+      if(!valid(cp)||cp!==row.cp||report.recipients?.[s.uid]!==pc)throw Error('Review the report again.');
+      const data=(await tx.get(item)).data(),c=data&&JSON.parse(data.json);
+      if(!c||signature(c)!==before||!unchanged()||(data.dividendVersion||0)!==(c._dividendVersion||0))
+        throw Error('Character out of sync. Sync and reopen the journal.');
+      const changes=credit(c,cp);
+      tx.update(item,{json:JSON.stringify({...c,...changes}),_updated:new Date().toISOString(),dividendVersion:changes._dividendVersion});
+      tx.set(receipt,{uid:s.uid,amountCp:cp,claimedAt:firebase.firestore.FieldValue.serverTimestamp()});
+      return changes;
+    }).catch(async err=>{
+      // A competing commit can surface as a rules denial instead of a retry.
+      // Only a server-confirmed receipt resolves an ambiguous result.
+      if(live(s)){
+        const prior=await receipt.get({source:'server'}).catch(()=>null);
+        if(prior?.exists&&prior.data().amountCp===row.cp)return null;
+      }
+      throw err;
+    });
+    if(!patch)return 'Already collected. Sync to refresh this purse.';
+    // Mirror the committed fields without queuing a second full-list cloud write.
+    try{
+      if(!unchanged())throw Error();
+      const items=list();
+      Object.assign(actor(items,pc),patch);
+      localStorage.setItem(charsKey,JSON.stringify(items));
+      if(typeof CUR!=='undefined'&&CUR&&String(CUR._id)===pc){
+        if(signature(CUR)!==before)throw Error();
+        Object.assign(CUR,patch);
+      }
+      root.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:pc}}));
+      return money(row.cp)+' added to your purse.';
+    }catch{return 'Collected in the cloud. Reload before editing your character.';}
+  }
   function mount({tab,main,refresh,notice}){
     let session=null,opened='',rows=[],count=0,error='',serial=0;
     const identity=()=>JSON.stringify([GCCSession.campaign(),root.ADNDParty?.me(),GCCSession.active()]);
@@ -66,12 +125,16 @@
         },denied));
       }
       listen(ship.reads,snap=>{ship.seen=new Set(snap.data()?.seen||[]);});
+      if(!gm){
+        ship.claims=base.collection('dividendAccounts').doc(pc).collection('claims');
+        listen(ship.claims,snap=>{ship.paid=new Map(snap.docs.map(d=>[d.id,d.data().claimedAt]));});
+      }
       let reports=base.collection('reports');
       if(!gm)reports=reports.where(new firebase.firestore.FieldPath('recipients',s.uid),'==',pc);
       listen(reports,snap=>{
         ship.rows=snap.docs.map(d=>{
           const v=d.data();
-          return {id:d.id,key:id+'/'+d.id,time:v.createdAt.toMillis(),report:JSON.parse(v.payload)};
+          return {ref:d.ref,cp:gm?0:v.dividends?.[pc],id:d.id,key:id+'/'+d.id,time:v.createdAt.toMillis(),report:JSON.parse(v.payload)};
         });
       });
     }
@@ -118,19 +181,44 @@
       const s=session={key:identity(),uid,campaign,active,ships:new Map(),known:new Set(),off:[]};
       start(s);
     }
+    function dividend(r){
+      if(!valid(r.cp))return '';
+      const paid=r.ship.paid?.get(r.id);
+      return '<p><b>Your dividend · '+money(r.cp)+'</b><br>'+
+        (!r.ship.paid?'Checking account…':paid?'Collected · '+esc(paid.toDate().toLocaleDateString()):
+          '<button type="button" class="tool" data-collect="'+esc(r.key)+'" '+(session.busy?'disabled':'')+'>'+
+          (session.busy===r.key?'Collecting…':'Collect to purse')+'</button>')+'</p>';
+    }
     function html(){
       if(!session||!live(session)||(!rows.length&&!error))return '';
+      const account=rows.filter(r=>valid(r.cp));
+      const total=paid=>money(account.reduce((n,r)=>n+(r.ship.paid?.has(r.id)===paid?r.cp:0),0));
+      const balance=!account.length?'':account.some(r=>!r.ship.paid)?'<p>Checking dividends…</p>':
+        '<p><b>Owner dividends</b><br>Available · '+total(false)+'<br>Collected · '+total(true)+'</p>';
       const selected=rows.find(r=>r.key===opened);
       const button=(action,label)=>'<button type="button" class="tool" data-vj="'+esc(action)+'">'+label+'</button>';
       return '<div data-voyage-inbox style="overflow-wrap:anywhere;line-height:1.45"><section>Private voyages · '+count+' unread</section>'+
+        balance+(session.message?'<p role="status">'+esc(session.message)+'</p>':'')+
         (error?'<p role="status">'+esc(error)+'</p>'+button('retry','Refresh'):'')+
-        (selected?button('back','‹ All reports')+button('unread','Mark unread')+detail(selected.report):
+        (selected?button('back','‹ All reports')+button('unread','Mark unread')+dividend(selected)+detail(selected.report):
           rows.map(r=>'<div class="msg">'+button(r.key,(r.unread?'● Unread · ':'')+esc(r.report.ship)+' · '+esc(r.report.end))+
-            '<small>'+esc(r.report.route)+'</small></div>').join(''))+'</div>';
+            '<small>'+esc(r.report.route)+'</small>'+dividend(r)+'</div>').join(''))+'</div>';
     }
     main.addEventListener('click',async e=>{
       const action=e.target.closest('[data-vj]')?.dataset.vj,s=session;
-      if(!action||!s||!live(s))return;
+      if(!s||!live(s))return;
+      const key=e.target.closest('[data-collect]')?.dataset.collect;
+      if(key){
+        const r=rows.find(x=>x.key===key);
+        if(s.busy||!r?.ship.paid||r.ship.paid.has(r.id)||!valid(r.cp))return;
+        if(!root.confirm('Collect '+money(r.cp)+' from '+r.report.ship+' into your active character’s purse?'))return;
+        s.busy=key;s.message='';refresh();
+        try{s.message=await collect(s,r,live);}
+        catch(err){s.message=err.code?'Collection could not be confirmed. Refresh the journal before retrying.':err.message;}
+        finally{s.busy='';if(live(s))refresh();}
+        return;
+      }
+      if(!action)return;
       if(action==='retry'){stop();sync();refresh();return;}
       if(action==='back'){opened='';refresh();return;}
       const unread=action==='unread',row=rows.find(r=>r.key===(unread?opened:action));

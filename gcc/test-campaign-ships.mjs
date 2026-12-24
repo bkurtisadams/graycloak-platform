@@ -149,12 +149,13 @@ test('a private report commits with the ship, excluding unrelated account grants
   const s={...vessel(),operators:{one:'val'},journalReaders:{two:'kris',three:'outsider'}};
   s.revision=await db.write(s);
   const route='Leukish → Dyvers';
-  const report={id:'trip1',ship:'Surprise',route,log:[{date:'7 Wealsun',events:['Arrived']}]};
+  const report={id:'trip1',ship:'Surprise',route,dividends:{val:36625,kris:36625},log:[{date:'7 Wealsun',events:['Arrived']}]};
   Object.assign(s,{voyage:null,lastReport:{id:report.id,route},pendingJournal:report});
   s.revision=await db.write(s);
   const prefix='campaigns/a/ships/ship1',published=rows.get(prefix+'/reports/trip1');
   assert.deepEqual(published.recipients,{one:'val',two:'kris'});
   assert.deepEqual(JSON.parse(published.payload),report);
+  assert.deepEqual(published.dividends,{val:36625,kris:36625});
   assert.equal(published.revision,s.revision);
   assert.ok(!JSON.stringify(rows.get(prefix)).includes('Leukish'));
   assert.equal((await db.read('ship1')).pendingJournal,undefined);
@@ -175,4 +176,51 @@ test('existing operator-only records publish to the original owner accounts',asy
   const next={...s,voyage:null,lastReport:{id:'r'},pendingJournal:{id:'r'}};
   await db.write(next);
   assert.deepEqual(rows.get('campaigns/a/ships/ship1/reports/r').recipients,s.operators);
+  assert.deepEqual(rows.get('campaigns/a/ships/ship1/reports/r').dividends,{});
+});
+
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+test('owner journal credits only the active purse and retries use the existing receipt',async()=>{
+  const pc={_id:'val',wealthGP:'4',wealthCP:1,items:[{coins:{gp:111}}]};
+  let local=JSON.stringify([pc,{_id:'kris'}]),click;
+  const item='users/one/lists/gcc-add1e-chars/items/val',ship='campaigns/a/ships/ship1';
+  const report=ship+'/reports/trip1',receipt=ship+'/dividendAccounts/val/claims/trip1';
+  const data=new Map([[item,{json:JSON.stringify(pc)}],[report,{dividends:{val:36625,kris:36625},recipients:{one:'val'}}]]);
+  const listeners=new Map();
+  const ref=path=>({path,collection:k=>ref(path+'/'+k),doc:k=>ref(path+'/'+k),where(){return this;},
+    onSnapshot(_,fn){listeners.set(path,fn);return ()=>listeners.delete(path);}});
+  const db={collection:ref,runTransaction:async fn=>fn({
+    get:r=>({exists:data.has(r.path),data:()=>data.get(r.path)}),
+    update:(r,v)=>data.set(r.path,v),set:(r,v)=>data.set(r.path,v)
+  })};
+  const firestore=Object.assign(()=>db,{FieldPath:class{},FieldValue:{serverTimestamp:()=>42}});
+  const context={firebase:{firestore},CUR:{...pc},confirm:()=>true,dispatchEvent(){},CustomEvent:class{},
+    localStorage:{getItem:()=>local,setItem:(_,v)=>{local=v;}},
+    ADNDParty:{me:()=>'one',ready:()=>true,isCampaignGM:()=>false},GCCSession:{campaign:()=>'a',active:()=>'val'}};
+  vm.runInNewContext(readFileSync(new URL('./gcc-voyage-journal.js',import.meta.url),'utf8'),context);
+  const box=context.GCCVoyageJournal.mount({tab:{dataset:{},style:{},setAttribute(){}},refresh(){},notice(){},
+    main:{querySelector(){},addEventListener:(_,fn)=>{click=fn;}}});
+  box.sync();
+  await new Promise(resolve=>setImmediate(resolve));
+  function send(path,snap){listeners.get(path)({metadata:{},...snap});}
+  send('campaigns/a/players/one',{data:()=>({charId:'val'})});
+  send('campaigns/a/ships',{docs:[{id:'ship1',ref:ref(ship),data:()=>({ownerIds:['val','kris'],journalReaders:{one:'val'}})}]});
+  send(ship+'/reportReads/one',{data:()=>({})});
+  send(ship+'/dividendAccounts/val/claims',{docs:[]});
+  send(ship+'/reports',{docs:['trip1','legacy'].map(id=>({id,ref:ref(ship+'/reports/'+id),
+    data:()=>({...data.get(ship+'/reports/'+id),createdAt:{toMillis:()=>1},payload:'{"ship":"Surprise"}'})}))});
+  assert.equal(box.html().match(/Collect to purse/g).length,1);
+  const collect=()=>click({target:{closest:()=>({dataset:{collect:'ship1/trip1'}})}});
+  await collect();
+  await collect(); // Second click before the receipt listener catches up.
+  assert.equal(data.get(receipt).amountCp,36625);
+  const paid=JSON.parse(data.get(item).json);
+  assert.equal(paid.wealthGP,370);
+  assert.equal(paid.wealthCP,26);
+  assert.equal(paid.items[0].coins.gp,111);
+  assert.equal(context.CUR._dividendVersion,1);
+  assert.deepEqual(JSON.parse(local),[paid,{_id:'kris'}]);
+  assert.match(box.html(),/Already collected/);
+  box.stop();
 });

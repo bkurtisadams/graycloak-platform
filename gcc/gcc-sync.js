@@ -259,7 +259,10 @@ const GCCSync = (function() {
             console.warn('[GCCSync] stripped portrait from', item.heroName || item.name || item._id, '(' + listKey + ') — too large for cloud sync');
           }
         }
-        await ref.set({ json: jsonStr, _updated: now });
+        // Preserve the purse generation. Rules reject queued pre-collection saves.
+        const data={json:jsonStr,_updated:now};
+        if(listKey==='gcc-add1e-chars' && item._dividendVersion)data.dividendVersion=item._dividendVersion;
+        await ref.set(data);
         saved++;
       } catch(e) {
         console.warn('[GCCSync] list item save failed:', listKey, item._id, e);
@@ -678,7 +681,7 @@ const GCCSync = (function() {
   // Cheap signature for change detection: id + timestamp per item, order-independent.
   function listSig(items) {
     if (!Array.isArray(items)) return '';
-    return items.map(it => (it && it._id || '?') + ':' + tsOf(it)).sort().join('|');
+    return items.map(it => (it && it._id || '?') + ':' + tsOf(it) + ':' + (it?._dividendVersion||0)).sort().join('|');
   }
 
   // Union two item lists by _id. On conflict, keep the newer timestamp;
@@ -696,7 +699,8 @@ const GCCSync = (function() {
       }
       const id = item._id;
       if (!(id in byId)) { byId[id] = item; order.push(id); return; }
-      if (tsOf(item) > tsOf(byId[id])) byId[id] = item;  // strictly newer wins; tie keeps first (local)
+      const version=item._dividendVersion||0, prior=byId[id]._dividendVersion||0;
+      if (version>prior || (version===prior && tsOf(item)>tsOf(byId[id]))) byId[id] = item;  // strictly newer wins; tie keeps first (local)
     }
     (Array.isArray(localItems) ? localItems : []).forEach(consider);
     (Array.isArray(cloudItems) ? cloudItems : []).forEach(consider);
