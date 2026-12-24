@@ -1,4 +1,4 @@
-// gcc-publish.js v0.6.3 — 2026-12-12
+// gcc-publish.js v0.6.4 — Publish deleted local regions.
 // v0.6.3: lakes deleted since they were published come out of the cloud too (gcc-subhex-data.js v2.16.1 tombstones).
 // gcc-publish.js v0.6.2 — 2026-12-07
 // v0.6.2 — waits for the Firestore SDK when another script has already added its tag (the GM check failed with "firebase.firestore is not a function").
@@ -128,6 +128,7 @@
         regions = window.GCCSubhexData.getDirtyRegionCount();
       }
     } catch(e){ console.warn('[Publish] region getDirtyCount failed:', e); }
+    subhex+=window.GCCSubhexData?.getAreaCellDeletes?.().length||0;
     return { subhex, lakes, paths, regions, total: subhex + lakes + paths + regions };
   }
   async function getDirtyCount(){
@@ -160,7 +161,9 @@
 
       const pathTombs = (window.GCCSubhexPaths && window.GCCSubhexPaths.getTombstones) ? window.GCCSubhexPaths.getTombstones() : [];
       const lakeTombs = (window.GCCSubhexData && window.GCCSubhexData.getLakeTombstones) ? window.GCCSubhexData.getLakeTombstones() : [];
-      const total = dirtySubhex.length + dirtyLakes.length + dirtyPaths.length + dirtyRegions.length + pathTombs.length + lakeTombs.length;
+      const regionTombs=window.GCCSubhexData?.getRegionTombstones?.()||[];
+      const areaDeletes=window.GCCSubhexData?.getAreaCellDeletes?.()||[];
+      const total = areaDeletes.length + regionTombs.length + dirtySubhex.length + dirtyLakes.length + dirtyPaths.length + dirtyRegions.length + pathTombs.length + lakeTombs.length;
       if (total === 0) return { ok: true, total: 0, published: 0, failed: 0, failures: [] };
 
       await window.GCCGeography?.publishing();
@@ -226,16 +229,22 @@
           ids.forEach(id => failures.push({ id, error: e.message || String(e) }));
         }
       }
-      if (lakeTombs.length){
-        try {
-          const batch = _db.batch();
-          lakeTombs.forEach(id => batch.delete(_db.collection(COL_LAKES).doc(id)));
-          await batch.commit();
-          window.GCCSubhexData.clearLakeTombstones(lakeTombs);
-          published += lakeTombs.length;
-        } catch(e){
-          console.warn('[Publish] lake deletes failed:', e);
-          lakeTombs.forEach(id => failures.push({ id, error: e.message || String(e) }));
+      for(const [collection,pending,clear] of [
+        [COL_SUBHEX,areaDeletes,window.GCCSubhexData?.clearAreaCellDeletes],
+        [COL_LAKES,lakeTombs,window.GCCSubhexData?.clearLakeTombstones],
+        [COL_REGIONS,regionTombs,window.GCCSubhexData?.clearRegionTombstones]
+      ]){
+        for(let start=0;start<pending.length;start+=BATCH_SIZE){
+          const ids=pending.slice(start,start+BATCH_SIZE);
+          try{
+            const batch=_db.batch();
+            ids.forEach(id=>batch.delete(_db.collection(collection).doc(id)));
+            await batch.commit();
+            clear(ids);
+            published+=ids.length;
+          }catch(e){
+            ids.forEach(id=>failures.push({id,error:e.message||String(e)}));
+          }
         }
       }
 
@@ -334,6 +343,10 @@
         catch(e){ console.warn('[Publish] getDirtyRegions failed:', e); }
       }
     }
+    const deleted=(ids)=>ids.map(id=>[id,{_pendingDelete:true}]);
+    if(out.regions)out.regions.push(...deleted(window.GCCSubhexData?.getRegionTombstones?.()||[]));
+    if(out.lakes)out.lakes.push(...deleted(window.GCCSubhexData?.getLakeTombstones?.()||[]));
+    if(out.subhex)out.subhex.push(...deleted(window.GCCSubhexData?.getAreaCellDeletes?.()||[]));
     return out;
   }
 
@@ -342,6 +355,7 @@
   // for subhex ('subhex_Q_R') and the slug for lakes/paths.
   function renderDirtyEntry(source, idOrSlug, entry){
     if (!entry) return String(idOrSlug);
+    if(entry._pendingDelete)return 'Remove '+idOrSlug;
     if (source === 'subhex'){
       const m = /^subhex_(-?\d+)_(-?\d+)$/.exec(idOrSlug);
       if (!m) return String(idOrSlug);

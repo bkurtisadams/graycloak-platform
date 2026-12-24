@@ -1,4 +1,4 @@
-// gcc-subhex-data.js v2.16.1 — 2026-12-12
+// gcc-subhex-data.js v2.17.0 — Keep area membership and deletion history together.
 // v2.16.1: a deleted lake stays deleted. Its cells are saved without the lake (they came back with it on the next load), and the
 //          deletion leaves a tombstone so Publish removes lakes/{id} from the cloud and a pull does not bring it back
 //          (getLakeTombstones / clearLakeTombstones, counted in getDirtyLakeCount).
@@ -619,7 +619,26 @@
     } catch(_){}
   }
 
+  // A membership-only cell disappears from IDB on detach. Include its
+  // deletion in Publish or pulling the old cell can restore membership.
+  const AREA_DELETES='gcc-subhex-area-cell-deletes';
+  let areaDeletes=new Set(),changedDeletes=false;
+  try{areaDeletes=new Set(JSON.parse(localStorage.getItem(AREA_DELETES)||'[]'));}catch{}
+  function getAreaCellDeletes(){return [...areaDeletes].filter(id=>!OVERRIDES[id]);}
+  function saveAreaDeletes(){
+    if(!changedDeletes)return;
+    try{localStorage.setItem(AREA_DELETES,JSON.stringify([...areaDeletes]));changedDeletes=false;}
+    catch(e){_reportStorageError(AREA_DELETES,e);}
+  }
+  function clearAreaCellDeletes(ids){
+    ids.forEach(id=>areaDeletes.delete(id));changedDeletes=true;saveAreaDeletes();_emitLakeDirtyChange();
+  }
+  function trackDetach(id,prev){
+    if(prev?.lakeId||prev?.regionId){areaDeletes.add(id);changedDeletes=true;}
+  }
   function save(){
+    for(const id of _dirty)if(areaDeletes.delete(id))changedDeletes=true;
+    saveAreaDeletes();
     // IDB primary: drain dirty/deleted into a single batched
     // transaction. v2.8.0 used per-entry puts which created one
     // IDB transaction per cell — 50k transactions in series took
@@ -698,6 +717,10 @@
   function _undoRestoreSet(which, json){
     const next = JSON.parse(json), cur = which === 'lakes' ? LAKES : REGIONS, ts = Date.now();
     for (const id of Object.keys(next)){ if (_stampless(next[id]) !== _stampless(cur[id])) next[id]._dirtyAt = ts; }
+    const lake=which==='lakes', pending=lake?_lakeTombs:regionDeletes;
+    for(const id in cur)if(!next[id])pending.add(cur[id].id);
+    for(const id in next)pending.delete(next[id].id);
+    if(lake)_saveLakeTombs();else saveRegionDeletes();
     if (which === 'lakes'){ LAKES = next; saveLakes(); } else { REGIONS = next; saveRegions(); }
   }
   let _undoCellSavePending = false;
@@ -708,6 +731,7 @@
     ML.record({ kind: 'subhex cells', undo: () => _undoSetCell(id, before), redo: () => _undoSetCell(id, after) });
   }
   function _undoSetCell(id, entry){
+    if(!entry)trackDetach(id,OVERRIDES[id]);
     if (entry){ OVERRIDES[id] = JSON.parse(JSON.stringify(entry)); _deleted.delete(id); _dirty.add(id); }
     else { delete OVERRIDES[id]; _dirty.delete(id); _deleted.add(id); }
     if (!_undoCellSavePending){ _undoCellSavePending = true; Promise.resolve().then(() => { _undoCellSavePending = false; save(); }); }
@@ -792,7 +816,16 @@
     }
     return out;
   }
-  function getDirtyRegionCount(){ return getDirtyRegions().length; }
+  const REGION_DELETES='gcc-subhex-region-deletes';
+  let regionDeletes=new Set();
+  try{regionDeletes=new Set(JSON.parse(localStorage.getItem(REGION_DELETES)||'[]'));}catch{}
+  function saveRegionDeletes(){
+    try{localStorage.setItem(REGION_DELETES,JSON.stringify([...regionDeletes]));}
+    catch(e){_reportStorageError(REGION_DELETES,e);}
+  }
+  function getRegionTombstones(){return [...regionDeletes].filter(id=>!getRegion(id));}
+  function clearRegionTombstones(ids){ids.forEach(id=>regionDeletes.delete(id));saveRegionDeletes();_emitLakeDirtyChange();}
+  function getDirtyRegionCount(){ return getDirtyRegions().length+getRegionTombstones().length; }
   function markRegionsPublished(ids, ts){
     if (!Array.isArray(ids) || ids.length === 0) return;
     for (const id of ids){
@@ -818,6 +851,10 @@
   // for IDB rehydrate.
   function applyOverridesFromCloud(docs){
     if (!docs || typeof docs !== 'object') return Promise.resolve();
+    if(areaDeletes.size){
+      docs={...docs};
+      for(const id of getAreaCellDeletes())delete docs[id];
+    }
     const ids = Object.keys(docs);
     if (ids.length === 0) return Promise.resolve();
     for (const id of ids){
@@ -861,6 +898,7 @@
     // Local REGIONS storage keys by full doc id ('region_whisperwood').
     // Translate at the boundary, matching applyLakesFromCloud.
     for (const id of ids){
+      if(regionDeletes.has(id)&&!getRegion(id))continue;
       REGIONS[regionDocId(id)] = docs[id];
     }
     try { localStorage.setItem(LS_REGIONS_KEY, JSON.stringify(REGIONS)); }
@@ -932,13 +970,13 @@
   function genRegionLocalId(name){
     const base = slugify(name, 'region');
     let id = base, n = 2;
-    while (REGIONS[regionDocId(id)]) id = `${base}-${n++}`;
+    while (REGIONS[regionDocId(id)]||regionDeletes.has(id)) id = `${base}-${n++}`;
     return id;
   }
   function genLakeLocalId(name){
     const base = slugify(name, 'lake');
     let id = base, n = 2;
-    while (LAKES[lakeDocId(id)]) id = `${base}-${n++}`;
+    while (LAKES[lakeDocId(id)]||_lakeTombs.has(id)) id = `${base}-${n++}`;
     return id;
   }
 
@@ -1086,7 +1124,7 @@
     if ('source' in fields) next.source = fields.source || 'authored';
     else if (!next.source)  next.source = 'authored';
 
-    const prevRegionId = cur.regionId || null;
+
     if (terrainChanged && next.regionId){
       const region = REGIONS[regionDocId(next.regionId)];
       const effective = next.terrain || canonicalSubhex(Q, R)?.terrain || null;
@@ -1110,6 +1148,7 @@
     const empty = !next.terrain && !next.name && !next.notes && !next.discoveries && !next.feature
                   && !next.regionId && !next.lakeId;
     if (empty){
+      trackDetach(id,cur);
       delete OVERRIDES[id];
       _dirty.delete(id);
       _deleted.add(id);
@@ -1121,12 +1160,7 @@
     _undoNoteCell(id, _undoBefore);
     if (!opts || !opts.deferSave) save();
 
-    const newRegionId = next.regionId || null;
-    if (prevRegionId && prevRegionId !== newRegionId) gcRegionIfEmpty(prevRegionId);
-    // Note: no auto-gc for lakes on detach. Per design Q1, lake docs are
-    // independent metadata — they don't track membership and don't go
-    // stale when their last cell unassigns. GC is opt-in via explicit
-    // gcLakeIfEmpty call from a "clean up unused lakes" tool.
+    // Named areas may be temporarily empty while the GM redraws them.
     return true;
   }
 
@@ -1303,17 +1337,23 @@
     const docId = regionDocId(localId);
     if (!REGIONS[docId]) return false;
     delete REGIONS[docId];
+    regionDeletes.add(localId); saveRegionDeletes();
     saveRegions();
-    let dirty = false;
-    for (const cellId of Object.keys(OVERRIDES)){
-      const ov = OVERRIDES[cellId];
-      if (ov.regionId !== localId) continue;
-      delete ov.regionId;
-      if (!ov.terrain && !ov.name && !ov.notes && !ov.discoveries && !ov.feature) delete OVERRIDES[cellId];
-      dirty = true;
-    }
-    if (dirty) save();
+    detachArea('regionId',localId);
     return true;
+  }
+
+  // Use the ordinary cell writer for persistence, Undo and preservation of other layers.
+  function detachArea(field,localId){
+    let changed=false;
+    for(const id of Object.keys(OVERRIDES)){
+      if(OVERRIDES[id][field]!==localId)continue;
+      const c=parseSubhexId(id);
+      if(!c)continue;
+      setSubhexOverride(c.Q,c.R,{[field]:null},{deferSave:true});
+      changed=true;
+    }
+    if(changed)save();
   }
 
   function assignCellToRegion(Q, R, localId, parentTerrain){
@@ -1469,21 +1509,7 @@
     delete LAKES[docId];
     _lakeTombs.add(localId); _saveLakeTombs();
     saveLakes();
-    // Detach lakeId from any cells that pointed at this lake.
-    let dirty = false;
-    for (const cellId of Object.keys(OVERRIDES)){
-      const ov = OVERRIDES[cellId];
-      if (ov.lakeId !== localId) continue;
-      delete ov.lakeId;
-      if (!ov.terrain && !ov.name && !ov.notes && !ov.discoveries && !ov.feature && !ov.regionId){
-        delete OVERRIDES[cellId];
-        _dirty.delete(cellId); _deleted.add(cellId);
-      } else {
-        _deleted.delete(cellId); _dirty.add(cellId);
-      }
-      dirty = true;
-    }
-    if (dirty) save();
+    detachArea('lakeId',localId);
     return true;
   }
 
@@ -1704,7 +1730,7 @@
     subhexId, parseSubhexId, regionDocId, parseRegionId,
     lakeDocId, parseLakeId,
     getSubhex, setSubhexOverride, clearSubhex, clearAll,
-    peekOverride, flushOverrides,
+    peekOverride, flushOverrides, getAreaCellDeletes, clearAreaCellDeletes,
     setSubhexFeature, clearSubhexFeature, getCellFeature,
     findCellPinnedToLandmark, pinLandmarkToCell, unpinLandmark, settlementCells,
     listRegions, regionsInParent, getRegion, createRegion, renameRegion, deleteRegion,
@@ -1712,7 +1738,7 @@
     listLakes, lakesInParent, getLake, createLake, renameLake, updateLake, deleteLake, getLakeTombstones, clearLakeTombstones,
     setCellLake, unsetCellLake, lakeMembers, gcLakeIfEmpty, parentHasLakeAuthoring,
     getDirtyLakes, getDirtyLakeCount, markLakesPublished,
-    getDirtyRegions, getDirtyRegionCount, markRegionsPublished,
+    getDirtyRegions, getDirtyRegionCount, markRegionsPublished, getRegionTombstones, clearRegionTombstones,
     applyOverridesFromCloud, applyLakesFromCloud, applyRegionsFromCloud,
     restoreOverride,
     allAuthored, authoredCount,

@@ -1,4 +1,4 @@
-// gcc-hex-edit.js v1.10.0 — M3 terrain and path tools
+// gcc-hex-edit.js v1.11.0 — M4 lake and region tools
 // v1.8.5: opening the editor puts back landmarks deleted at 30 miles that the 3-mile map still has as a named feature
 //   (gcc-subhex-edit.js v0.8.0); placing a landmark with no 3-mile pin pins it to the subhex clicked when that subhex has no feature.
 // v1.8.4: moving a landmark to another hex moves its 3-mile pin to the subhex clicked (the old one stayed behind); a New landmark
@@ -724,6 +724,7 @@
     updatePaintStats();
 
     // Outline tab wiring
+    p.querySelector('#he-rg-search').oninput=filterRegions;
     p.querySelector('#he-rg-select').onchange    = onRgSelect;
     p.querySelector('#he-rg-newbtn').onclick     = onRgNewBtn;
     p.querySelector('#he-rg-editbtn').onclick    = onRgEditBtn;
@@ -952,12 +953,12 @@
     return `
       <div class="he-pane" id="he-pane-outline">
         <div class="he-rg-filter">
-          <button class="he-rg-filter-btn active" data-filter="all"        title="Jump to top of list">All</button>
-          <button class="he-rg-filter-btn"        data-filter="political"  title="Jump to first political region">Political</button>
-          <button class="he-rg-filter-btn"        data-filter="geographic" title="Jump to first geographic feature">Geographic</button>
+          <button class="he-rg-filter-btn active" data-filter="all"        title="Show all regions">All</button>
+          <button class="he-rg-filter-btn"        data-filter="political"  title="Show political regions">Political</button>
+          <button class="he-rg-filter-btn"        data-filter="geographic" title="Show geographic regions">Geographic</button>
         </div>
-        <label class="he-lbl">Region</label>
-        <select class="he-select" id="he-rg-select"></select>
+        <input class="he-input" id="he-rg-search" type="search" aria-label="Search world regions" placeholder="Search world regions">
+        <select class="he-select" aria-label="World region" id="he-rg-select"></select>
 
         <div class="he-rg-form" id="he-rg-form" style="display:none">
           <label class="he-lbl" style="margin-top:6px">
@@ -1703,6 +1704,19 @@
       #hex-edit-panel .m3-trace input{font:14px system-ui;padding:7px}
       #hex-edit-panel [data-trace-error]:empty{display:none}
       #hex-edit-panel [data-trace-error]{color:#ffcd98}
+      #hex-edit-panel .m4{display:flex;flex-direction:column;gap:8px;font:14px/1.4 system-ui;color:#f4dfbb;overflow-wrap:anywhere}
+      #hex-edit-panel .m4 :is(button,input,select,textarea){background:#302519;color:inherit;border:1px solid #85683c;border-radius:5px;padding:7px;box-sizing:border-box;min-width:0;font:13px system-ui}
+      #hex-edit-panel .m4 :is(input:not([type=checkbox]),select,textarea){width:100%;background:#170f09}
+      #hex-edit-panel .m4 button{cursor:pointer;flex:1}
+      #hex-edit-panel .m4 button:hover{border-color:#f7cf84}
+      #hex-edit-panel .m4 button:disabled{opacity:.5;cursor:default}
+      #hex-edit-panel .m4 button:is(.primary,[aria-pressed=true]){background:#edc16c;color:#241807;font-weight:600}
+      #hex-edit-panel .m4 button.danger{color:#ffb9ac}
+      #hex-edit-panel .m4 small{color:#dbc399;font-size:12px}
+      #hex-edit-panel .m4 small:empty{display:none}
+      #hex-edit-panel .m4 .m4-list button{display:flex;justify-content:space-between;text-align:left;gap:6px;width:100%;margin:3px 0}
+      #hex-edit-panel .m4 .m4-list small{color:inherit;opacity:.86}
+      #hex-edit-panel .m4-check{display:flex;align-items:center;gap:6px;cursor:pointer}
       #he-detail:empty { display:none; }
       #hex-edit-panel #he-detail:not(:empty) { overflow:auto; min-height:0; flex:1; }
       #hex-edit-panel #he-detail:not(:empty) ~ .he-sub { display:none; }
@@ -2451,55 +2465,35 @@
     const sel = state.panelEl.querySelector('#he-rg-select');
     if (!sel) return;
     const stats = GCCRegions.stats();
-    // Always show every region, alphabetized. Filter buttons act as
-    // scroll shortcuts (jump-to-first-of-category), not concealment.
-    // This avoids the catch-22 where a misclassified region can't be
-    // reached to fix it: the region most needing Edit is exactly the
-    // one a hiding filter would hide. Subkind prefix glyphs cluster
-    // categories visually so the long list stays scannable.
-    const all = GCCRegions.all().slice().sort((a,b) => a.name.localeCompare(b.name));
-    sel.innerHTML =
-      '<option value="">— choose —</option>' +
-      all.map(r => {
-        const n = stats.counts[r.name] || 0;
-        const tag = n > 0 ? ` ● ${n}` : '';
-        const prefix = SUBKIND_PREFIX[r.subkind] ? `${SUBKIND_PREFIX[r.subkind]} ` : '';
-        return `<option value="${r.name}" data-cat="${r.category || 'political'}">${prefix}${r.name}${tag}</option>`;
-      }).join('');
-    sel.value = state.rgSelected || '';
+    sel.replaceChildren(new Option('Choose a region',''));
+    for(const r of GCCRegions.all().slice().sort((a,b)=>a.name.localeCompare(b.name))){
+      const n=stats.counts[r.name]||0;
+      const o=new Option([SUBKIND_PREFIX[r.subkind],r.name,n?n+' hexes':''].filter(Boolean).join(' '),r.name);
+      o.dataset.cat=r.category||'political';
+      sel.add(o);
+    }
+    sel.value=state.rgSelected||'';
+    filterRegions();
   }
-
-  // Filter button = scroll-to shortcut. Selects the first region in
-  // the dropdown matching the chosen category and scrolls it into
-  // the select's visible range. The select doesn't open as a
-  // dropdown via JS, so this assists both keyboard navigation
-  // (selectedIndex sets the active item) and the visual selection
-  // shown on the closed select.
+  function filterRegions(){
+    const p=state.panelEl,sel=p.querySelector('#he-rg-select');
+    const q=p.querySelector('#he-rg-search').value.trim().toLowerCase();
+    let count=0;
+    for(const o of sel.options){
+      if(!o.value)continue;
+      o.hidden=(state.rgFilter!=='all'&&o.dataset.cat!==state.rgFilter)||!o.value.toLowerCase().includes(q);
+      if(!o.hidden)count++;
+    }
+    sel.options[0].textContent=count?'Choose a region · '+count:'No matching regions';
+    if(sel.selectedOptions[0]?.hidden){sel.value='';onRgSelect({target:sel});}
+  }
   function setRgFilter(filter){
-    state.rgFilter = filter;
-    if (!state.panelEl) return;
-    state.panelEl.querySelectorAll('.he-rg-filter-btn').forEach(b =>
-      b.classList.toggle('active', b.dataset.filter === filter));
-    const sel = state.panelEl.querySelector('#he-rg-select');
-    if (!sel) return;
-    let target = -1;
-    if (filter === 'all'){
-      target = 1;  // First real entry, skip the placeholder.
-    } else {
-      for (let i = 1; i < sel.options.length; i++){
-        if (sel.options[i].dataset.cat === filter){ target = i; break; }
-      }
-    }
-    if (target >= 0){
-      sel.selectedIndex = target;
-      // Read back so onRgSelect-equivalent state stays in sync.
-      state.rgSelected = sel.value || null;
-      const editBtn = state.panelEl.querySelector('#he-rg-editbtn');
-      if (editBtn) editBtn.disabled = !state.rgSelected;
-      setRgStatus(state.rgSelected
-        ? `Armed: ${state.rgSelected}. ${state.rgMode === 'erase' ? 'Click/drag to erase.' : state.rgMode === 'trace' ? 'Click vertices, then Fill.' : 'Click/drag to add hexes.'}`
-        : 'Pick a region first.');
-    }
+    state.rgFilter=filter;
+    state.panelEl.querySelectorAll('.he-rg-filter-btn').forEach(b=>{
+      b.classList.toggle('active',b.dataset.filter===filter);
+      b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
+    });
+    filterRegions();
   }
 
   function onRgSelect(e){
@@ -2621,6 +2615,8 @@
       showToast(`Saved: ${name}`);
     }
     closeRgForm();
+    state.panelEl.querySelector('#he-rg-search').value='';
+    setRgFilter('all');
     refreshRegionSelect();
     setRgMode(state.rgMode);
     if (state.activeTab === 'outline') redrawAllRegionOverlay();
