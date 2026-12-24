@@ -35,3 +35,7 @@
 #d2 [data-d2=magic]:enabled{background:#b9dbf1;color:#122a41}
 #d2 .d2row{border-top:1px solid #503b24;padding:5px 0}
 @media(max-height:640px),(max-width:740px){#d2 .d3turn{position:static}}
+#d2 .d6rail{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;margin:9px 0 3px;text-align:center;font:bold 13px/1.5 system-ui}
+#d2 .d6rail span{border-radius:4px;background:#3e3020;color:#f4d6a4;min-height:3em}
+#d2 .d6rail [aria-current],#d2 button:is([data-d2=step],[data-d2=ready]):enabled{background:#ffd180;color:#241609}
+#d2 button:is([data-d2=step],[data-d2=ready]){width:100%;margin:8px 0}

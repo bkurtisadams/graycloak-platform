@@ -209,18 +209,23 @@ with sync_playwright() as pw:
         print("PASS both boards and logs match at combat start")
         healed = False
         missiles = 0
-        for i in range(55):
+        for i in range(140):
             s = state()
             bt = s["battle"]
             if not bt:
                 break
             uid = bt["queue"][0]
             p = f if uid == cid else h
-            p.wait_for_selector("#d2 [data-d2=end]:enabled")
+            if bt["phase"] == "step":
+                click(p, "step")
+                settle(p)
+                continue
+            key = "ready" if bt["phase"] == "declare" else "end"
+            p.wait_for_selector(f"#d2 [data-d2={key}]:enabled")
             other = h if p == f else f
             assert (
                 "Your turn" in p.inner_text("#d2 .d3turn")
-                and other.locator("#d2 [data-d2=end]").is_disabled()
+                and other.locator(f"#d2 [data-d2={key}]").is_disabled()
             )
             if p == f and missiles < 2:
                 foe = max(
@@ -247,6 +252,10 @@ with sync_playwright() as pw:
                 settle(h)
                 print("combat cure", state()["log"][-5:])
                 healed = True
+                continue
+            if bt["phase"] == "declare":
+                click(p, "ready")
+                settle(p)
                 continue
             a = next(x for x in s["heroes"] if x["id"] == uid)
             foes = [

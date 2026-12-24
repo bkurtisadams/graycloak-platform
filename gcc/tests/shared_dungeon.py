@@ -187,14 +187,19 @@ with sync_playwright() as pw:
         assert view(f) == view(h)
         print("PASS both boards and logs match after reconnect")
         healed = False
-        for i in range(55):
+        for i in range(140):
             s = state()
             bt = s["battle"]
             if not bt:
                 break
             uid = bt["queue"][0]
             p = f if uid == "Fenn" else h
-            p.wait_for_selector("#d2 [data-d2=end]:enabled")
+            if bt["phase"] == "step":
+                click(p, "step")
+                settle(p)
+                continue
+            key = "ready" if bt["phase"] == "declare" else "end"
+            p.wait_for_selector(f"#d2 [data-d2={key}]:enabled")
             if (
                 p == h
                 and not healed
@@ -204,6 +209,10 @@ with sync_playwright() as pw:
                 settle(h)
                 print("combat cure", state()["log"][-5:])
                 healed = True
+                continue
+            if bt["phase"] == "declare":
+                click(p, "ready")
+                settle(p)
                 continue
             a = next(x for x in s["heroes"] if x["id"] == uid)
             foes = [

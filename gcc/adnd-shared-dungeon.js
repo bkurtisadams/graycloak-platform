@@ -72,7 +72,7 @@ function enlist(s,id,p,map,uid){
   slots:{},spent:old?.spent||{},xp:old?.xp||0,coins:old?.coins||{},kills:old?.kills||{},items:old?.items||[],defeats:old?.defeats||0};
  for(const e of p.spells||[])if(typeof e.key==='string'&&own(spells,e.key)&&e.count>0){
   const key=slotKey(e.key,e.cls);
-  h.slots[key]??={cls:e.cls==='cleric'?'cleric':'magic-user',n:0,level:clamp(e.level,1,20)};
+  h.slots[key]??={cls:['cleric','druid'].includes(e.cls)?e.cls:'magic-user',n:0,level:clamp(e.level,1,20)};
   h.slots[key].n+=clamp(e.count,1,20);
  }
  if(old)Object.assign(old,h);else s.heroes.push(h);
@@ -98,13 +98,13 @@ function slotKey(k,cls){
 function expire(s){
  const b=s.battle;
  b.effects=(b.effects||[]).filter(e=>{
-  if(e.until>b.round)return true;
+  if(e.until>b.round||e.until===b.round&&e.seg>b.seg)return true;
   note(s,e.name+' · '+e.key+' ends');return false;
  });
 }
 // Use the same legal choices for previews and for the leader's order validation.
 // Never accept a client-supplied area, modifier, level or list of secondary targets.
-function choices(s,lines,h,slot,t){
+function choices(s,lines,h,slot,t,point=false){
  const b=s.battle,k=spellKey(slot),I=h.slots[slot],L=I.level,priest=I.cls==='cleric';
  if(!b)return {why:'Combat only'};
  if(b.moved)return {why:'Cast before moving'};
@@ -117,7 +117,7 @@ function choices(s,lines,h,slot,t){
  }
  if(k==='protection from evil')return living(s).includes(t)&&inRange(t,10)?
   {targets:[t],duration:(priest?3:2)*L}:{why:'Touch a living ally within 10 ft with a clear path'};
- if(!group(s).includes(t))return {why:'Select a living enemy'};
+ if(!point&&!group(s).includes(t))return {why:'Select a living enemy'};
  const ft=k==='sleep'?30+10*L:priest?60:120;
  if(!inRange(t,ft))return {why:'Needs a clear line within '+ft+' ft'};
  if(k==='sleep'){
@@ -132,13 +132,13 @@ function choices(s,lines,h,slot,t){
   .sort((a,b)=>distance(a,t)-distance(b,t)).slice(0,mods.length);
  return targets[0]===t?{targets,mods,duration:priest?4+L:2*L}:{why:'Requires an awake, man-sized or smaller person'};
 }
-function enchant(s,lines,h,o){
+function enchant(s,lines,h,o,resolved){
  const b=s.battle,k=spellKey(o.spell);
  const t=(k==='protection from evil'?living(s):group(s)).find(x=>x.id===o.target);
- const plan=choices(s,lines,h,o.spell,t);
+ const plan=resolved||choices(s,lines,h,o.spell,t);
  check(!plan.why,plan.why);
  let targets=plan.targets;
- if(k==='hold person'){
+ if(k==='hold person'&&!resolved){
   check(Number.isInteger(o.count)&&o.count>=1&&o.count<=targets.length,'Choose a valid number of persons.');
   targets=targets.slice(0,o.count);
  }
@@ -171,7 +171,7 @@ function enchant(s,lines,h,o){
   b.effects??=[];
   let e=effects(s,p).find(x=>x.key===k);
   if(!e){e={id:p.id,name:p.name,key:k,until:0};b.effects.push(e)}
-  e.until=Math.max(e.until,b.round+plan.duration);
+  if(e.until<=b.round+plan.duration){e.until=b.round+plan.duration;e.seg=b.seg||0}
   note(s,p.name+' · '+k+' · '+(e.until-b.round)+' rounds');
  }
 }
@@ -230,7 +230,7 @@ function beginBattle(s,map,enc,f){
   p.casting={level:role.level,book:role.book.slice()};
  }
  note(s,g.intro);
- round(s,map,true);
+ declarations(s,map,true);
 }
 function spellDefence(c){
  let save=+c.saveSpell,mental=0;
@@ -256,12 +256,12 @@ function blessTargets(s,lines,f){
  return group(s).filter(p=>!helplessFoe(s,p)&&distance(p,f)<=5&&clear(lines,f,p)&&
   !living(s).some(h=>!held(s,h)&&distance(h,p)<=2.05&&clear(lines,p,h)));
 }
-// Declarations cost the monster's whole action. Everyone gets one party
-// phase to respond, even on an enemy initiative win.
+// Carry unfinished spells forward without preparing another spell.
 function declareCasts(s,map){
  const b=s.battle,lines=barriers(map,s),party=living(s);
- b.casts=[];
+ if(!b.phase)b.casts=[];
  for(const f of group(s)){
+  if(b.casts.some(c=>c.id===f.id))continue;
   if(!f.casting?.book.length||helplessFoe(s,f))continue;
   const foes=party.filter(p=>!held(s,p)&&clear(lines,f,p)).sort((a,z)=>distance(a,f)-distance(z,f));
   for(const [i,k] of f.casting.book.entries()){
@@ -291,11 +291,12 @@ function breakCasts(s){
   }
  }
 }
-function resolveCasts(s,map){
+function resolveCasts(s,map,due){
  const b=s.battle,lines=barriers(map,s);
- for(const c of b.casts||[]){
+ for(const c of due||b.casts||[]){
+  if(due)c.done=true;
   if(c.broken)continue;
-  const f=group(s).find(x=>x.id===c.id),k=c.key;
+  const f=s.monsters.find(x=>x.id===c.id),k=c.key;
   if(!f)continue;
   const L=f.casting.level,hostile=k==='hold person'||k==='magic missile';
   const t=(hostile?living(s):group(s)).find(x=>x.id===c.target);
@@ -306,7 +307,7 @@ function resolveCasts(s,map){
   const label=f.name+' casts '+spellTitle(k)+' → '+t.name;
   const apply=(p,n)=>{
    b.effects=b.effects.filter(e=>e.id!==p.id||e.key!==k);
-   b.effects.push({key:k,id:p.id,name:p.name,until:b.round+1+n});
+   b.effects.push({key:k,id:p.id,name:p.name,until:b.round+(due?0:1)+n,seg:b.seg||0});
    note(s,p.name+' · '+spellTitle(k)+' · '+n+' rounds');
   };
   if(k==='hold person'){
@@ -328,13 +329,13 @@ function resolveCasts(s,map){
    note(s,f.name+' casts Bless · '+allies.length+' eligible');
    for(const p of allies)apply(p,6);
   }
+  if(due)interrupts(s);
  }
- b.casts=[];
- checkDefeat(s);
+ if(!due){b.casts=[];checkDefeat(s)}
 }
-function enemies(s,map){
+function enemies(s,map,actors){
  const lines=barriers(map,s);
- for(const f of group(s)){
+ for(const f of actors?s.monsters.filter(x=>actors.includes(x.id)):group(s)){
   if(helplessFoe(s,f)||s.battle.casts?.some(c=>c.id===f.id))continue;
   const targets=living(s);if(!targets.length)break;
   const M=ADNDMonsters.get(f.type),reach=t=>distance(t,f)<=2.05&&clear(lines,t,f);
@@ -351,7 +352,7 @@ function enemies(s,map){
   }
   for(const a of M.attacks){if(!target.hp)break;strike(s,f,target,monThac0(M),0,a.dmg,0,a.name)}
  }
- checkDefeat(s);
+ if(!actors)checkDefeat(s);
 }
 function checkDefeat(s){
  if(!living(s).length){
@@ -359,6 +360,166 @@ function checkDefeat(s){
   for(const h of s.heroes)if(h.active){h.hp=1;h.active=false;h.defeats++;delete h.guard}
   s.battle=null;
  }
+}
+// D6. A saved D5 fight finishes using its original turn order. New fights
+// store declarations and the segment cursor in the leader's transaction.
+function castTime(k,cls){
+ switch(spellKey(k)){
+  case 'bless':return 10;
+  case 'hold person':return cls==='cleric'?5:3;
+  case 'protection from evil':return cls==='cleric'?4:1;
+  case 'cure light wounds':return cls==='druid'?4:5;
+  case 'cure serious wounds':return cls==='druid'?6:7;
+  case 'cure critical wounds':return 8;
+  default:return 1;
+ }
+}
+const timing=(key,cls)=>{
+ const n=castTime(key,cls);return n===10?'1 round':n===1?'1 segment':n+' segments';
+};
+const tick=b=>(b.round-1)*10+b.seg;
+const dueText=n=>'R'+Math.ceil(n/10)+' · S'+((n-1)%10+1);
+const pending=b=>[...b.casts,...b.partyCasts].filter(c=>!c.broken&&!c.done);
+function declarePlayer(s,lines,h,o){
+ const b=s.battle,k=o.spell;
+ check(typeof k==='string'&&own(h.slots,k)&&h.slots[k].n>0,'No use remaining.');
+ const key=spellKey(k),ally=spells[key]||key==='protection from evil';
+ const t=ally?member(s,o.target):group(s).find(p=>p.id===o.target);
+ const c={id:h.id,key,spell:k,hp:h.hp,target:h.id,ct:castTime(k,h.slots[k].cls)};
+ if(spells[key]||key==='magic missile'){
+  check(!ally||t?.active,'Choose an expedition member.');
+  const why=targetReason(lines,b,h,t,ally?'heal':key);check(!why,why);
+  c.target=t.id;
+ }else{
+  const plan=choices(s,lines,h,k,t);check(!plan.why,plan.why);
+  if(key==='hold person'){
+   check(Number.isInteger(o.count)&&o.count>0&&o.count<=plan.targets.length,'Invalid target count.');
+   c.count=o.count;c.ids=plan.targets.slice(0,o.count).map(p=>p.id);
+  }
+  if(key==='sleep')c.point=pos(t);
+  if(!['bless','shield'].includes(key))c.target=t.id;
+ }
+ b.partyCasts.push(c);
+ h.slots[k].n--;h.spent[k]=(h.spent[k]||0)+1;
+ note(s,h.name+' declares '+spellTitle(key)+' · '+timing(k,h.slots[k].cls));
+}
+function playerRelease(s,map,c){
+ const b=s.battle,h=member(s,c.id),k=c.key,lines=barriers(map,s);
+ const heal=spells[k],t=heal?member(s,c.target):group(s).find(f=>f.id===c.target);
+ const miss=why=>note(s,h.name+' · '+spellTitle(k)+' lost · '+why);
+ if(heal||k==='magic missile'){
+  const why=targetReason(lines,b,h,t,heal?'heal':k);
+  if(why)return miss(why);
+  if(heal){
+   const gain=Math.min(t.max-t.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
+   t.hp+=gain;note(s,h.name+' · '+k+' · '+t.name+' +'+gain+' HP');
+  }else{
+   const n=Math.ceil(h.slots[c.spell].level/2),damage=ADNDMonsters.rollDice(n+'d4')+n;
+   t.hp=Math.max(0,t.hp-damage);note(s,h.name+' · magic missile · '+t.name+' −'+damage+' HP');
+  }
+  return;
+ }
+ const anchor=c.point||(k==='protection from evil'?member(s,c.target):t);
+ let plan=choices(s,lines,h,c.spell,anchor,!!c.point);
+ if(c.ids){
+  const slot=h.slots[c.spell],range=slot.cls==='cleric'?12:24;
+  const targets=group(s).filter(p=>c.ids.includes(p.id)&&!helplessFoe(s,p)&&distance(h,p)<=range&&clear(lines,h,p));
+  if(!targets.length)return miss('No declared targets in reach');
+  plan={targets,mods:holdMods(slot),duration:slot.cls==='cleric'?4+slot.level:2*slot.level};
+ }
+ if(plan.why)return miss(plan.why);
+ enchant(s,lines,h,c,plan);
+}
+function interrupts(s){
+ const b=s.battle;
+ for(const c of pending(b)){
+  if(c.due<=tick(b))continue; // simultaneous actions still land
+  const p=c.spell?member(s,c.id):s.monsters.find(f=>f.id===c.id);
+  // Healing can raise HP above the value recorded at declaration.
+  if(p.hp>c.hp)c.hp=p.hp;
+  if(p.hp<c.hp||helplessFoe(s,p)){
+   c.broken=true;
+   note(s,dueText(tick(b))+' · '+p.name+' lost '+spellTitle(c.key)+' · interrupted before '+dueText(c.due));
+  }
+ }
+}
+function declarations(s,map,first=false){
+ const b=s.battle;
+ b.round++;s.rounds++;b.seg=0;b.phase='declare';b.moved=false;
+ b.pc=b.enemy=0;b.skip=[];b.surprise=0;
+ expire(s);
+ if(first){
+  const ours=dice(6),theirs=dice(6),chance=ADNDMonsters.get(group(s)[0].type).surprise||2;
+  if((ours<=chance)!==(theirs<=2))b.surprise=ours<=chance?-1:1;
+  note(s,'Surprise · party '+ours+' / enemies '+theirs);
+ }
+ b.partyCasts=(b.partyCasts||[]).filter(c=>!c.done&&!c.broken);
+ b.casts=(b.casts||[]).filter(c=>!c.done&&!c.broken);
+ note(s,'Round '+b.round+' · declarations');
+ declareCasts(s,map);
+ b.queue=living(s).filter(p=>!held(s,p)&&!b.partyCasts.some(c=>c.id===p.id)&&
+  Object.values(p.slots).some(z=>z.n>0)).map(p=>p.id);
+ if(!b.queue.length)initiative(s);
+}
+function initiative(s){
+ const b=s.battle;
+ b.pc=dice(6);b.enemy=dice(6);
+ // Preserve the shared first-round surprise advantage, including on ties.
+ if(b.surprise){
+  const early=Math.min(b.pc,b.enemy,5),late=Math.max(early+1,b.pc,b.enemy);
+  [b.pc,b.enemy]=b.surprise>0?[early,late]:[late,early];
+ }
+ note(s,'R'+b.round+' · party S'+b.pc+' / enemies S'+b.enemy+(b.pc===b.enemy?' · simultaneous':''));
+ for(const c of pending(b)){
+  if(c.due)continue;
+  c.start=tick(b)+(c.spell?b.pc:b.enemy);
+  const ct=c.ct||castTime(c.key,'cleric');
+  c.due=c.start+(ct===10?10:ct-1);
+  const p=c.spell?member(s,c.id):group(s).find(f=>f.id===c.id);
+  note(s,p.name+' · '+spellTitle(c.key)+' · S'+(c.start-tick(b))+' → '+dueText(c.due));
+ }
+ seekSegment(s);
+}
+function seekSegment(s){
+ const b=s.battle;
+ while(++b.seg<=10){
+  expire(s);
+  const time=tick(b);
+  if(b.seg!==b.enemy&&b.seg!==b.pc&&!pending(b).some(c=>c.due===time))continue;
+  b.moved=false;
+  b.queue=b.seg===b.pc?living(s).filter(p=>!held(s,p)&&!b.skip.includes(p.id)&&!b.partyCasts.some(c=>c.id===p.id)).map(p=>p.id):[];
+  b.foeTurn=b.seg===b.enemy?group(s).filter(f=>!helplessFoe(s,f)&&!b.casts.some(c=>c.id===f.id)).map(f=>f.id):[];
+  // Keep a party checkpoint even if everyone is held.
+  if(b.seg!==b.pc&&!b.foeTurn.length&&!pending(b).some(c=>c.due===time||c.start===time))continue;
+  b.phase=b.queue.length?'act':'step';
+  for(const c of pending(b).filter(c=>c.start===time)){
+   const p=c.spell?member(s,c.id):s.monsters.find(f=>f.id===c.id);
+   note(s,dueText(time)+' · '+p.name+' begins '+spellTitle(c.key));
+  }
+  if(b.phase==='step')b.queue=[(living(s).find(p=>!held(s,p))||living(s)[0]).id];
+  return true;
+ }
+ return false;
+}
+function segmentNext(s,map,enc){
+ const b=s.battle;
+ if(b.phase==='declare'){
+  b.queue.shift();if(!b.queue.length)initiative(s);return;
+ }
+ b.queue.shift();b.moved=false;
+ interrupts(s);
+ if(b.queue.length&&group(s).length)return;
+ b.queue=[];
+ note(s,dueText(tick(b))+' · resolve');
+ if(b.foeTurn.length)enemies(s,map,b.foeTurn);
+ interrupts(s);
+ const due=pending(b).filter(c=>c.due===tick(b));
+ for(const c of due.filter(x=>x.spell)){playerRelease(s,map,c);c.done=true;interrupts(s)}
+ resolveCasts(s,map,due.filter(x=>!x.spell));
+ interrupts(s);
+ if(!living(s).length)return checkDefeat(s);
+ if(!group(s).length)return award(s,enc);
+ if(!seekSegment(s))declarations(s,map);
 }
 function round(s,map,first=false){
  const b=s.battle;b.round++;s.rounds++;expire(s);
@@ -414,7 +575,8 @@ function act(s,map,enc,id,uid,o,leader){
  if(o.kind==='pass'){
   check(id===leader&&b,'Only the leader may pass an absent turn.');
   note(s,'Leader passed '+member(s,b.queue[0]).name+'’s turn.');
-  return next(s,map,enc);
+  if(b.phase==='declare')b.skip.push(b.queue[0]);
+  return b.phase?segmentNext(s,map,enc):next(s,map,enc);
  }
  check(h?.active&&h.uid===uid,'Join the expedition first.');
  if(o.kind==='leave'){
@@ -430,6 +592,16 @@ function act(s,map,enc,id,uid,o,leader){
   s.battle=null;note(s,'Party withdrew. Enemies retain their injuries.');return;
  }
  check(h.hp>0&&(!b||b.queue[0]===id),'Wait for your turn.');
+ if(b?.phase==='step'){
+  check(o.kind==='step','Advance the current segment.');
+  return segmentNext(s,map,enc);
+ }
+ if(b?.phase==='declare'){
+  if(o.kind==='cast'){delete h.guard;declarePlayer(s,lines,h,o)}
+  else check(o.kind==='ready','Declare a spell or choose to act on initiative.');
+  return segmentNext(s,map,enc);
+ }
+ check(!b?.phase||o.kind!=='cast','Declare spells before initiative.');
  check(!held(s,h)||o.kind==='end','Held · wait for the spell to end.');
  delete h.guard;
  if(o.kind==='move'){
@@ -504,7 +676,7 @@ function act(s,map,enc,id,uid,o,leader){
   check(b&&['guard','end'].includes(o.kind),'Choose a valid action.');
   h.guard=o.kind==='guard';note(s,h.name+(h.guard?' guards.':' ends turn.'));
  }
- if(b)next(s,map,enc);else engage(s,map,enc);
+ if(b?.phase)segmentNext(s,map,enc);else if(b)next(s,map,enc);else engage(s,map,enc);
 }
 // Cumulative receipts survive a reload. A repeated snapshot never adds the
 // same XP or consumes the same spell again. No other player's sheet is written.
@@ -688,13 +860,15 @@ function render(c){
  if(!seen.some(f=>f.id===c.target))c.target=null;
  const target=seen.find(f=>f.id===c.target);
  const active=h?.active,missile=h?.slots['magic missile'];
+ const declare=b?.phase==='declare',step=b?.phase==='step',play=!b?.phase||b.phase==='act',canCast=!b?.phase||declare;
+ const ct=k=>declare?' · '+timing(k,h.slots[k].cls):'';
  const reason=(t,k)=>targetReason(lines,b,h,t,k);
  const spellName=k=>k.replace('/',' · ').replace(/\b[a-z]/g,l=>l.toUpperCase());
  const dist=t=>Math.round(distance(h,t)*5)+' ft';
  const badges=p=>effects(s,p).map(e=>' · '+spellName(e.key)+' ('+(e.until-b.round)+'r)').join('');
  const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+' · '+p.hp+' HP'+badges(p))+'">'+ESC(label)+'</button>';
  html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
- '<span>'+ESC(b?'Round '+b.round+' · '+(mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
+ '<span>'+ESC(b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
  '<div class="d2grid" data-d2="floor"></div>'+
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
@@ -702,21 +876,40 @@ function render(c){
  seen.map(f=>token(f,'foe',has(s,f,'sleep')?'Zz':has(s,f,'hold person')?'Ⅱ':f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
  '</div></div></section><aside>';
  const next=b&&member(s,b.queue[1]);
- const heading=!active?'Before you join':!h.hp?'Down · awaiting aid':b?(held(s,h)?'Held · '+h.name:mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
- const prompt=!active?(b?'Join after this fight.':'Check your spells and weapon, then join.'):
+ const heading=active&&b?.phase?(declare?'Declare · ':step?'Resolve · ':'Act · ')+(turn===h?'Your turn':turn.name):!active?'Before you join':!h.hp?'Down · awaiting aid':b?(held(s,h)?'Held · '+h.name:mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
+ const prompt=active&&declare?(mine?'Declare a spell now or keep your normal action. Casting spends one use.':'Waiting for '+turn.name+' to declare.'):
+  active&&step?(b.foeTurn.length?'Enemies act. ':'')+(pending(b).filter(c=>c.due===tick(b)).map(c=>spellTitle(c.key)+' lands. ').join('')||'')+'Advance to resolve simultaneous actions.':
+  active&&b?.phase==='act'?(mine?'Move, attack, guard or end your turn.':'Waiting for '+turn.name+'.'):!active?(b?'Join after this fight.':'Check your spells and weapon, then join.'):
   !h.hp?'A companion can heal you.':held(s,h)?'Held · '+(turn===h?'Advance the round or ask the leader to withdraw.':'Your turn is skipped until the spell ends.'):!mine?'Wait for your turn. You can inspect enemies.':
   b?(b.moved?'Movement used. Attack, guard or end turn.':'Move up to '+Math.max(1,Math.floor(h.move/2))*5+' ft or act now. Cast before moving.'):
   'Click a square to move up to 60 ft. Click a nearby door to use it.';
  html+='<div class="d3turn'+(mine?' yours':'')+'" aria-live="polite"><strong>'+ESC(c.pending?'Waiting for the leader…':heading)+'</strong>'+
    (c.message?'<div role="alert">'+ESC(c.message)+'</div>':'')+
    '<div>'+ESC(prompt)+'</div>'+
-   (b?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
- if(b)for(const cast of b.casts||[]){
+   (b&&!b.phase?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
+ if(b?.phase){
+  if(!declare){
+   html+='<div class="d6rail" aria-label="Round segments">'+Array.from({length:10},(_,i)=>{
+    const n=i+1,marks=(n===b.pc?'P':'')+(n===b.enemy?'E':'')+(pending(b).some(x=>x.due===(b.round-1)*10+n)?'✦':'');
+    return '<span '+(b.seg===n?'aria-current="step"':'')+'>'+n+'<br>'+marks+'</span>';
+   }).join('')+'</div><small>P party '+b.pc+' · E enemies '+b.enemy+' · ✦ spell due</small>';
+  }
+  if(step)html+=action('step',turn===h?'Resolve segment '+b.seg:'Waiting for '+turn.name,'',turn!==h);
+  if(declare)html+=action('ready','Act on initiative · no spell','',!mine);
+  for(const x of pending(b)){
+   const caster=x.spell?member(s,x.id):s.monsters.find(f=>f.id===x.id);
+   const target=member(s,x.target)||s.monsters.find(f=>f.id===x.target);
+   const when=x.due?dueText(x.start)+' → '+dueText(x.due):timing(x.key,x.spell?caster.slots[x.spell].cls:'cleric');
+   html+='<div class="d3target"><strong>'+ESC(caster.name+(x.start<=tick(b)?' casting ':' prepares ')+spellTitle(x.key)+' → '+target.name)+'</strong><small>'+ESC(when)+(x.due===tick(b)?' · simultaneous':' · interrupt before it lands')+'</small>'+
+    (x.spell?'':btn('foe','Select caster',x.id))+'</div>';
+  }
+ }
+ if(b&&!b.phase)for(const cast of b.casts||[]){
   if(cast.broken)continue;
   const f=group(s).find(x=>x.id===cast.id),t=member(s,cast.target)||group(s).find(x=>x.id===cast.target);
   if(f&&t)html+='<div class="d3target"><strong>'+ESC(castingLine(f,cast.key,t))+'</strong><small>Resolves after party actions. Damage, sleep or hold the caster to interrupt.</small>'+btn('foe','Select caster',f.id)+'</div>';
  }
- if(active&&held(s,h)&&turn===h)html+=action('end','Wait one round');
+ if(active&&!b?.phase&&held(s,h)&&turn===h)html+=action('end','Wait one round');
  if(!active){
   html+='<p>Solo maps stay separate. HP, spell uses and rewards follow your PC. Keep the leader online.</p>';
   if(casterClasses(CUR).length){
@@ -726,17 +919,17 @@ function render(c){
   }
   html+=action('join','Join expedition','',!!b);
  }
- if(active&&b){
+ if(active&&b&&play){
   html+='<p>Attacking, casting or guarding ends your turn.</p>'+action('guard','Guard · AC improves by 2','',!mine)+action('end','End turn','',!mine);
  }
  function castButtons(keys,t){
-  if(!b||!active)return '';
+  if(!b||!active||!canCast)return '';
   let out='';
   for(const [slot,z] of Object.entries(h.slots)){
    const key=spellKey(slot);
    if(!z.n||!keys.includes(key))continue;
    const {why,targets,mods,duration}=choices(s,lines,h,slot,t);
-   const label=spellName(slot)+' ('+z.n+' left)';
+   const label=spellName(slot)+' ('+z.n+' left)'+ct(slot);
    if(why){out+=action('effect',label,'',true)+'<small>'+ESC(why)+'</small>';continue}
    for(let n=1;n<=(mods?targets.length:1);n++){
     const names=(mods?targets.slice(0,n):targets).map(x=>x.name).join(', ');
@@ -760,24 +953,24 @@ function render(c){
   if(target){
    const melee=reason(target,'attack');
    if(target.casting)html+='<small>'+ESC(target.casting.book.length?'Caster · '+target.casting.book.length+' spells remaining':'No more spells prepared')+'</small>';
-   html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+action('attack',b?'Attack':'Engage',target.id,!mine||!!melee)+
-    (melee?'<small>'+ESC(melee)+'</small>':'');
+   html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+(play?action('attack',b?'Attack':'Engage',target.id,!mine||!!melee):'')+
+    (play&&melee?'<small>'+ESC(melee)+'</small>':'');
    if(helplessFoe(s,target))html+='<small>Cannot act. '+(threatened(s,lines,h)?'Melee deals up to two full-damage blows.':'A melee attack finishes this foe.')+'</small>';
-   if(missile){
+   if(missile&&canCast){
     const why=missile.n?reason(target,'magic missile'):'No uses left';
-    html+=action('magic','Magic Missile × '+missile.n,target.id,!mine||!!why)+(why?'<small>'+ESC(why)+'</small>':'');
+    html+=action('magic','Magic Missile × '+missile.n+ct('magic missile'),target.id,!mine||!!why)+(why?'<small>'+ESC(why)+'</small>':'');
    }
    html+=castButtons(['sleep','hold person'],target)+'</div>';
   }
  }
  html+='<h4>Party · '+pcs.length+' joined</h4>';
  for(const p of pcs){
-  const status=!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
+  const status=b?.partyCasts?.some(x=>x.id===p.id&&!x.done&&!x.broken)?'Casting':!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
   html+='<div class="d2row"><span>'+ESC(p.name+(p===h?' (you)':'')+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
   if(p.hp)html+=castButtons(['protection from evil'],p);
-  if(active&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
+  if(active&&canCast&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
    const why=reason(p,'heal');
-   html+=action('heal',spellName(k)+' → '+p.name+' × '+z.n,JSON.stringify([p.id,k]),!mine||!!why)+
+   html+=action('heal',spellName(k)+' → '+p.name+' × '+z.n+ct(k),JSON.stringify([p.id,k]),!mine||!!why)+
     (why?'<small>'+ESC(dist(p)+' · '+why)+'</small>':'');
   }
  }
@@ -789,7 +982,7 @@ function render(c){
  }
  if(lead&&b)html+='<h4>Party leader</h4>'+action('pass','Pass missing turn')+action('retreat','Withdraw party');
  html+='<h4>Expedition log</h4>'+s.log.slice().reverse().map(x=>'<div class="d2line">'+ESC(x)+'</div>').join('')+'</aside></div>';
- const focusKey=JSON.stringify([turn?.id,b?.round,!!active,c.target]);
+ const focusKey=JSON.stringify([turn?.id,b?.round,b?.phase,b?.seg,!!active,c.target]);
  const side=c.focusKey===focusKey?d.querySelector('aside')?.scrollTop||0:0;
  c.focusKey=focusKey;
  d.innerHTML=html;
@@ -815,7 +1008,7 @@ function click(c,e){
  }
  if(['floor','stairs','door'].includes(k)){
   const h=member(c.state,c.id),b=c.state.battle;
-  if(!h?.active||!h.hp||b&&b.queue[0]!==c.id||k==='floor'&&b?.moved)return;
+  if(b?.phase&&b.phase!=='act'||!h?.active||!h.hp||b&&b.queue[0]!==c.id||k==='floor'&&b?.moved)return;
  }
  if(k==='floor'){
   const r=el.getBoundingClientRect();
