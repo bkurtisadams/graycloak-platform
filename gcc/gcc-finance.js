@@ -221,6 +221,7 @@
   }
 
   function addTransaction(txn, opts={}){
+    if(txn.category==='profit_shares')throw Error('Complete the voyage to divide profits.');
     const amount = Number(txn.amountGp || 0);
     if (!Number.isFinite(amount)) throw new Error('Transaction amount must be a number.');
     const accountType = txn.accountType;
@@ -263,6 +264,27 @@
       render();
     }
     return clone(entry);
+  }
+
+  // Stage a complete copy. Only commit after archive storage succeeds.
+  // The fleet writer publishes this debit and the private journal together.
+  function prepareShares(ship,v,plan){
+    GCCShipEconomy.ready();
+    if(!plan.debit||!plan.id||ship!==window.GCCFleet.active||v!==window.GCCVoyage.state.voyage||
+      JSON.stringify(GCCShipEconomy.division(ship,v,state))!==JSON.stringify(plan)||
+      plan.shares.reduce((n,x)=>n+x.cp,0)!==plan.debit*100)
+      throw Error('Settlement changed. Review the treasury again.');
+    const next=clone(state),accountId=ship.asset.linkedVentureId;
+    const account=next.ventures.find(a=>a.id===accountId);
+    account.treasuryGp=plan.after;
+    next.transactions.unshift({id:uid('txn'),createdAt:nowIso(),gameDate:v.currentDate,
+      accountType:'venture',accountId,amountGp:-plan.debit,category:'profit_shares',
+      memo:'Voyage profit shares · '+ship.asset.name+' · '+(v.location?.port||''),source:'voyage',
+      links:[{type:'venture',id:accountId},{type:'asset',id:ship.asset.id},{type:'voyage',id:plan.id}],
+      meta:{voyageId:plan.id,assetId:ship.asset.id,settlementType:'profit_shares',eventMeta:clone(plan)}});
+    const books=GCCShipEconomy.snapshot(ship.asset,next,GCCVoyageCargo.getStore());
+    GCCShipEconomy.validate(ship.asset,books);
+    return ()=>{state=next;ship.economy=books;};
   }
 
   function transferGp({ fromType, fromId, toType, toId, amountGp, memo, category='transfer', source='manual', gameDate='', meta=null }){
@@ -736,6 +758,8 @@
 
   function tradeDetails(t){
     const m=t.meta?.eventMeta;
+    if(t.category==='profit_shares'&&Array.isArray(m?.lines))return '<details><summary>Division of profits</summary>'+
+      m.lines.map(s=>'<div>'+esc(s)+'</div>').join('')+'</details>';
     if(!Array.isArray(m?.checks)||!m.checks.length)return '';
     const lines=m.checks.map(line=>'<div>'+esc(line)+'</div>').join('');
     return '<details><summary>Price breakdown</summary>'+lines+
@@ -960,7 +984,7 @@
   }
 
   window.GCCFinance = {
-    shipScope,
+    prepareShares,shipScope,
     VERSION,
     getState,
     saveState,

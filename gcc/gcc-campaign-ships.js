@@ -430,7 +430,7 @@
     const store=repository(db,c,uid,()=>firebase.firestore.FieldValue.serverTimestamp(),()=>identity()===pinned,!manager);
     const assignment=manager?null:(await ADNDParty.myPlayer(c)).charId;
     const list=await store.list();
-    const pcs=manager ? await ownersFor(db,c,true,true) : [];
+    const pcs=await ownersFor(db,c,manager,manager);
     if (!valid()) return;
     assigned=assignment; repo=store; ships=list; roster=pcs; admin=manager; render();
     if (!active) status(manager ? 'Local simulator · choose a campaign ship or register one.' : ships.some(allowed)?'Choose your ship below.':'Campaign ship list · read only');
@@ -549,6 +549,7 @@
   root.GCCFleet={operates,economyChanged,otherPurchases:k=>otherStock.unpublished?Number.MAX_SAFE_INTEGER:otherStock[k]||0,syncSheet,launch,card,candidates,ownersFor,identity,message,captureSetup:()=>{ if(active && admin) active.setup=inputs(); },repository,writer,html,mount,save,scope,
     recordHealth,deckProfile,
     deckPC:id=>admin?deckProfile(active,roster.find(row=>row.charId===id)||{charId:id}):null,
+    ownerName:id=>roster.find(pc=>pc.charId===id)?.name||id,
     get canManage(){return admin;},
     get canTestEncounters(){return !!(admin && active && key===identity());},
     get active(){return active;},

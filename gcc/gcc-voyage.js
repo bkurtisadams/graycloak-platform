@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.34.4 — Voyage V20, owned sloops and sailing watches
+// gcc-voyage.js v0.34.5 — Voyage V20, owned sloops and sailing watches
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.34.4 loaded');
+  LOG('gcc-voyage.js v0.34.5 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -398,7 +398,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.34.4';
+  const VOYAGE_VERSION = '0.34.5';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -725,12 +725,12 @@
     }
     return ['Posted during voyage · receipts '+income+' gp · expenses '+expenses+' gp · net '+(income-expenses)+' gp',...rows];
   }
-  function archiveVoyage(v = state.voyage, endReason = 'ended'){
+  function archiveVoyage(v = state.voyage, endReason = 'ended', division=null){
     if (!v) return null;
     try {
       normalizeVoyageState(v, false);
       const record = {
-        accounts:passageAccounts(v),
+        accounts:[...passageAccounts(v),...(division?['Division of profits',...division.lines]:[])],
         id: uid('varc'),
         archivedAt: new Date().toISOString(),
         endReason,
@@ -2678,6 +2678,7 @@
     state.routeLegs = legs.map(l => ({ ...l }));
     const startCalendar = { day:sd, month:sm, year:sy };
     state.voyage = {
+      ...(fleet?{finance:{voyageId:uid('voyage')}}:{}),
       captain: p.querySelector('#ve-capt').value || 'Captain',
       shipId,
       unservicedMiles:fleet?.unservicedMiles||0,
@@ -2832,9 +2833,23 @@
       ? `${pending.length} settlement item${pending.length===1?'':'s'} (${pendingLabel}) are still unposted — post them from Ship Accounts first or archive them unposted. The voyage log and settlement are saved to the archive. ${vPayNote}${plan}`
       : 'The voyage log and settlement are saved to the archive. '+plan;
     const finishLabel=state.voyage.finished?'Complete Voyage':'End Voyage';
-    if (!(await confirmDialog(finishLabel, msg, { okText:finishLabel, danger: pending.length > 0 }))) return;
-    const record=archiveVoyage(state.voyage, 'ended');
+    const closing=state.voyage,shipAtClose=window.GCCFleet?.active;
+    const division=campaignShip?GCCShipEconomy.division(shipAtClose,closing,GCCFinance.getState()):null;
+    const summary=division?'\n\n'+division.lines.join('\n')+(division.debit?
+      '\nRecord '+division.debit+' gp paid from the ship. PC purses stay separate.':
+      division.profit>0?'\nCancel to resolve these items, or close without paying shares.':''):'';
+    const action=division?.debit?'Divide & complete':division?.profit>0?'Close without shares':finishLabel;
+    if (!(await confirmDialog(finishLabel, msg+esc(summary).replaceAll('\n','<br>'), { okText:action, danger: pending.length > 0 }))) return;
+    if(state.voyage!==closing||blocked()||shipAtClose!==window.GCCFleet?.active)return;
+    let commit;
+    try{
+      if(division&&JSON.stringify(division)!==JSON.stringify(GCCShipEconomy.division(shipAtClose,closing,GCCFinance.getState())))
+        throw Error('The treasury changed. Review the new amounts.');
+      if(division?.debit)commit=GCCFinance.prepareShares(shipAtClose,closing,division);
+    }catch(e){return setStatus(e.message,'warn');}
+    const record=archiveVoyage(state.voyage, 'ended',division);
     if (!record) return setStatus('Archive failed. Voyage retained.', 'err');
+    commit?.();
     if(mmo && campaignShip){
       // Share a captain’s log, never the raw checkpoint or encounter state.
       const ship=GCCFleet.active;
@@ -2861,6 +2876,7 @@
       renderLegsUI();
     }
     saveVoyageState();
+    if(commit)GCCFinance.saveState();
     clearVoyageOverlays();
     renderRouteOverlay();
     renderVoyagePane();

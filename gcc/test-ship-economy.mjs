@@ -282,3 +282,70 @@ test('Exclusive charter, farthest eligible planned destination, full hold, no se
   C.finishContract(id);
   assert.equal(balance(),960);
 });
+
+// Seafaring, Crew and Supplies. Pool allocations use copper, treasury uses gp.
+function articles(){
+  const s=setup();
+  const {ctx,ship}=s;
+  ship.ownerIds=['val','kris'];
+  ctx.GCCFleet.ownerName=pc=>pc==='val'?'Val':'Kris';
+  const v=ship.voyage=ctx.GCCVoyage.state.voyage={
+    captain:'Beldan',crewAboard:20,currentDate:'22 Wealsun 569 CY',finished:true,
+    location:{port:'Verbobonc'},finance:{voyageId:'trip'},settlement:{pending:[]},
+    roster:{members:[{role:'Captain',name:'Beldan',status:'Aboard'},
+      {name:'Lieutenant',role:'Lieutenant',status:'Aboard'},
+      {name:'First mate',role:'First mate',status:'Aboard'},
+      {name:'Mate',role:'Mate',status:'Aboard'},
+      {name:'Other',role:'Lieutenant',status:'Ashore'}]}};
+  const post=(category,n,eventMeta={},voyageId='trip')=>s.F.addTransaction({accountType:'venture',accountId:'venture',
+    category,amountGp:n,meta:{eventMeta,voyageId,settlementType:'cargo_manifest'}});
+  const plan=()=>s.E.division(ship,v,s.F.getState());
+  return {...s,v,plan,post};
+}
+test('Southern Route 367 gp profit reconciles exactly through posting and reload',()=>{
+  const {post,ship,v,plan,F,balance,bind}=articles();
+  post('capital',4000);post('consignment',1300);post('passage',120);post('port_fee',-1053);
+  const p=plan();
+  assert.equal(p.profit,367);
+  assert.deepEqual([...p.shares].map(r=>r.cp),[9175,9175,9175,1835,367,367,6606]);
+  assert.equal(p.shares.reduce((n,r)=>n+r.cp,0),36700);
+  const commit=F.prepareShares(ship,v,p);
+  assert.equal(balance(),4367);
+  commit();
+  assert.equal(balance(),4000);
+  bind();
+  assert.equal(balance(),4000);
+  assert.equal(plan().debit,0);
+  assert.throws(()=>F.prepareShares(ship,v,p));
+  assert.equal(F.getState().transactions.filter(t=>t.category==='profit_shares').length,1);
+});
+test('prior purchases count on sale, unsold cargo and injections are excluded, advances reduce payout',()=>{
+  const {post,plan}=articles();
+  post('capital',1000);post('cargo_purchase',-200,{},'prior');post('cargo_purchase',-100);
+  post('cargo_sale',300,{purchaseUnitGp:100,loads:2});
+  post('distribution',-20);post('wages',-10);post('repair',-10);
+  const p=plan();
+  assert.equal(p.profit,80);assert.equal(p.debit,60);
+  assert.equal(p.shares[0].cp,1000);
+  assert.equal(p.shares[2].cp,2000);
+});
+test('no automatic shares for losses, outstanding fees, pending settlements, sunk or aborted voyages',()=>{
+  const {v,post,plan}=articles();
+  post('capital',900);post('repair',-120);
+  assert.equal(plan().debit,0);assert.equal(plan().profit,-120);
+  post('passage',200);
+  v.finished=false;assert.equal(plan().debit,0);
+  v.finished=true;v.shipSank=true;assert.equal(plan().debit,0);
+  v.shipSank=false;v.portCall={fees:{queued:false}};assert.equal(plan().debit,0);
+  v.portCall.fees.queued=true;v.settlement.pending=[{status:'pending'}];assert.equal(plan().debit,0);
+  v.settlement.pending=[];assert.equal(plan().debit,80);
+});
+test('cash shortages, missing owners, roster limits and indivisible pennies',()=>{
+  const {v,ship,post,plan}=articles();
+  post('passage',1);post('cargo_purchase',-1);assert.equal(plan().debit,0);
+  post('capital',1);ship.ownerIds=[];assert.equal(plan().debit,0);
+  ship.ownerIds=['c','b','a'];v.roster.members=Array(6).fill({role:'Lieutenant',status:'Aboard'});
+  assert.equal(plan().debit,0);
+  delete v.roster;
+  assert.deepEqual([...plan().shares].map(s=>s.cp),[17,17,16,25,25]);
+});

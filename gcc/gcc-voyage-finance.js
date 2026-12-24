@@ -253,18 +253,24 @@
   }
 
   function treasuryHtml(fs,balance){
+    const v=activeVoyage();
+    const split=v?GCCShipEconomy.division(GCCFleet.active,v,fs):null;
+    const preview=split?'<details class="ve-secondary" '+(v.finished?'open':'')+'><summary>Profit shares · '+gp(split.profit)+' realized</summary>'+
+      split.lines.map(line=>'<div>'+esc(line)+'</div>').join('')+
+      '<p>Sales count after customs and purchase cost. Contributions are excluded. Complete the voyage to settle.</p></details>':'';
     const recent=fs.transactions.slice(0,4).map(t=>
       `<div class="prep-step"><span>${esc(t.memo||t.category)}</span><b>${t.amountGp>0?'+':''}${gp(t.amountGp)}</b></div>`).join('');
     const choices=Object.entries(CATEGORY_PRESETS).filter(([k])=>
       !['capital','distribution','cargo_sale','cargo_purchase','voyage_profit'].includes(k)
       && (!lost()||!unavailableAfterLoss.includes(k)));
     return `<div class="ship-line"><b>Ship treasury · ${gp(balance)}</b><button class="ve-btn" data-vf-books>View ledger</button></div>
+      ${preview}
       <p>Record transfers agreed at the table. PC purses stay separate.</p>
       <div data-vf-form="post" data-account="${esc(link.assetId)}">
         <div class="money-fields">
           <label>Action<select class="ve-select" name="category">
             <option value="capital">Add funds</option>
-            <option value="distribution">Pay owners</option>
+            <option value="distribution">${v?"Advance owners’ shares":"Pay owners"}</option>
             <optgroup label="Advanced · record only">${choices.map(([k,c])=>`<option value="${k}">${esc(c.label)}</option>`).join('')}</optgroup>
           </select></label>
           <label>Amount (gp)<input class="ve-input" type="number" name="amountGp" min="1" step="1" inputmode="numeric"></label>
