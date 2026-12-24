@@ -215,7 +215,7 @@ function classBenefits(c,k,n){
       add(1,'Detect evil and protection from evil');add(1,'Disease immunity and curing','GM','Curing Touch · '+(n>=10?3:n>=5?2:1)+' per week');
       add(4,'Holy steed');spells(9,'Cleric spells');break;
     case 'ranger':
-      add(1,'Tracking');add(1,'Alert and stealthy','GM','Optional surprise adjustment');
+      add(1,'Tracking');add(1,'Alert and stealthy','Action','Sneak grants +15 to the campaign quiet approach chance. A concealed opening improves surprise.');
       add(1,'Fell Handed','GM','+'+n+' melee damage against evil humanoids or giants');
       spells(8,'Druid spells');spells(9,'Magic-user spells');break;
     case 'cleric':
@@ -249,7 +249,7 @@ function classBenefits(c,k,n){
     add(1,'Backstab','GM',mult?'+4 to hit · ×'+mult+' damage from behind an unaware target':'Requires an unaware target');
     const tier=[5,9,13,17].find(l=>l>n&&(k==='thief'||l<=15));
     if(tier&&mult)add(tier,'Backstab ×'+RULES.getBackstab(tier).multiplier);
-    add(k==='thief'?1:3,'Thief skills','Action','Use Search for traps with the active character. Other checks require the GM.');
+    add(k==='thief'?1:3,'Thief skills','Action','Sneak uses Move Quietly and may use Hide in darkness. Use Search for traps. Other checks may require the GM.');
   }
   return rows.sort((a,b)=>a.at-b.at);
 }

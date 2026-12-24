@@ -111,7 +111,7 @@ window.DungeonRest=(()=>{
   }
   function explore(minutes,activity){
     if(!here()||CB)return false;
-    const nearby=noticedBy()||(activity==='Search'&&heard(20));
+    const nearby=noticedBy(activity)||(activity==='Search'&&heard(20));
     if(nearby){startCombat(nearby,null,true);if(CB)return true;}
     return check(minutes,[],activity);
   }

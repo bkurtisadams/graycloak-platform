@@ -404,6 +404,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 .cd-panel #cd-preview{color:var(--gold);margin:6px 0}
 #cd-error{color:var(--foe)}
 @container(max-width:500px){.cd-class summary{padding-right:76px}.cd-panel td,.cd-panel th{font-size:12px}}
+#selrow:has(#sneak){max-width:calc(100% - 24px);flex-wrap:wrap;justify-content:flex-end}
+#sneak[aria-pressed="true"]{color:#ffe092;border-color:#edbc64;background:#493615}
 #sighting{position:absolute;top:10px;right:10px;max-width:min(340px,90%);padding:12px;background:#201a12f7;color:#f4e1ba;border:1px solid #ae8748;border-radius:6px;z-index:15;line-height:1.5;box-shadow:0 4px 18px #0008}
 #sighting strong{color:#ffd581}
 #sighting small{display:block;margin:4px 0 8px}
@@ -580,7 +582,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=196400"></script>
-<script src="adnd-dungeon-rest.js?v=198600"></script>
+<script src="adnd-dungeon-rest.js?v=1103704"></script>
 <script src="adnd-road.js?v=1103703"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
@@ -592,7 +594,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103702">
 <script src="adnd-moathouse.js?v=1103600"></script>
-<script src="adnd-shared-dungeon.js?v=1103703"></script>
+<script src="adnd-shared-dungeon.js?v=1103704"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1068,7 +1070,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.83.3';
+window.GCC_VERSION='adnd-game v0.83.4';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1430,7 +1432,7 @@ const RAW={},IMGS={};let UNDER=null,found={};
 const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':ADNDDungeon.recordKey('gcc-doors-'+SC+'-'+LV+'-'+CUR._id);
 const foundKey=()=>ADNDDungeon.recordKey('gcc-found-'+SC+'-'+CUR._id);
 async function loadScene(sc,lv,beforeSwitch){
-  clearSighting();
+  sneaking=false;clearSighting();
   const spec=SCENES[sc];
   return GCCLifecycle.load(sc,async signal=>{
     async function json(url){
@@ -2161,7 +2163,7 @@ function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&door
 let dungeonStep=null;
 function accountDungeonWalk(squares){
   const k=getClock(CUR),carry=k.walkFraction;
-  const total=(carry>=0&&carry<1?Number(carry):0)+squares*FT/Math.max(1,moveRate());
+  const total=(carry>=0&&carry<1?Number(carry):0)+squares*FT*(sneaking?2:1)/Math.max(1,moveRate());
   const minutes=Math.floor(total+1e-9);
   k.walkFraction=Math.max(0,total-minutes);
   if(minutes)addMinutes(CUR,minutes,k);
@@ -2216,7 +2218,7 @@ function walkTo(tx,ty,then,allowed=null){
       }
     }
     if(!checked){checked=true;const d=doorBetween(cell[0],cell[1],nx,ny);if(d){if(lockedDoor(d)||hiddenDoor(d)){path=[];toast(lockedDoor(d)?'The door is locked.':'The way is blocked.');finishWalk(done,null);return;}toggleDoor(d);if(CB||path!==p)return;}}
-    const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*7;last=now;
+    const gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,d=Math.hypot(dx,dy),sp=(now-last)/1000*(sneaking?3.5:7);last=now;
     if(d<=sp){let elapsed=0;tok.x=gx;tok.y=gy;path.shift();visCache=null;trailStep(cell);passiveDoors();cell=[nx,ny];checked=false;
       if(delve){
         dungeonStep.x=nx;dungeonStep.y=ny;
@@ -2230,7 +2232,7 @@ function walkTo(tx,ty,then,allowed=null){
       }
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
       if(delve){if(DungeonRest.explore(elapsed,'Walk'))return;}
-      else{const g=noticedBy();if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}}
+      else{const g=noticedBy('Walk');if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}}
       famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
     followStep(sp);draw();walking=GCCLifecycle.frame(step);
@@ -2295,7 +2297,7 @@ function finishWalk(squares,then){
   followStep(99);snapParty();
   dungeonStep=null;
   if(squares&&DungeonRest.here()){accountDungeonWalk(squares);squares=0;}
-  const ft=Math.round(squares*FT),mins=ft/(moveRate()*10)*(SCENES[SC]&&SCENES[SC].settlement&&!CB?1:10);
+  const ft=Math.round(squares*FT),mins=ft*(sneaking?2:1)/(moveRate()*10)*(SCENES[SC]&&SCENES[SC].settlement&&!CB?1:10);
   savePos();if(squares>0&&party().some(m=>m.restStreak)){party().forEach(m=>m.restStreak=0);saveRet();}if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
   if(squares)addMinutes(CUR,mins);
@@ -2429,7 +2431,7 @@ function toggleDoor(d){
   draw();
   // Check the new sight line before the automatic walk crosses the threshold.
   if(opened&&!CB&&DungeonRest.here()){
-    const g=noticedBy()||DungeonRest.heard(30);
+    const g=noticedBy('Door')||DungeonRest.heard(30);
     if(g)startCombat(g,null,true);
   }
 }
@@ -2532,7 +2534,7 @@ function toggleTorch(){
   if(!torchLit&&curWeapon().twoHand){toast('Your '+curWeapon().name.toLowerCase()+' takes both hands. Ready a one-handed weapon before you light a '+lightName()+'.');return;}
   const hadShield=shieldUp();
   torchLit=!torchLit;logl(torchLit?'You light your '+lightName()+(hadShield?' and sling your shield on your back.':'.'):'You put out your '+lightName()+(shieldUp()?' and take up your shield.':'.'));visCache=null;hud();draw();
-  const g=noticedBy();if(g)startCombat(g,null,true);
+  const g=noticedBy('Light');if(g)startCombat(g,null,true);
 }
 // Searching for a turn: each hidden door within 10 ft is found on 1 in 6 (elves and half-elves 2 in 6).
 let lastOpened=null;
@@ -2600,7 +2602,7 @@ function doSearch(m=null,area='all'){
   if(!hit&&!tr)nar('You search the area carefully for a turn. You find nothing out of the ordinary.');
   logl(ESC(m?m.name:actor.characterName)+' searched '+(area==='all'?'all around':area)+' · 1 turn (10 min).');hud();draw();
   if(DungeonRest.here())DungeonRest.explore(10,'Search');
-  else{const g=noticedBy();if(g)startCombat(g,null,true);}
+  else{const g=noticedBy('Search');if(g)startCombat(g,null,true);}
 }
 function leaveOrLocate(){
   if(SC==='road'&&window.ADNDRoad)return ADNDRoad.leave();
@@ -2759,7 +2761,7 @@ function loadFoes(){
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
-    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),xpPaid:!!(s&&s.xpPaid)});
+    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:m.x,hy:m.y,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),sense:s?.sense,xpPaid:!!(s&&s.xpPaid)});
   }));
   GCCCreatureScenes.refresh(true);
   saveFoes();
@@ -2775,7 +2777,7 @@ const leaderLost=gid=>{const L=leadersOf(gid);return L.length>0&&L.every(leaderD
 function saveFoes(){
   if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
   GCCCreatureScenes.save();
-  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid};});
+  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid,...(f.sense?{sense:f.sense}:{})};});
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
@@ -2811,7 +2813,23 @@ function infraViews(){
   return out;
 }
 // Observation is local. Only the normal combat flow rolls surprise or spends missiles.
-let sighted=null,lastSightUpdate=0;
+let sighted=null,lastSightUpdate=0,sneaking=false;
+function scoutProfile(){
+  return {id:String(CUR._id),sneak:sneaking,lit:torchLit,stealth:DelveAwareness.profile(CUR),
+    escort:party().some(m=>walks(m)&&!m.dead&&allyUp(m)&&okPos(m))};
+}
+function sneakOdds(){
+  const h=scoutProfile();
+  return DelveAwareness.odds(h.stealth,h.escort,h.lit,!litAt(tok.x,tok.y)).text;
+}
+function changePace(){
+  if(CB||SC==='road'||recovering())return;
+  if(path.length){toast('Finish moving before changing pace.');return;}
+  sneaking=!sneaking;
+  const msg=sneaking?'Sneaking at half speed · '+sneakOdds()+' · Doors and searches make noise.':'Walking at normal speed.';
+  toast(msg);logl(msg);selBar();showSighting();draw();
+  if(!sneaking){const g=noticedBy('Pace');if(g)startCombat(g,null,true);}
+}
 function clearSighting(){
   if(!sighted)return;
   sighted=null;const box=$('sighting');box.hidden=true;box.innerHTML='';box.onclick=null;
@@ -2840,7 +2858,7 @@ function showSighting(){
   if(!sightValid(f))return clearSighting();
   lastSightUpdate=performance.now();
   const meet=SC==='road'&&window.ROAD?.P;
-  const reaction=meet?(meet.sur.foe&&!meet.sur.pc?'Unaware':meet.reaction.label):'No reaction yet';
+  const reaction=meet?(meet.sur.foe&&!meet.sur.pc?'Unaware':meet.reaction.label):DelveAwareness.label(f,{id:String(CUR._id),sneak:sneaking,lit:torchLit});
   const box=$('sighting'),w=curWeapon(),why=openingBlock(f,w),th=why?null:pcToHit(f,w);
   const ready=w.ranged?-1:weaponList().findIndex((v,i)=>{
     const item=ADNDItemRules.owned(CUR,v);
@@ -2848,6 +2866,7 @@ function showSighting(){
   });
   const details=w.name+(w.ranged?' · '+ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'available'):'');
   const html='<strong>'+ESC(f.name)+' · '+Math.round(ftApart(ME0,f))+' ft</strong> · '+ESC(reaction)+
+    (sneaking?'<small>Sneaking · '+ESC(sneakOdds())+'</small>':'')+
     '<div>'+ESC(firstName()+' · '+details)+'</div><div>'+ESC(why||'Clear shot · '+hitPreview(th,th.mod))+'</div>'+
     '<small>Choose Shoot to prepare a shot. Surprise and initiative decide who acts first. '+(meet?'See encounter options below.':'Click open ground to approach.')+'</small>'+
     (!w.ranged&&ready>=0?'<button data-do="ready">Ready '+ESC(curWeapon(ready).name)+'</button>':'')+
@@ -2864,10 +2883,31 @@ function showSighting(){
     startCombat(grp(f.gid),f);
   };
 }
-function noticedBy(){
-  if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
-  for(const f of FOES){if(!alive(f)||f.surrendered)continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
-    if(pcLit||dd<=1.6||(f.M.infravision&&dd<=12)||canSee(f.x,f.y))return g;}
+function noticedBy(activity=''){
+  if(CB||!FOES.length||SC==='road')return null;
+  const lit=litAt(tok.x,tok.y),seen=new Set(),moving=activity==='Walk';
+  const noise=activity==='Door'?30:activity==='Search'?20:0;
+  const nearby=FOES.filter(f=>active(f)&&inLOS(f.x,f.y)).sort((a,b)=>dist(a,tok)-dist(b,tok));
+  let stop=false;
+  for(const f of nearby){
+    const g=grp(f.gid),dd=dist(f,tok);
+    if(!g||seen.has(f.gid)||dd>g.aggro+15/ftSq()&&dd*ftSq()>noise)continue;
+    if(!noise&&!lit&&dd>1.6&&!(f.M.infravision&&dd<=12)&&!canSee(f.x,f.y)&&!moving)continue;
+    seen.add(f.gid);
+    // Passive injury/recovery queries cannot roll checks or change a saved watch.
+    if(!activity){
+      if(dd<=g.aggro&&(!sneaking||torchLit||dd*ftSq()<=5||DelveAwareness.state(f)!=='Unaware'))return g;
+      continue;
+    }
+    if(!moving&&!noise&&dd>g.aggro)continue;
+    const result=DelveAwareness.detect(FOES,f,scoutProfile(),g.aggro*ftSq(),dd*ftSq(),!lit,noise,d);
+    if(!result)continue;
+    const msg=(canSee(f.x,f.y)?g.name+' · ':'')+result.text;
+    logl(ESC(msg));toast(msg);saveFoes();
+    if(result.fight)return g;
+    if(result.stop)stop=true;
+  }
+  if(stop&&moving){stopDungeonWalk();path=[];savePos();snapParty();hud();draw();}
   return null;
 }
 function foeAt(x,y,any){let best=null,bd=1e9;   // nearest visible foe within its token or 16 screen px
@@ -3306,6 +3346,11 @@ function startCombat(g,pick,forced=false,lookout=false){
   const observed=!resume&&!g.preset&&foes.some(f=>f===pick||personalSight(f));
   if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed&&(!observed||f!==pick&&!personalSight(f))));
   if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id,camp:ADNDWhere.camp()});
+  const opener=pick&&sneaking&&DelveAwareness.concealed(pick,scoutProfile());
+  const wary=foes.some(f=>f.gid===g.id&&DelveAwareness.state(f)!=='Unaware');
+  const prepared=!!pick&&personalSight(pick)&&!g.preset;
+  sneaking=false;
+  if(SC!=='road')for(const f of FOES)if(f.gid===g.id)f.sense={state:'Alerted'};
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
@@ -3318,9 +3363,12 @@ function startCombat(g,pick,forced=false,lookout=false){
   else if(g.preset){CB.sur=g.preset.sur;if(g.preset.close)placeAtEncounterDistance(g,foes,true);}else{
   // surprise: 1 → 1 segment, 2 → 2; a monster that "surprises on 1–N" stretches that to N. Dexterity cancels your own segments.
   const sf=Math.max(2,...foes.map(f=>f.M.surprise||2)),rp=d(6),rf=d(6),dx=dexProf().reactionAdjustment||0;
-  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned?rp-Number(lookout):0,lightfoot=lightfootSurprise(),foeBase=rf<=(lightfoot?4:2)?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;   // a Dexterity penalty only lengthens surprise the side already has (GM ruling)
-  if(warned&&rp<=sf)sys(famIs('brownie')?'Your brownie keeps you from being surprised.':'Your '+CUR.familiar.kind+' heard them coming: you are not surprised.');
-  if(lightfoot)sys('Lightfooted · surprise on 1–4.');
+  const warned=famWithYou()&&(famIs('brownie')||famHeard.has(g.id)),pcBase=rp<=sf&&!warned&&!prepared?rp-Number(lookout):0,lightfoot=lightfootSurprise(),foeBase=!wary&&rf<=(opener||lightfoot?4:2)?rf:0,pcS=pcBase?Math.max(0,pcBase-dx):0;   // a Dexterity penalty only lengthens surprise the side already has (GM ruling)
+  if(prepared&&!opener)sys('You saw them before engaging. Your party is prepared.');
+  if(!prepared&&warned&&rp<=sf)sys(famIs('brownie')?'Your brownie keeps you from being surprised.':'Your '+CUR.familiar.kind+' heard them coming: you are not surprised.');
+  if(wary)sys('Warned enemies cannot be surprised.');
+  else if(opener)sys('Concealed opener · party prepared, surprise enemies on 1–4.');
+  else if(lightfoot)sys('Lightfooted · surprise on 1–4.');
   CB.sur={pc:pcS,foe:foeBase,base:pcBase};
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':dx<0?', '+(-dx)+' more for your Dexterity':'')+'. ':'')+
@@ -8350,6 +8398,11 @@ function selBar(){
   const w=selW(),t=tgtW(),pc=w===ME0,hpOf=o=>o===ME0?curHp()+' / '+(CUR.hpMax||'—'):aHp(o)+' / '+aMax(o);
   row.innerHTML='<button type="button" class="selchip" id="sel-chip" title="Open the sheet"><span class="l">'+(GUARD_PICK?'Choose whom '+ESC(nameOfW(w))+' guards':TGT_PICK?'Choose a target for '+ESC(nameOfW(w)):'Selected')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(pc?'':ESC(stayText(w))+' · ')+(t?'Target: '+ESC(nameOfW(t))+' · '+hpOf(t)+' hp':sighted?'Sighted · '+ESC(sighted.name):'No target')+'</span></button>'+
     (!pc?'<button type="button" class="sb" id="sel-ord">Orders ▾</button>':'')+(isCaster(w)?'<button type="button" class="sb" id="sel-cast">Cast</button>':'')+'<button type="button" class="sb'+(TGT_PICK?' on':'')+'" id="sel-tgt" title="Mark a target: press this and click someone, right-click them, or press T over them">Target · T</button><button type="button" class="sb" id="sel-sheet">Sheet</button>';
+  if(pc&&SC!=='road'&&(DungeonRest.here()||FOES.some(f=>active(f)&&canSee(f.x,f.y))||sneaking)){
+    row.insertAdjacentHTML('beforeend','<button type="button" id="sneak" class="sb'+(sneaking?' on':'')+'" aria-pressed="'+sneaking+'">'+(sneaking?'Sneaking · ½ speed':'Sneak')+'</button>');
+    $('sneak').title='Half speed · '+sneakOdds()+' · Click to change pace';
+    $('sneak').onclick=changePace;
+  }
   $('sel-chip').onclick=$('sel-sheet').onclick=()=>sheetFor(SELID);
   $('sel-tgt').onclick=()=>{TGT_PICK=!TGT_PICK;selBar();};
   {const ob=$('sel-ord');if(ob)ob.onclick=e=>{e.stopPropagation();ordersMenu(row,w);};}
@@ -8635,7 +8688,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="adnd-charwin.js?v=1102900"></script>
+<script src="adnd-charwin.js?v=1103704"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
 <script src="adnd-sheet-runtime.js?v=1102900"></script>
@@ -8645,7 +8698,7 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="adnd-contacts.js?v=199700"></script>
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
-<script src="adnd-creature-scenes.js?v=199400"></script>
+<script src="adnd-creature-scenes.js?v=1103704"></script>
 <script src="adnd-monster-book.js?v=199913"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">

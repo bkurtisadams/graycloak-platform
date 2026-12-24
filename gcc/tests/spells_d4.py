@@ -1,9 +1,10 @@
-"""D12.3 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D12.4 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 --ranger starts at the cellar approach with a level 1 ranger.
 --first runs two level 1 fighters against the courtyard frogs.
 Add --sighting to --ranger or --first for a longbow opening with a hired soldier.
 Use --even with --ranger --sighting to fix only the opening surprise dice at 6.
+Use --stealth in place of --sighting to approach the courtyard quietly.
 Either outcome is valid. The tests check the HUD during combat.
 """
 
@@ -12,7 +13,8 @@ import os, sys, threading, json, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
-sighting = "--sighting" in sys.argv
+stealth = "--stealth" in sys.argv
+sighting = stealth or "--sighting" in sys.argv
 editor = "--editor" in sys.argv
 solo = "--ranger" in sys.argv
 first = solo or "--first" in sys.argv
@@ -149,7 +151,17 @@ with sync_playwright() as pw:
                     p.set_viewport_size({"width":1280,"height":800})
                     if sighting:
                         p.evaluate("""()=>{
-                          Object.assign(tok,{x:20.5,y:36.5});visCache=null;closeWin();follow=true;draw();
+                          Object.assign(tok,{x:20.5,y:36.5});visCache=null;closeWin();follow=true;hud();draw();
+                        }""")
+                        if stealth:
+                            p.click('#sneak',timeout=4000)
+                            print('solo sneak',p.evaluate('[sneaking,sneakOdds()]'))
+                            assert p.evaluate('sneaking&&walkTo(20.5,35.5)')
+                            p.wait_for_function('!path.length',timeout=5000)
+                            p.wait_for_timeout(400)
+                            print('scout',p.evaluate('[tok.x,tok.y,FOES[0].sense,CB?.phase]'))
+                            assert p.evaluate('!CB&&FOES[0].sense.checks.length===1')
+                        p.evaluate("""()=>{
                           const f=FOES.find(f=>f.gid==='frogs'&&f.x===16.5);
                           if(!canSee(f.x,f.y))throw Error('Frog not visible');
                           window.beforeShot=[f.x,f.y,f.hp];window.frog=f;
@@ -157,6 +169,9 @@ with sync_playwright() as pw:
                           cv.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:r.left+x,clientY:r.top+y}));
                         }""")
                         print("sighting",p.inner_text('#sighting'))
+                        if stealth:
+                            assert p.evaluate('sighted.sense.checks.length===1')
+                            assert any(x in p.inner_text('#sighting') for x in ('Suspicious','approach concealed'))
                         assert p.evaluate("!CB&&sighted===frog&&ammoCount(curWeapon().ammo)===24")
                         p.evaluate('''()=>{
                           const m=party().find(m=>m.id==='al');
@@ -415,7 +430,17 @@ with sync_playwright() as pw:
             settle(p)
 
         if sighting:
+            if stealth:
+                click(f,'sneak')
+                settle(f)
+                assert state()['heroes'][0]['sneak'] and not state()['heroes'][1].get('sneak')
+                print('sneaking',status(f))
             move(f,20.5,36.5)
+            if stealth:
+                print('checks',state()['log'][-3:])
+                assert 'Move quietly' in state()['log'][-1]
+                assert state()['monsters'][0]['sense']['checks'][0]['id']=='Nera'
+                assert f.inner_text('#d2 aside').count('Suspicious') or 'approach concealed' in f.inner_text('#d2 aside')
             before=state()
             assert not before['battle'] and before['heroes'][0]['escort']=='Al'
             print('escort',before['heroes'][0]['trail'])
@@ -430,7 +455,9 @@ with sync_playwright() as pw:
             assert f.locator('[data-d2=aim]').is_enabled(timeout=2500)
             click(f,'aim')
             settle(f)
-            assert state()['monsters']==before['monsters']
+            snapshot=lambda s:[(t['id'],t['x'],t['y'],t['hp']) for t in s['monsters']]
+            assert snapshot(state())==snapshot(before)
+            assert state()['monsters'][0]['sense']['state']=='Alerted'
             assert state()['battle']['openShot']=={'id':'Nera','target':'frogs-2'}
         elif martial:
             for label in ["Light torch", "Extinguish torch"]:

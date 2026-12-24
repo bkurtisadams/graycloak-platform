@@ -34,6 +34,66 @@ function clear(lines,a,b){
  }
  return true;
 }
+// D12.4. Campaign adjudication for the gap between sighting and initiative.
+// One check per approaching actor and monster group. Only movement and orders
+// mutate awareness. A view, reload or stance change never gives a fresh roll.
+const awareness=(()=>{
+ const groupOf=m=>m.gid??m.group;
+ const state=m=>m?.sense?.state||'Unaware';
+ const tried=(m,id)=>m?.sense?.checks?.find(x=>x.id===id);
+ function profile(c){
+  const classes=clsList(c),levels=trainedLevels(c);
+  const rank=Math.max(0,...classes.map((k,i)=>k==='thief'?+levels[i]:k==='assassin'?+levels[i]-2:0));
+  const dex=+c.dex||10,race=String(c.race||'human').toLowerCase().replace(/\s+/g,'-');
+  const totals=rank&&typeof RULES!=='undefined'&&RULES?.getThiefSkillProfile?.({level:rank,race,dexterity:dex})?.totals;
+  const ranger=classes.includes('ranger'),metal=/chain|plate|scale|splint|banded|ring mail/i.test(c.armorWorn||'');
+  const base=clamp(45+2*(dex-10)+(ranger?15:0),10,85);
+  return {quiet:Math.max(base,Number(totals?.['move-quietly'])||0),hide:Number(totals?.hide)||0,metal,ranger};
+ }
+ function odds(p,escort,lit,shadows=false){
+  const factors=[];
+  if(p?.metal)factors.push('metal armor −15');
+  if(escort)factors.push('companion −10');
+  if(lit)factors.push('carried light −30');
+  const hiding=shadows&&!lit&&p?.hide>0;
+  const chance=clamp((p?.quiet??45)-(p?.metal?15:0)-(escort?10:0)-(lit?30:0),5,95);
+  const text='Move quietly '+chance+'%'+(hiding?' · Hide '+clamp(p.hide,1,95)+'%':'')+(factors.length?' · '+factors.join(' · '):'');
+  return {chance,text,hiding};
+ }
+ function set(list,m,state,checks=m.sense?.checks||[]){
+  for(const t of list)if(groupOf(t)===groupOf(m))t.sense={state,checks};
+ }
+ function label(m,h){
+  if(state(m)==='Suspicious')return 'Suspicious · closing in risks combat';
+  if(state(m)!=='Unaware'||!h.sneak)return state(m);
+  if(h.lit)return 'Unaware · light exposes you at close range';
+  return tried(m,h.id)?.ok?'Unaware · approach concealed':'Unaware · move closer to test';
+ }
+ function detect(list,m,h,range,feet,shadow,noise,roll){
+  const old=state(m),prior=tried(m,h.id);
+  if(!Number.isFinite(range)||range<0||feet>range+15&&feet>noise)return null;
+  const heard=noise>0&&feet<=noise;
+  const close=feet<=range;
+  const alert=why=>{set(list,m,'Alerted');
+   return {fight:true,text:'Alerted · '+why}};
+  if(old==='Alerted')return close||heard?alert('recognized the party'):null;
+  if(heard)return alert('heard the disturbance');
+  if(close&&(feet<=5.01||!h.sneak||h.lit||old==='Suspicious'))
+   return alert(feet<=5.01?'too close':h.lit?'saw the light':old==='Suspicious'?'spotted movement':'detected the party');
+  if(!h.sneak||prior||old==='Suspicious')return null;
+  const o=odds(h.stealth,h.escort,h.lit,shadow),die=roll(100);
+  let ok=die<=o.chance,text='Move quietly '+die+' / '+o.chance;
+  if(!ok&&o.hiding){
+   const hide=roll(100),limit=clamp(h.stealth.hide,1,95);
+   text+=' · Hide '+hide+' / '+limit;ok=hide<=limit;
+  }
+  const next=ok?'Unaware':close?'Alerted':'Suspicious';
+  set(list,m,next,[...(m.sense?.checks||[]),{id:h.id,ok}]);
+  return {fight:next==='Alerted',stop:next==='Suspicious',text:text+' · '+next+(next==='Suspicious'?' — stopped before closing further':'')};
+ }
+ return {profile,odds,detect,set,state,label,concealed:(m,h)=>!!(h.sneak&&!h.lit&&state(m)==='Unaware'&&tried(m,h.id)?.ok)};
+})();
+root.DelveAwareness=awareness;
 function paths(map,s,unit,limit){
  const lines=barriers(map,s),occupied=[...foes(s),...s.heroes.filter(h=>h.active)].filter(x=>x!==unit);
  const q=[{...pos(unit),steps:0}],seen=new Set([unit.x+','+unit.y]);
@@ -344,6 +404,7 @@ function profile(){
  base.pick=root.Moathouse?Moathouse.skill(CUR):0;
  const escort=party().find(m=>m.kind==='soldier'&&walks(m)&&allyUp(m)&&!m.dead);
  if(escort)base.escort=String(escort.name||'Hireling').slice(0,48);
+ base.stealth=awareness.profile(CUR);
  base.bags=[];
  for(const r of rows){
   const kind=ADNDUses.kind(r);
@@ -518,6 +579,8 @@ function enlist(s,id,p,map,uid){
   h.slots[key].n+=clamp(e.count,1,20);
  }
  supplies(h,p,old,bounded);
+ h.sneak=false;
+ h.stealth={quiet:clamp(p.stealth?.quiet??45,0,95),hide:clamp(p.stealth?.hide,0,95),metal:p.stealth?.metal===true};
  h.escort=typeof p.escort==='string'?p.escort.slice(0,48):'';h.trail=null;
  if(old)Object.assign(old,h);else s.heroes.push(h);
  note(s,h.name+' joined the expedition.');
@@ -680,9 +743,15 @@ const casterRoles={
  acolyte:{name:'Bandit acolyte',level:3,book:['hold person','cure light wounds','bless']},
  apprentice:{name:'Apprentice mage',level:2,book:['shield','magic missile']}
 };
-function beginBattle(s,map,enc,f){
+function beginBattle(s,map,enc,f,initiator){
  const g=enc.groups.find(x=>x.id===f.group);
+ const ambusher=initiator&&awareness.concealed(f,initiator);
  s.battle={group:f.group,round:0};
+ if(ambusher)s.battle.concealed=true;
+ if(initiator)s.battle.prepared=true;
+ if(awareness.state(f)!=='Unaware')s.battle.wary=true;
+ awareness.set(foes(s),f,'Alerted');
+ for(const h of living(s))h.sneak=false;
  for(const [i,m] of g.members.entries()){
   if(!own(casterRoles,m.sharedCaster))continue;
   const p=group(s).find(x=>x.id===g.id+'-'+i&&x.type===m.type);
@@ -922,12 +991,16 @@ function openFight(s,map){
  const b=s.battle,party=living(s);
  const chance=Math.max(2,...group(s).map(f=>ADNDMonsters.get(f.type).surprise||2));
  const ours=dice(6),theirs=dice(6);
- const base=ours<=chance&&!party.some(p=>p.scout)?ours:0;
- const quiet=party.every(p=>p.lightfoot);
- const foes=theirs<=(quiet?4:2)?theirs:0;
+ const base=ours<=chance&&!b.prepared&&!party.some(p=>p.scout)?ours:0;
+ const quiet=b.concealed||party.every(p=>p.lightfoot&&!p.escort);
+ if(b.prepared&&!b.concealed)note(s,'You saw them before engaging. Your party is prepared.');
+ if(b.concealed)note(s,'Concealed opener · party prepared, surprise enemies on 1–4.');
+ if(b.wary)note(s,'Warned enemies cannot be surprised.');
+ const foes=!b.wary&&theirs<=(quiet?4:2)?theirs:0;
  const delays=Object.fromEntries(party.map(p=>[p.id,base?Math.max(0,base-(p.reaction||0)):0]));
  const max=Math.max(foes,...Object.values(delays));
- note(s,'Surprise · party d6 '+ours+' (1–'+chance+') / enemies d6 '+theirs+' (1–'+(quiet?4:2)+')'+(party.some(p=>p.scout)?' · brownie warning':''));
+ note(s,'Surprise · party d6 '+ours+(b.prepared?' (prepared)':party.some(p=>p.scout)?' (brownie warning)':' (1–'+chance+')')+
+  ' / enemies d6 '+theirs+(b.wary?' (alerted)':' (1–'+(quiet?4:2)+')'));
  b.ambush={ours,theirs,delays,max,foes};
  b.seg=0;b.effects=[];b.casts=[];b.partyCasts=[];b.skip=[];
  note(s,party.map(p=>p.name+' '+delays[p.id]).join(' · ')+' · enemies '+foes+' segments surprised');
@@ -1110,10 +1183,26 @@ function next(s,map,enc){
   if(s.battle)round(s,map);
  }
 }
-function engage(s,map,enc){
- const lines=barriers(map,s);
- const f=foes(s).find(f=>living(s).some(h=>distance(f,h)<=enc.groups.find(g=>g.id===f.group).aggro&&clear(lines,f,h)));
- if(f)beginBattle(s,map,enc,f);
+function engage(s,map,enc,actor,noise=0){
+ const lines=barriers(map,s),list=foes(s),floor=level(map,s);
+ let stop=false;
+ for(const h of living(s)){
+  if(actor&&h!==actor)continue;
+  const seen=new Set();
+  const near=list.filter(f=>clear(lines,f,h)).sort((a,b)=>distance(h,a)-distance(h,b));
+  for(const f of near){
+   if(seen.has(f.group))continue;
+   seen.add(f.group);
+   const g=enc.groups.find(x=>x.id===f.group);if(!g)continue;
+   const dark=floor.dark&&![...lightSources(s,map),...living(s).filter(p=>p.lit).map(p=>({...p,r:p.lamp}))].some(l=>distance(l,h)<=l.r&&clear(lines,l,h));
+   const result=awareness.detect(list,f,h,g.aggro*5,distance(h,f)*5,dark,noise,dice);
+   if(!result)continue;
+   note(s,h.name+' · '+(living(s).some(p=>visibleTo(s,map,lines,p,f))?f.name+' · ':'')+result.text);
+   if(result.fight){beginBattle(s,map,enc,f);return true}
+   stop||=result.stop;
+  }
+ }
+ return stop;
 }
 // Render and resolve the same reach, obstruction and casting checks.
 function targetReason(lines,b,h,t,kind){
@@ -1128,7 +1217,7 @@ function targetReason(lines,b,h,t,kind){
  if(distance(h,t)>(kind==='attack'?2.05:feet/5))return 'Out of reach · '+feet+' ft maximum';
  return '';
 }
-const moveLimit=(b,h,plan)=>opening(b)?segmentSquares(h.move*10):plan?fullMove(h):b?Math.max(1,Math.floor(h.move/2)):12;
+const moveLimit=(b,h,plan)=>opening(b)?segmentSquares(h.move*10):plan?fullMove(h):b?Math.max(1,Math.floor(h.move/2)):h.sneak?6:12;
 function act(s,map,enc,id,uid,o,leader){
  const battle=s.battle;
  const result=reduceOrder(s,map,enc,id,uid,o,leader);
@@ -1160,16 +1249,22 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   note(s,'The party added Bell of the Watch. Look for a satchel inside the courtyard gate.');
   return;
  }
+ if(o.kind==='sneak'){
+  check(!b&&h.hp>0,'Change pace outside combat.');
+  h.sneak=!h.sneak;note(s,h.name+(h.sneak?' moves quietly at half speed.':' resumes normal movement.'));
+  if(!h.sneak)engage(s,map,enc,h);
+  return;
+ }
  if(o.kind==='watch'){
   check(!b&&h.hp>0&&s.watch,'Explore outside combat first.');
   Moathouse.resolve(s,map,h,o.target,note,dice);
-  return engage(s,map,enc);
+  return engage(s,map,enc,h,20);
  }
  if(o.kind==='utility'){
   check(h.hp>0&&own(utility,o.choice)&&(!b||b.phase==='act'&&b.queue[0]===h.id&&!held(s,h)&&planOf(s,h)?.key===o.choice),'Declare this action first.');
   utilityAction(s,map,h,o.choice,o.value);
   if(b)return segmentNext(s,map,enc);
-  return engage(s,map,enc);
+  return engage(s,map,enc,h,o.choice==='door'?30:0);
  }
  if(o.kind==='leave'){
   check(!b,'Finish combat or withdraw together.');
@@ -1189,7 +1284,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   const f=foes(s).find(t=>t.id===o.target);
   const why=openingReason(s,map,lines,h,f);check(!why,why);
   note(s,h.name+' takes aim at '+f.name+' · '+Math.round(distance(h,f)*5)+' ft.');
-  beginBattle(s,map,enc,f);
+  beginBattle(s,map,enc,f,h);
   s.battle.openShot={id:h.id,target:f.id};return;
  }
  if(b?.phase==='step'){
@@ -1259,7 +1354,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
    }
    Object.assign(h,t);
    if(!b)for(const p of living(s))if(p.escort&&!p.trail)placeEscort(s,map,p);
-   if(!b){engage(s,map,enc);if(s.battle||!h.active)break}
+   if(!b&&(engage(s,map,enc,h)||!h.active))break;
   }
   if(opening(b)){
    note(s,h.name+' moves '+path.length*5+' ft in surprise.');
@@ -1297,7 +1392,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   const f=foes(s).find(x=>x.id===o.target);
   check(f&&(!b||f.group===b.group),'Choose a living foe in this encounter.');
   const why=targetReason(lines,b,h,f,'attack');check(!why,why);
-  if(!b){check(visibleTo(s,map,lines,h,f),'No clear view.');return beginBattle(s,map,enc,f)}
+  if(!b){check(visibleTo(s,map,lines,h,f),'No clear view.');return beginBattle(s,map,enc,f,h)}
   const fists=unarmed(s,h)||h.kit?.rangeOnly;
   const damage=fists?'1d2':ADNDMonsters.get(f.type).size==='L'?h.large:h.dmg;
   if(fists)strike(s,h,f,h.th,h.fistHit||0,damage,h.fistDmg||0,'Fists');
@@ -1329,7 +1424,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   check(b&&['guard','end'].includes(o.kind),'Choose a valid action.');
   h.guard=o.kind==='guard'||plan?.key==='guard';note(s,h.name+(h.guard?' guards.':' ends turn.'));
  }
- if(b?.phase)segmentNext(s,map,enc);else if(b)next(s,map,enc);else engage(s,map,enc);
+ if(b?.phase)segmentNext(s,map,enc);else if(b)next(s,map,enc);else engage(s,map,enc,h,o.kind==='door'?30:o.kind==='search'?20:0);
 }
 // Cumulative receipts survive a reload. A repeated snapshot never adds the
 // same XP or consumes the same spell again. No other player's sheet is written.
@@ -1558,7 +1653,7 @@ function previewAttack(s,map,h,f,lines,key){
  if(!f)return 'Select a foe';
  const b=s.battle,charge=key==='charge',shot=key==='shoot';
  if(key&&!['melee','wait','charge','shoot'].includes(key))return key==='close'?'Close · no attack':(actions[key]||'Declared action')+' · no standard attack';
- if(b?.phase==='act'&&(charge||shot)&&planOf(s,h)?.target!==f.id)return 'Not the declared target';
+ if(b?.phase==='act'&&!opening(b)&&(charge||shot)&&planOf(s,h)?.target!==f.id)return 'Not the declared target';
  const fists=!shot&&!charge&&(unarmed(s,h)||h.kit?.rangeOnly);
  let hit=fists?h.fistHit||0:h.hit,weapon=fists?'Fists':h.weapon,risk='';
  if(shot){
@@ -1718,17 +1813,19 @@ function render(c){
   active&&b?.phase==='act'?(mine?plan?'Declared · '+(actions[plan.key]||'Guard')+(plan.segs.length>1?' · segments '+plan.segs.join(', '):''):'Move, attack, guard or end your turn.':'Waiting for '+turn.name+'.'):!active?(b?'Join after this fight.':'Check your spells and weapon, then join.'):
   !h.hp?(h.bleed>=10?'Return to the entrance after combat for recovery.':h.bound?'Stable. A companion can heal you.':'A companion can bind or heal you within 10 ft.'):held(s,h)?'Held · '+(turn===h?'Advance the round or ask the leader to withdraw.':'Your turn is skipped until the spell ends.'):!mine?'Wait for your turn. You can inspect enemies.':
   b?(b.moved?'Movement used. Attack, guard or end turn.':'Move up to '+Math.max(1,Math.floor(h.move/2))*5+' ft or act now. Cast before moving.'):
-  'Click a square to move up to 60 ft. Click a nearby door to use it.';
+  (h.sneak?'Sneaking · up to 30 ft.':'Walk · up to 60 ft.')+' Click a square to move.';
  html+='<div class="d3turn'+(mine?' yours':'')+'" aria-live="polite"><strong>'+ESC(c.pending?'Waiting for the leader…':heading)+'</strong>'+
    (c.message?'<div role="alert">'+ESC(c.message)+'</div>':'')+
    '<div>'+ESC(prompt)+'</div>'+
    (b&&!b.phase?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
  if(active&&!b){
+  html+=action('sneak',h.sneak?'Sneaking · resume walk':'Sneak · half speed','',!mine);
+  if(h.sneak)html+='<small>'+ESC(awareness.odds(h.stealth,h.escort,h.lit,floor.dark&&!lights.some(l=>distance(l,h)<=l.r&&clear(lines,l,h))).text)+' · Doors and searches make noise.</small>';
   if(h.escort)html+='<small>'+ESC(h.escort)+' · hired escort · stands back in combat</small>';
   if(target){
    const why=openingReason(s,c.map,lines,h,target),r=h.kit?.shot,melee=reason(target,'attack');
    html+='<div class="d3target" aria-live="polite"><strong>'+ESC(target.name)+' · '+dist(target)+'</strong>'+
-    '<small>No reaction yet · '+ESC(r?r.name+' · '+r.count+' '+(r.ammo==='arrow'&&r.count!==1?'arrows':r.ammo||'available'):h.weapon)+'</small>'+
+    '<small>'+ESC(awareness.label(target,h))+' · '+ESC(r?r.name+' · '+r.count+' '+(r.ammo==='arrow'&&r.count!==1?'arrows':r.ammo||'available'):h.weapon)+'</small>'+
     '<div>'+ESC(why||'Clear shot · '+previewAttack(s,c.map,h,target,lines,'shoot'))+'</div>'+
     '<small>Shoot prepares a shot. Surprise and initiative decide who acts first. Click open ground to approach.</small>'+
     action('aim','Shoot',target.id,!mine||!!why)+action('attack','Engage',target.id,!mine||!!melee||!visibleTo(s,c.map,lines,h,target))+
@@ -1876,9 +1973,9 @@ function render(c){
    html+='<small>Select a foe to preview spell targets and saves.</small>';
   for(const f of seen){
    const melee=reason(f,'attack'),magic=missile?.n&&!reason(f,'magic missile');
-   const hint=!b&&!openingReason(s,c.map,lines,h,f)?'Clear shot':guide&&play&&plan?.key==='shoot'?previewAttack(s,c.map,h,f,lines,'shoot'):
+   const hint=!b&&!openingReason(s,c.map,lines,h,f)||surprise&&mine&&!missileReason(s,lines,h,f)?'Clear shot':guide&&play&&plan?.key==='shoot'?previewAttack(s,c.map,h,f,lines,'shoot'):
     !melee?'Melee reach':magic?'Missile range':melee==='Line blocked'?melee:'Outside melee reach';
-   html+=btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP · '+dist(f)+' · '+hint+badges(f),f.id);
+   html+=btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP · '+dist(f)+' · '+(!b?awareness.label(f,h)+' · ':'')+hint+badges(f),f.id);
   }
   if(target&&b){
    const melee=reason(target,'attack');
@@ -1886,7 +1983,7 @@ function render(c){
    if(pair)html+='<small>Weapon speed · '+pair.pc+' vs '+pair.foe+' · '+(pair.pc===pair.foe?'simultaneous':pair.pc<pair.foe?'you strike first':'enemy strikes first')+'</small>';
    if(target.casting)html+='<small>'+ESC(target.casting.book.length?'Caster · '+target.casting.book.length+' spells remaining':'No more spells prepared')+'</small>';
    html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>' +
-    (play&&melee?'<small>'+ESC(melee)+'</small>':'');
+    (play&&melee?'<small>Melee · '+ESC(melee)+'</small>':'');
    if(helplessFoe(s,target))html+='<small>Cannot act. '+(threatened(s,lines,h)?'Melee deals up to two full-damage blows.':'A melee attack finishes this foe.')+'</small>';
    if(surprise&&mine&&play&&h.kit?.shot?.count){
     const why=missileReason(s,lines,h,target);

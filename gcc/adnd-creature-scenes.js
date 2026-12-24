@@ -3,7 +3,7 @@ window.GCCCreatureScenes=(()=>{
   const current=()=>typeof CUR!=='undefined'&&CUR&&SC!=='road'&&ENC?.scene===SC&&S;
   const here=p=>p&&current()&&p.pc===String(CUR._id)&&p.scene===SC&&p.level===(LV??null);
   const groupId=m=>'individual-'+m.id;
-  const state=f=>({hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:!!f.dead,fled:!!f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid});
+  const state=f=>({...(f.sense?{sense:f.sense}:{}),hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:!!f.dead,fled:!!f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid});
   let last='',visitors=[],location='';
   const sceneKey=()=>current()?JSON.stringify([CUR._id,SC,LV]):'';
   const contacts=()=>visitors.length&&location===sceneKey()?visitors:[];
