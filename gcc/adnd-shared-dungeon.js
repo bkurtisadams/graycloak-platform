@@ -1488,6 +1488,34 @@ function render(c){
  const dist=t=>Math.round(distance(h,t)*5)+' ft';
  const badges=p=>effects(s,p).map(e=>' · '+spellName(e.key)+' ('+(e.until-b.round)+'r)').join('');
  const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+(p.hp==null?'':' · '+p.hp+' HP'+badges(p)))+'">'+ESC(label)+'</button>';
+ if(active&&b){
+  const round=surprise?'Surprise · Segment '+b.seg:'Round '+b.round+(declare?'':' · Segment '+b.seg);
+  const phase=lock?'Waiting for leader':!h.hp?'Down':held(s,h)?'Held':turn!==h?'Waiting for '+turn.name:
+    declare?'Your declaration':step?'Resolve segment':'Your turn';
+  const aim=plan?.target&&seen.find(f=>f.id===plan.target);
+  const focus=normal?target:aim||target;
+  const why=reason(target,'attack'),ready=mine&&play&&normal&&!why&&!lock;
+  let tip='';
+  if(!h.hp)tip=h.bound?'Stable · awaiting healing':'Awaiting aid';
+  else if(!lock&&turn===h){
+   if(step)tip='Use Resolve in the action panel';
+   else if(held(s,h))tip='End turn while held';
+   else if(declare)tip=target&&why?why+' · Choose a maneuver or move on your turn':'Choose a maneuver or spell before initiative';
+   else{
+    tip=normal?why||'Attack available':(actions[plan.key]||'Declared action')+' · Use the action panel';
+    if(canMove&&!b.moved&&!plan?.moved){
+     const feet=5*(surprise?segmentSquares(h.move*10):plan?fullMove(h):Math.max(1,Math.floor(h.move/2)));
+     tip+=' · Click a square · up to '+feet+' ft';
+     if(surprise)tip+=' · Moving spends this action';
+     else if(plan)tip+=plan.key==='flee'?' · Enemies can strike':engaged(s,lines,h).length?
+       (normal?' · Shift ≤10 ft within melee to keep attack':' · Stay in melee'):' · Moving ends this action';
+    }else tip+=canMove?' · Movement spent':' · No free movement';
+   }
+  }
+  const attack=play?action('attack',unarmed(s,h)||h.kit?.rangeOnly?'Attack with fists':'Attack',target?.id||'',!ready):'';
+  html+='<div class="combat-dock">'+CombatPrompt.strip(h.name,h.hp,h.max,round,phase,
+    focus?focus.name+' · '+dist(focus):'',tip,ready)+attack+'</div>';
+ }
  html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
  '<span>'+ESC(surprise?'Surprise · segment '+b.seg+' of '+b.ambush.max:b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
@@ -1550,7 +1578,7 @@ function render(c){
      const reasons=[...new Set(seen.map(f=>missileReason(s,lines,h,f)))];
      html+='<small>Missile attack unavailable · '+ESC(reasons.join(' · ')||'No visible foe')+'</small>';
     }
-    const descriptions={equip:'Spend this action readying another carried weapon.',bind:'Stop bleeding within 10 ft. Healing is still needed.',drink:'Choose a dose on your turn. Healing follows in 2–5 segments.',door:'Open or close a nearby door.',light:'A carried light occupies your shield hand.',frost:'50% chance to put out nearby flames within 10 ft.',melee:'Shift up to 10 ft and attack, or move without attacking.',
+    const descriptions={equip:'Spend this action readying another carried weapon.',bind:'Stop bleeding within 10 ft. Healing is still needed.',drink:'Choose a dose on your turn. Healing follows in 2–5 segments.',door:'Open or close a nearby door.',light:'A carried light occupies your shield hand.',frost:'50% chance to put out nearby flames within 10 ft.',melee:'Already in melee? Shift up to 10 ft and attack. Moving into melee spends your action.',
      charge:'Up to twice normal movement. +2 to hit, reduced defense. Once per 10 rounds.',
      close:'Approach the selected enemy without attacking.',move:'Click a destination on your turn.',
      flee:'Choose a destination. Each adjacent foe gets a free attack at +4.',
@@ -1617,7 +1645,6 @@ function render(c){
    const aim=seen.find(x=>x.id===plan.target);
    if(['charge','close','shoot','heroic','talk','turn'].includes(plan.key))
     html+=action('execute',(actions[plan.key]||'Guard')+(aim?' → '+aim.name:''));
-   if(canMove&&!b.moved&&!plan.moved)html+='<small>Click a destination · up to '+fullMove(h)*5+' ft. '+(plan.key==='flee'?'Enemies get a free strike.':'Only a shift of 10 ft or less allows a follow-up attack.')+'</small>';
   }
   if(normal||plan?.key==='guard')html+=action('guard','Guard · AC improves by 2','',!mine);
   html+=action('end','End turn','',!mine);
@@ -1655,7 +1682,7 @@ function render(c){
    const pair=active&&!melee&&mine&&speedPair(s,h,target);
    if(pair)html+='<small>Weapon speed · '+pair.pc+' vs '+pair.foe+' · '+(pair.pc===pair.foe?'simultaneous':pair.pc<pair.foe?'you strike first':'enemy strikes first')+'</small>';
    if(target.casting)html+='<small>'+ESC(target.casting.book.length?'Caster · '+target.casting.book.length+' spells remaining':'No more spells prepared')+'</small>';
-   html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+(play&&normal?action('attack',b?(unarmed(s,h)||h.kit?.rangeOnly?'Attack with fists':'Attack'):'Engage',target.id,!mine||!!melee):'')+
+   html+='<div class="d3target"><b>'+ESC(target.name)+'</b><br>'+(!b?action('attack','Engage',target.id,!mine||!!melee):'')+
     (play&&melee?'<small>'+ESC(melee)+'</small>':'');
    if(helplessFoe(s,target))html+='<small>Cannot act. '+(threatened(s,lines,h)?'Melee deals up to two full-damage blows.':'A melee attack finishes this foe.')+'</small>';
    if(surprise&&mine&&play&&h.kit?.shot?.count){

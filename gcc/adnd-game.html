@@ -275,12 +275,12 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 #abar .slot.lit svg{stroke:#ffdc94}
 /* Combat shares the viewport grid cell. Exploration and results retain row 3. */
 #world #abar:has(#combat-prompt){
- grid-row:2;align-self:end;justify-self:center;z-index:5;margin-bottom:10px;
- width:fit-content;max-width:calc(100% - 16px);box-sizing:border-box;
+ grid-row:3;align-self:end;justify-self:stretch;z-index:5;margin:0;
+ width:100%;max-width:100%;box-sizing:border-box;
  min-height:0;gap:5px;padding:5px;border:1px solid var(--brd);border-radius:6px;
  background:rgba(23,17,10,.97);box-shadow:0 4px 16px #0008;
 }
-#world #abar:has(#combat-prompt[data-phase=declare]),
+#world #abar:has(#combat-prompt[data-phase=declare]) #combat-prompt,
 #world #abar:has(#combat-prompt) :is(.xpline,.wield),
 #world:has(#combat-prompt) #hint{display:none}
 #world #abar:has(#combat-prompt) #combat-prompt{flex:0 1 auto;gap:7px;padding:0 3px;flex-wrap:wrap;justify-content:center}
@@ -571,7 +571,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-encounters.js?v=917cc309"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=198000"></script>
-<script src="adnd-combat-prompt.js?v=1102800"></script>
+<script src="adnd-combat-prompt.js?v=1103700"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
 <script src="adnd-road.js?v=1100108"></script>
@@ -583,9 +583,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon.js?v=199913"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
-<link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103600">
+<link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103700">
 <script src="adnd-moathouse.js?v=1103600"></script>
-<script src="adnd-shared-dungeon.js?v=1103600"></script>
+<script src="adnd-shared-dungeon.js?v=1103700"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1061,7 +1061,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.82.0';
+window.GCC_VERSION='adnd-game v0.83.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -4889,7 +4889,7 @@ function swapBar(on){
   combatCamera(on);
   const bar=$('abar');bar.querySelectorAll('.slot,.wield').forEach(b=>{b.style.visibility='';});
   if(on){if(!EXPLORE_BAR)EXPLORE_BAR=bar.innerHTML;
-    bar.innerHTML='<div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
+    bar.innerHTML='<div id="combat-hud"></div><div class="xpline"><i id="w-xp"></i></div><button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div><div class="wpick" id="spick" style="left:330px;width:340px"></div>'+CBAR.map(([a,l,dd],i)=>'<button class="slot" data-cact="'+a+'"><span class="n">'+(i+1)+'</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="'+dd+'" stroke-width="1.8" fill="none"/></svg>'+l+'</button>').join('')+
       '<div id="combat-extra"></div><div id="combat-prompt"><strong role="status" aria-live="polite"></strong>'+
       '<button class="wide" data-cact="end" hidden aria-keyshortcuts="Space">End Turn <small>· Space</small></button></div>';
     $('hint').textContent='';}

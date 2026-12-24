@@ -52,3 +52,22 @@
 #d2 .d11 p{font-size:14px;margin:5px 0}
 #d2 .d11 button{width:100%;background:#efc275;color:#1b140b;font-weight:600}
 #d2 .d2token.watch{background:#7b4b06;border-color:#ffe3a4;color:#ffedbe;font-size:16px}
+
+/* D12. Separate from the scrollable action lists and the tactical map. */
+#combat-hud{flex:1 0 100%;min-width:0}
+#d2 .combat-dock{display:flex;align-items:center;padding:5px 10px;gap:8px;background:#211a12;border-bottom:1px solid #755634}
+#d2 .combat-dock button:enabled{color:#261809;background:#ffd182;font-weight:700}
+#d2 .combat-dock button{flex:none}
+.combat-readout{display:flex;flex:1;min-width:0;justify-content:center;align-items:center;flex-wrap:wrap;gap:3px 16px;color:#f5e8d2;font:15px/1.35 system-ui;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.combat-readout b{color:#ffd185}
+.combat-readout .vitals{font-weight:700}
+.combat-readout i{display:block;height:5px;background:#503937;border-radius:3px;margin-top:3px}
+.combat-readout .guidance{color:#f6ca99;text-align:center}
+.combat-readout .ready{color:#a3e9af}
+#world #abar:has(#combat-prompt) .slot.named:disabled{opacity:1;color:#cbbfb3;background:#28231e;border-color:#584a3d}
+#world #abar:has(#combat-prompt) .slot.named:disabled small{color:#f0b798}
+@media(max-width:740px),(max-height:640px){
+ .combat-readout{font-size:13px;gap:3px 9px}
+ #d2 .combat-dock{padding:4px}
+ #d2 .combat-dock button{max-width:84px;font-size:13px}
+}

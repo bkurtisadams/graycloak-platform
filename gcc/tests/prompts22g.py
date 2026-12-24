@@ -8,6 +8,23 @@ async def check(p):
     try:
         q.set_default_timeout(12000)
         await q.evaluate(SETUP,dict(pc=3,w=0))
+        hud=q.locator('#combat-hud')
+        assert await hud.is_visible() and 'Round 1' in await hud.inner_text()
+        assert 'HP 200 / 200' in await hud.inner_text()
+        await q.evaluate('''()=>{
+          CB.phase='pc';CB.target=F0;CB.decl[fk(ME0)]={k:'attack'};
+          tok.x=stepX(6);CUR.hpCurrent=35;barState()
+        }''')
+        attack=q.locator('#abar [data-cact=attack]')
+        assert await attack.is_visible() and await attack.is_disabled()
+        text=await hud.inner_text()
+        assert 'HP 35 / 200' in text and 'Out of reach' in text and 'Click a square' in text,text
+        await q.evaluate('''()=>{
+          tok.x=stepX(2);CUR.hpCurrent=200;barState()
+        }''')
+        assert await attack.is_enabled() and 'Attack available' in await hud.inner_text()
+        await q.evaluate("()=>{tok.x=stepX(3);CB.phase='declare';barState();declWin()}")
+        print('PASS persistent HP, disabled melee, movement advice and legal attack')
         primary=q.locator('#decl-go:visible, #combat-prompt button:visible')
         assert await primary.count()==1 and 'Commit Actions' in await primary.inner_text()
         await q.evaluate("()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:' ',repeat:true}))")

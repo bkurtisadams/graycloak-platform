@@ -1,5 +1,8 @@
-"""D11 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D12 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
+--ranger starts at the cellar approach with a level 1 ranger.
+--first runs two level 1 fighters against the courtyard frogs.
+Either outcome is valid. The tests check the HUD during combat.
 """
 
 from pathlib import Path
@@ -8,7 +11,9 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
 editor = "--editor" in sys.argv
-martial = "--martial" in sys.argv
+solo = "--ranger" in sys.argv
+first = solo or "--first" in sys.argv
+martial = first or "--martial" in sys.argv
 sdk = Path(os.environ["D2_SDK"])
 base = "http://127.0.0.1:8061/"
 
@@ -109,13 +114,56 @@ with sync_playwright() as pw:
             )
             if martial:
                 p.evaluate(
-                    """async id=>{
+                    """async ([id,first,solo])=>{
                 const bow=id==='Bryn';
                 const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:'Fighter',level:'9',alignment:'Neutral',moveBase:'12"',hpMax:62,hpCurrent:bow?62:42,str:18,int:12,wis:12,dex:17,con:16,cha:12,ac:5,acBase:5,acDexAdj:0,proficiencies:['Spear','Long Bow'],items:bow?[{name:'Arrows',qty:24,notes:'ammo',_id:'arrows'}]:[{name:'Torch',qty:1,_id:'torch'},{name:'Potion of Extra Healing',qty:1,_id:'bottle'}],weapons:[{name:bow?'Long Bow':'Spear'},{name:'Long Sword'}],wealthGP:30};
+                if(first)Object.assign(c,{level:'1',characterClass:solo?'Ranger':'Fighter',alignment:solo?'Neutral Good':'Neutral',wis:14,int:14,str:16,con:15,dex:15,hpMax:solo?14:10,hpCurrent:solo?14:10,proficiencies:['Spear','Long Sword','Long Bow']});
+                if(first){c.armorWorn='Chain Mail';c.items.push({_id:'chain',name:'Chain Mail',qty:1,notes:'armor',worn:true,weight:300});}
+                if(solo)c.weapons=[{name:'Long Sword'}];
                 saveChar(c);await enterWorld(id);await loadScene('moathouse')
                 }""",
-                    pc,
+                    [pc,first,solo],
                 )
+                if solo:
+                    p.set_viewport_size({"width":1280,"height":800})
+                    p.evaluate("""async()=>{
+                      await loadScene('moathouse','dungeon');
+                      Object.assign(tok,{x:28.5,y:14.5});
+                      draw();toggleTorch();if(!CB)startCombat(grp('zombies'));
+                      if(!torchLit||CB.group.id!=='zombies'||CB.foes.length!==2)throw Error('Cellar setup failed');
+                    }""")
+                    print('Level 1 ranger vs',p.evaluate('CB.foes.map(f=>f.name)'))
+                    for i in range(80):
+                        p.wait_for_function("!CB||['declare','pc'].includes(CB.phase)", timeout=12000)
+                        p.wait_for_timeout(160)
+                        phase=p.evaluate("CB?.phase")
+                        if not phase:
+                            assert not p.locator("#combat-hud").count()
+                            print("solo finish",p.evaluate("[curHp(),document.querySelector('#combat-result')?.innerText]"))
+                            sys.exit(0)
+                        if phase not in ['declare','pc']:continue
+                        hud=p.locator('#combat-hud')
+                        print('solo',phase,hud.inner_text())
+                        assert hud.is_visible() and p.evaluate("""$('combat-hud').innerText.includes('HP '+curHp()+' / '+CUR.hpMax)&&$('combat-hud').innerText.includes(CB.inSurprise?'Surprise':'Round '+CB.round)""")
+                        if phase=='declare':
+                            opts=p.locator('[data-dk="0"] option:enabled').evaluate_all('xs=>xs.map(x=>x.value)')
+                            print('choices',opts)
+                            for k in ['charge','attack','close','move']:
+                                if k in opts:
+                                    p.select_option('[data-dk="0"]',k)
+                                    break
+                            p.click('#decl-go',timeout=2500)
+                        else:
+                            attack=p.locator('#abar [data-cact=attack]')
+                            assert attack.is_visible()
+                            if not p.evaluate('CB.target&&fighting(CB.target)'):
+                                p.evaluate("markFoe(nearestFoe())")
+                            if attack.is_enabled():
+                                attack.click(timeout=3000)
+                            else:
+                                p.click('#abar [data-cact=end]',timeout=3000)
+                        p.wait_for_timeout(350)
+                    raise AssertionError("solo combat stalled")
                 continue
             p.evaluate(
                 """async([id,cls])=>{
@@ -269,7 +317,7 @@ with sync_playwright() as pw:
             print("before join", status(p)[:215])
             click(p, "join")
             p.wait_for_function(
-                "document.querySelector('#d2 [data-d2=leave]')||document.querySelector('#d2 strong')?.innerText.includes('error')"
+                "document.querySelector('#d2 [data-d2=leave]')||document.querySelector('#d2 .d3turn strong')?.innerText.includes('error')"
             )
             print("entered", status(p))
 
@@ -280,9 +328,9 @@ with sync_playwright() as pw:
 
         def settle(p):
             p.wait_for_function(
-                "!document.querySelector('#d2 strong')?.innerText.includes('Waiting for the leader')"
+                "!document.querySelector('#d2 .d3turn strong')?.innerText.includes('Waiting for the leader')"
             )
-            p.wait_for_timeout(180)
+            p.wait_for_timeout(450 if first else 180)
 
         def move(p, x, y):
             p.evaluate(
@@ -355,6 +403,14 @@ with sync_playwright() as pw:
                 bt = s["battle"]
                 if not bt:
                     break
+                if first:
+                    for page,hero in zip([f,h],s['heroes']):
+                        hud=page.locator('#d2 .combat-readout')
+                        assert hud.is_visible()
+                        label=hud.inner_text()
+                        print('HUD',label.replace('\n',' '))
+                        assert f"HP {hero['hp']} / {hero['max']}" in label
+                        assert ('Surprise' if not bt['round'] else f"Round {bt['round']}") in label
                 assert bt["group"] == group
                 uid = bt["queue"][0]
                 p = f if uid == cid else h
@@ -393,7 +449,7 @@ with sync_playwright() as pw:
                         ),
                         "melee",
                     )
-                    if p == f and "drink" not in used and "drink" in options:
+                    if not first and p == f and "drink" not in used and "drink" in options:
                         key = "drink"
                     if (
                         p == h
@@ -555,6 +611,10 @@ with sync_playwright() as pw:
                         click(p, "guard")
                 settle(p)
             print("end", state()["log"][-8:])
+            if first:
+                assert not state()["battle"]
+                print("PASS first level",group,[(x["name"],x["hp"],x["xp"],x["defeats"]) for x in state()["heroes"]])
+                return
             assert not state()["battle"] and all(
                 m["hp"] == 0 for m in state()["monsters"] if m["group"] == group
             )
@@ -568,6 +628,7 @@ with sync_playwright() as pw:
                 assert page.evaluate('CUR.xpTotal>0&&CUR.tally.kills["Giant frog"]===3')
 
         fight("frogs")
+        if first:sys.exit(0)
         for y in (30.5, 28.5, 26.5, 24.5):
             move(h, 20.5, y)
             if state()["battle"]:
