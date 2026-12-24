@@ -1,7 +1,9 @@
-"""D12.2 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D12.3 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 --ranger starts at the cellar approach with a level 1 ranger.
 --first runs two level 1 fighters against the courtyard frogs.
+Add --sighting to --ranger or --first for a longbow opening with a hired soldier.
+Use --even with --ranger --sighting to fix only the opening surprise dice at 6.
 Either outcome is valid. The tests check the HUD during combat.
 """
 
@@ -10,6 +12,7 @@ import os, sys, threading, json, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
+sighting = "--sighting" in sys.argv
 editor = "--editor" in sys.argv
 solo = "--ranger" in sys.argv
 first = solo or "--first" in sys.argv
@@ -127,19 +130,74 @@ with sync_playwright() as pw:
             )
             if martial:
                 p.evaluate(
-                    """async ([id,first,solo])=>{
-                const bow=id==='Bryn';
+                    """async ([id,first,solo,sighting])=>{
+                const bow=id==='Bryn'||sighting;const ranger=solo||sighting&&id==='Nera';
                 const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:'Fighter',level:'9',alignment:'Neutral',moveBase:'12"',hpMax:62,hpCurrent:bow?62:42,str:18,int:12,wis:12,dex:17,con:16,cha:12,ac:5,acBase:5,acDexAdj:0,proficiencies:['Spear','Long Bow'],items:bow?[{name:'Arrows',qty:24,notes:'ammo',_id:'arrows'}]:[{name:'Torch',qty:1,_id:'torch'},{name:'Potion of Extra Healing',qty:1,_id:'bottle'}],weapons:[{name:bow?'Long Bow':'Spear'},{name:'Long Sword'}],wealthGP:30};
-                if(first)Object.assign(c,{level:'1',characterClass:solo?'Ranger':'Fighter',alignment:solo?'Neutral Good':'Neutral',wis:14,int:14,str:16,con:15,dex:15,hpMax:solo?14:10,hpCurrent:solo?14:10,proficiencies:['Spear','Long Sword','Long Bow']});
+                if(first)Object.assign(c,{level:'1',characterClass:ranger?'Ranger':'Fighter',alignment:ranger?'Neutral Good':'Neutral',wis:14,int:14,str:16,con:15,dex:15,hpMax:ranger?14:10,hpCurrent:ranger?14:10,proficiencies:['Spear','Long Sword','Long Bow']});
                 if(first){c.armorWorn='Chain Mail';c.items.push({_id:'chain',name:'Chain Mail',qty:1,notes:'armor',worn:true,weight:300});}
-                if(solo)c.weapons=[{name:'Long Sword'}];
-                saveChar(c);await enterWorld(id);await loadScene('moathouse')
+                if(solo&&!sighting)c.weapons=[{name:'Long Sword'}];
+                saveChar(c);await enterWorld(id);await loadScene('moathouse');
+                if(sighting&&ranger){
+                  RET.members.push({kind:'soldier',type:Object.keys(R9.SOLDIERS)[0],id:'al',name:'Al',hp:6,hpMax:6,ac:5,move:90,x:20.5,y:37.5});
+                  saveRet();if(!party().some(m=>m.id==='al'))throw Error('Hireling missing');
+                }
                 }""",
-                    [pc,first,solo],
+                    [pc,first,solo,sighting],
                 )
                 if solo:
                     p.mouse.click(2, 2)
                     p.set_viewport_size({"width":1280,"height":800})
+                    if sighting:
+                        p.evaluate("""()=>{
+                          Object.assign(tok,{x:20.5,y:36.5});visCache=null;closeWin();follow=true;draw();
+                          const f=FOES.find(f=>f.gid==='frogs'&&f.x===16.5);
+                          if(!canSee(f.x,f.y))throw Error('Frog not visible');
+                          window.beforeShot=[f.x,f.y,f.hp];window.frog=f;
+                          const [x,y]=w2s(f.x,f.y),r=cv.getBoundingClientRect();
+                          cv.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:r.left+x,clientY:r.top+y}));
+                        }""")
+                        print("sighting",p.inner_text('#sighting'))
+                        assert p.evaluate("!CB&&sighted===frog&&ammoCount(curWeapon().ammo)===24")
+                        p.evaluate('''()=>{
+                          const m=party().find(m=>m.id==='al');
+                          const [ax,ay]=cellOf(ME0),[bx,by]=cellOf(frog);
+                          m.x=cc(Math.round((ax+bx)/2));m.y=cc(Math.round((ay+by)/2));showSighting();
+                        }''')
+                        print('screen',p.inner_text('#sighting'))
+                        assert p.locator('#sighting [data-do=shoot]').is_disabled()
+                        p.evaluate("Object.assign(party().find(m=>m.id==='al'),{x:20.5,y:37.5})")
+                        p.keyboard.press('Escape')
+                        assert p.evaluate("!sighted")
+                        p.evaluate('HOVER=[frog.x,frog.y]')
+                        p.keyboard.press('t')
+                        if '--even' in sys.argv:
+                            p.evaluate('''()=>{
+                              const rand=Math.random;
+                              Math.random=()=>CB?.phase==='start'?.99:rand();
+                            }''')
+                        p.click('#sighting [data-do=shoot]',timeout=3500)
+                        print('opening',p.evaluate('[CB?.phase,CB?.sur,CB?.allies.map(m=>m.name),beforeShot,[frog.x,frog.y,frog.hp]]'))
+                        assert p.evaluate("CB.allies.some(m=>m.id==='al')&&CB.tg[fk(ME0)]===frog")
+                        for i in range(12):
+                            p.wait_for_function("!CB||['declare','pc'].includes(CB.phase)",timeout=12000)
+                            p.wait_for_timeout(160)
+                            phase=p.evaluate('CB?.phase')
+                            if phase=='declare':
+                                if p.evaluate('wEngaged(ME0).length>0'):
+                                    assert 'closed to melee' in p.inner_text('#decl')
+                                    assert '--even' not in sys.argv
+                                    print('PASS surprise closed the distance before declaration')
+                                    sys.exit(0)
+                                assert p.input_value('[data-dk="0"]')=='missile'
+                                p.click('#decl-go',timeout=2500)
+                            elif phase=='pc':
+                                print('aim',p.inner_text('#combat-hud'))
+                                p.click('#abar [data-cact=attack]',timeout=3000)
+                                p.wait_for_timeout(500)
+                                print('result',p.evaluate('[ammoCount(curWeapon().ammo),frog.hp,cues,curHp()]'))
+                                assert p.evaluate('ammoCount(curWeapon().ammo)<24')
+                                sys.exit(0)
+                        raise AssertionError("No shot")
                     p.evaluate("""async()=>{
                       await loadScene('moathouse','dungeon');
                       Object.assign(tok,{x:28.5,y:14.5});
@@ -356,34 +414,53 @@ with sync_playwright() as pw:
             )
             settle(p)
 
-        if martial:
+        if sighting:
+            move(f,20.5,36.5)
+            before=state()
+            assert not before['battle'] and before['heroes'][0]['escort']=='Al'
+            print('escort',before['heroes'][0]['trail'])
+            token=f.locator('#d2 .d2token.foe[data-id="frogs-2"]')
+            token.hover(timeout=4000)
+            f.keyboard.press('t')
+            assert f.locator('[data-d2=aim]').is_enabled(timeout=2500)
+            click(f,'unmark')
+            token.click(timeout=4000)
+            print('Sighted',status(f))
+            assert state()==before and not h.locator('[data-d2=aim]').count()
+            assert f.locator('[data-d2=aim]').is_enabled(timeout=2500)
+            click(f,'aim')
+            settle(f)
+            assert state()['monsters']==before['monsters']
+            assert state()['battle']['openShot']=={'id':'Nera','target':'frogs-2'}
+        elif martial:
             for label in ["Light torch", "Extinguish torch"]:
                 f.locator("summary", has_text="Equipment and aid").click()
                 f.locator("[data-d2=utility]", has_text=label).click(timeout=5000)
                 settle(f)
                 assert state()["heroes"][0]["lit"] == (label == "Light torch")
             print("PASS shared torch")
-        move(f, 20.5, 33.5)
-        print("move", state()["heroes"][0])
-        if not martial:
-            h.wait_for_selector("#d2 [data-d2=heal]:disabled")
-            assert "Out of reach" in h.inner_text("#d2 aside")
-            assert h.evaluate(
-                'memList(CUR).find(e=>nkey(e.name)==="cure light wounds").cast===0'
+        if not sighting:
+            move(f, 20.5, 33.5)
+            print("move", state()["heroes"][0])
+            if not martial:
+                h.wait_for_selector("#d2 [data-d2=heal]:disabled")
+                assert "Out of reach" in h.inner_text("#d2 aside")
+                assert h.evaluate(
+                    'memList(CUR).find(e=>nkey(e.name)==="cure light wounds").cast===0'
+                )
+                print("PASS distant heal disabled without spending a spell")
+            move(h, 20.5, 34.5)
+            if not state()["battle"]:
+                move(f, 21.5, 33.5)
+            print(
+                "positions",
+                [(x["x"], x["y"]) for x in state()["heroes"] + state()["monsters"][:3]],
+                f.evaluate("ENC.groups[0]"),
             )
-            print("PASS distant heal disabled without spending a spell")
-        move(h, 20.5, 34.5)
-        if not state()["battle"]:
-            move(f, 21.5, 33.5)
-        print(
-            "positions",
-            [(x["x"], x["y"]) for x in state()["heroes"] + state()["monsters"][:3]],
-            f.evaluate("ENC.groups[0]"),
-        )
-        if not state()["battle"]:
-            move(f, 16.5, 32.5)
-        if not state()["battle"]:
-            move(h, 16.5, 33.5)
+            if not state()["battle"]:
+                move(f, 16.5, 32.5)
+            if not state()["battle"]:
+                move(h, 16.5, 33.5)
         print("battle", state()["battle"], status(f))
         assert state()["battle"]
 
@@ -419,6 +496,11 @@ with sync_playwright() as pw:
             for i in range(135):
                 s = state()
                 bt = s["battle"]
+                if sighting and s['heroes'][0]['kit']['shot']['count']<24:
+                    print('PASS ranger shot',s['heroes'][0]['kit']['shot'],s['log'][-6:])
+                    assert view(f)==view(h)
+                    assert f.evaluate("ammoCount(curWeapon().ammo)")==s['heroes'][0]['kit']['shot']['count']
+                    return
                 if not bt:
                     break
                 if first:
@@ -454,6 +536,10 @@ with sync_playwright() as pw:
                     print("Hover",preview)
                     assert token.get_attribute("title").split(" · ")[0] in preview
                     assert state() == s, "preview changed the expedition"
+                if sighting and stage=="act" and not bt["round"] and p.locator("[data-d2=shoot]:enabled").count():
+                    click(p,"shoot")
+                    settle(p)
+                    continue
                 if stage == "declare" and martial:
                     options = p.locator("#d8choice option").evaluate_all(
                         "xs=>xs.map(x=>x.value)"
@@ -484,6 +570,10 @@ with sync_playwright() as pw:
                         and "equip" in options
                     ):
                         key = "equip"
+                    if sighting and p==f:
+                        assert p.input_value("#d8choice")=="shoot"
+                        assert p.input_value("#d8target")=="frogs-2"
+                        key="shoot"
                     p.select_option("#d8choice", key)
                     if key in ["charge", "shoot"]:
                         if key == "charge":
@@ -645,6 +735,7 @@ with sync_playwright() as pw:
                     else:
                         click(p, "guard")
                 settle(p)
+            assert not sighting, "No opening shot"
             print("end", state()["log"][-8:])
             if first:
                 assert not state()["battle"]
@@ -790,8 +881,8 @@ with sync_playwright() as pw:
         if martial:
             print("maneuvers", used)
             spent = state()["heroes"][1]["ammoSpent"].get("arrow", 0)
-            print("arrows", spent, h.evaluate("ammoCount('arrow')"))
-            assert spent and h.evaluate("ammoCount('arrow')") == 24 - spent
+            print("arrows", spent, h.evaluate("ammoCount(curWeapon().ammo)"))
+            assert spent and h.evaluate("ammoCount(curWeapon().ammo)") == 24 - spent
             print("PASS arrow receipts", spent)
             assert f.evaluate("CUR.items.find(i=>i._id==='bottle').thirdsLeft") == 2
             assert state()["heroes"][1]["hand"] == 1

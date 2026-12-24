@@ -1,4 +1,5 @@
-// adnd-road.js v0.5.3 - 2026-12-11
+// adnd-road.js v0.5.4
+// Carry a visible mark into a chosen fight, retaining reaction, surprise and peaceful confirmation.
 // v0.5.3: brigands, pirates and juju zombies (neutral with an evil tendency in brackets) count as evil (GM ruling).
 // v0.5.2: OSRIC monsters carry the spell tags the hand-built ones have (align, person, undead, mindless) plus construct and
 //         elemental, so charm person, sleep, protection from evil, command and turning undead treat them by the book.
@@ -477,7 +478,8 @@
     g.aggro = 999;
     g.preset = { sur: { pc: P.sur.pc, foe: P.sur.foe, base: P.sur.pcBase }, close: !!close };
     if (close) g.leash = 40;
-    startCombat(g,null,true);
+    const pick=!close&&typeof sighted!=='undefined'&&sighted&&sightValid(sighted)&&personalSight(sighted)?sighted:null;
+    startCombat(g,pick,true);
   }
   function choose(what) {
     const { P, M } = window.ROAD;
@@ -574,6 +576,7 @@
   // ── leaving ──
   function finish(outcome) {
     const { P } = window.ROAD;
+    if(typeof clearSighting==='function')clearSighting();
     P.done = outcome; P.doneText = outcome === 'won' ? 'The fight is over.' : outcome === 'parleyed' ? 'You parted peacefully.' : 'You got away.';
     store(P);
     nar(outcome === 'won' ? 'The fight is over. The place is yours: search the fallen, tend the wounded, rest. Leave when you are ready.' : 'Do what you need to here, and leave when you are ready.');
@@ -696,5 +699,7 @@
   document.head.appendChild(css);
 
   const statBlock = (osricId, r, template) => monsterFor({ osricId, template }, r || Math.random);
-  window.ADNDRoad = { boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
+  window.ADNDRoad = { engageMarked(){
+    if(!CB&&window.ROAD&&!ROAD.P.done&&$('road-card')?.style.display==='flex')choose('fight');
+  }, boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
 })();

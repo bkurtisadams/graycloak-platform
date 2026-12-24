@@ -404,6 +404,11 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 .cd-panel #cd-preview{color:var(--gold);margin:6px 0}
 #cd-error{color:var(--foe)}
 @container(max-width:500px){.cd-class summary{padding-right:76px}.cd-panel td,.cd-panel th{font-size:12px}}
+#sighting{position:absolute;top:10px;right:10px;max-width:min(340px,90%);padding:12px;background:#201a12f7;color:#f4e1ba;border:1px solid #ae8748;border-radius:6px;z-index:15;line-height:1.5;box-shadow:0 4px 18px #0008}
+#sighting strong{color:#ffd581}
+#sighting small{display:block;margin:4px 0 8px}
+#sighting button{padding:6px 10px;margin:2px}
+#sighting button:disabled{opacity:.55}
 </style>
 </head>
 <body data-no-version-badge>
@@ -503,6 +508,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
   </div>
   <div class="w-body">
     <div id="vp">
+      <section id="sighting" hidden aria-label="Monster sighting" aria-live="polite"></section>
       <canvas id="cv"></canvas>
       <canvas id="minimap" width="160" height="160"></canvas>
       <div class="mm-cap"><span id="mm-cap">Hommlet · 3⅓ ft spaces</span></div>
@@ -524,7 +530,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
   <div class="abar" id="abar">
     <div class="xpline"><i id="w-xp"></i></div>
     <button class="wield" id="wield" title="The weapon in your hand. Click to change it."></button><div class="wpick" id="wpick"></div>
-    <button class="slot" data-act="attack" title="No foe in reach"><span class="n">1</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 15 5M12 4h4v4M6 12l2 2" stroke-width="1.8" fill="none"/></svg>Attack</button>
+    <button class="slot" data-act="attack" title="Inspect a visible foe or press T over it"><span class="n">1</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 15 5M12 4h4v4M6 12l2 2" stroke-width="1.8" fill="none"/></svg>Target</button>
     <button class="slot" data-act="search"><span class="n">2</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5" stroke-width="1.8" fill="none"/><path d="m12.5 12.5 4.5 4.5" stroke-width="1.8"/></svg>Search</button>
     <button class="slot" data-act="talk"><span class="n">3</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v9H9l-4 3v-3H3z" stroke-width="1.8" fill="none"/></svg>Talk</button>
     <button class="slot" data-act="open"><span class="n">4</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 18V3h10v15M12 10h1" stroke-width="1.8" fill="none"/></svg>Open</button>
@@ -575,7 +581,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
-<script src="adnd-road.js?v=1100108"></script>
+<script src="adnd-road.js?v=1103703"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -586,7 +592,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103702">
 <script src="adnd-moathouse.js?v=1103600"></script>
-<script src="adnd-shared-dungeon.js?v=1103702"></script>
+<script src="adnd-shared-dungeon.js?v=1103703"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1062,7 +1068,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.83.2';
+window.GCC_VERSION='adnd-game v0.83.3';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1424,6 +1430,7 @@ const RAW={},IMGS={};let UNDER=null,found={};
 const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':ADNDDungeon.recordKey('gcc-doors-'+SC+'-'+LV+'-'+CUR._id);
 const foundKey=()=>ADNDDungeon.recordKey('gcc-found-'+SC+'-'+CUR._id);
 async function loadScene(sc,lv,beforeSwitch){
+  clearSighting();
   const spec=SCENES[sc];
   return GCCLifecycle.load(sc,async signal=>{
     async function json(url){
@@ -1704,6 +1711,7 @@ function drawBattleNames(tokens){
 function draw(){
   if(window.travelSheetMode)return;
   if(!S||!IMG||!CUR)return;
+  if(sighted&&(!sightValid(sighted)||performance.now()-lastSightUpdate>150))showSighting();
   const zoomLabel=Math.round(cam.z*100)+'%';
   if($('zoom-display').textContent!==zoomLabel)$('zoom-display').textContent=zoomLabel;
   markExplored();
@@ -2371,7 +2379,7 @@ window.addEventListener('mouseup',e=>{const d=TDRAG;if(!d||e.button!==0)return;T
 cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();HOVER=s2w(e.clientX-r.left,e.clientY-r.top);CombatPrompt.hover(e.clientX-r.left,e.clientY-r.top);});
 cv.addEventListener('mouseleave',()=>CombatPrompt.hover(null));
 window.addEventListener('mousemove',e=>{if(!drag)return;if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)drag.moved=true;else return;if(encounterView)encounterView.manual=true;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
-window.addEventListener('mouseup',e=>{const d=drag;drag=null;if(!d||d.moved||e.button!==2||!S)return;follow=d.f;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);if(CB){const f=foeAt(x,y);if(f)markFoe(f);return;}const w=whoAt(x,y);if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));});
+window.addEventListener('mouseup',e=>{const d=drag;drag=null;if(!d||d.moved||e.button!==2||!S)return;follow=d.f;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);if(CB){const f=foeAt(x,y);if(f)markFoe(f);return;}const foe=foeAt(x,y);if(foe)return inspectFoe(foe);const w=whoAt(x,y);if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));});
 cv.addEventListener('dblclick',e=>{if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w){if(!CB)setSel(idOfW(w));sheetFor(idOfW(w));}});
 function sceneZoom(step){
   if(encounterView)encounterView.manual=true;
@@ -2389,9 +2397,10 @@ cv.addEventListener('click',e=>{
   if(gmTeleport&&!CB){gmTeleportTo(x,y);return;}
   if(SCOUT_PICK&&!CB){scoutSend(x,y);return;}
   if(CB){combatClick(x,y);return;}
+  if(!GUARD_PICK){const f=foeAt(x,y);if(f)return inspectFoe(f);}
   if(TGT_PICK){const w=whoAt(x,y);if(w)setTgt(idOfW(w));else{TGT_PICK=false;selBar();toast('No one of yours is there.');}return;}
   if(GUARD_PICK){const w=whoAt(x,y),m=whoById(GUARD_PICK);if(w&&m&&w!==m){guardOrder(m,idOfW(w));return;}}
-  {const f=foeAt(x,y);if(f){startCombat(grp(f.gid),f);return;}}
+
   {const n=npcAt(x,y);if(n){talkTo(n);return;}}
   {const fm=fallenHere().find(m=>Math.hypot(m.x-x,m.y-y)<=Math.max(.5,14/(PX*cam.z)));if(fm){fallenWin(fm);return;}}
   {const m=whoAt(x,y);if(m&&m!==ME0){setSel(String(m.id));return;}}
@@ -2433,6 +2442,7 @@ GCCLifecycle.listen(document,'keydown',e=>{
   if(window.travelSheetMode)return;
   if(!$('world').classList.contains('on')||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
   const k=e.key.toLowerCase();
+  if(k==='escape'&&sighted&&!win.classList.contains('on')){clearSighting();draw();return;}
   if(k==='escape'&&CB&&!CB.aim&&!GUARD_PICK&&!TGT_PICK&&!SCOUT_PICK&&!gmTeleport&&CB.target&&!win.classList.contains('on')&&(CB.phase==='pc'||CB.phase==='hench'||CB.phase==='declare')){if(clearMark())return;}
   if(k==='escape'){if(GUARD_PICK){GUARD_PICK=null;selBar();return;}if(TGT_PICK){TGT_PICK=false;selBar();return;}if(CB&&CB.aim){cancelAim();return;}if(SCOUT_PICK){scoutToggle();return;}if(gmTeleport){gmTeleport=false;toast('Teleport cancelled.');$('hint').textContent=walkHint();}closeWin();$('w-menu').classList.remove('on');return;}
   if(k==='g'&&isGM()){gmWin();return;}
@@ -2448,7 +2458,7 @@ GCCLifecycle.listen(document,'keydown',e=>{
       const action=CBAR[+k-1]?.[0]||'end',b=$('abar').querySelector('[data-cact="'+action+'"]');
       if(b&&!b.hidden&&!b.disabled)b.click();return;}}
   if(k==='t'&&CB){const f=HOVER?foeAt(HOVER[0],HOVER[1]):null;if(f)markFoe(f);else toast('Put the pointer on a foe and press T to mark it.');return;}
-  if(k==='t'&&!CB){const w=HOVER?whoAt(HOVER[0],HOVER[1]):null;if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));else{TGT_PICK=!TGT_PICK;selBar();}return;}
+  if(k==='t'&&!CB){const f=HOVER&&foeAt(HOVER[0],HOVER[1]);if(f)return inspectFoe(f);const w=HOVER?whoAt(HOVER[0],HOVER[1]):null;if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));else{TGT_PICK=!TGT_PICK;selBar();}return;}
   if(k==='b'){openWin('spells');return;}
   if(k==='p'){openWin('party');return;}
   if(k==='k'){openWin('henchmen');return;}
@@ -2462,7 +2472,7 @@ GCCLifecycle.listen(document,'keydown',e=>{
 // ── actions ──
 document.querySelector('.abar').addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b||CB)return;const a=b.dataset.act;
-  if(a==='attack'){const f=FOES.find(q=>alive(q)&&canSee(q.x,q.y));if(f)startCombat(grp(f.gid));else toast('No foe in sight.');return;}
+  if(a==='attack'){const f=sighted||FOES.find(q=>active(q)&&canSee(q.x,q.y));if(f)inspectFoe(f);else toast('No foe in sight.');return;}
   if(a==='search'){if(DungeonRest.here())searchPanel();else doSearch();return;}
   if(a==='talk'){const nearby=GCCContacts.closest();if(nearby)return GCCContacts.talk(nearby);const pl=placeAt(tok.x,tok.y);if(pl)openPlaceWin(pl);else toast('There is no one close enough to talk to.');return;}
   if(a==='open'){const d=doorNear(tok.x,tok.y,1.8);if(d)toggleDoor(d);else toast('No door within reach.');return;}
@@ -2800,6 +2810,60 @@ function infraViews(){
   allyInfra().forEach(m=>out.push({x:m.x,y:m.y,r:sq5(12),poly:allyPoly(m)}));
   return out;
 }
+// Observation is local. Only the normal combat flow rolls surprise or spends missiles.
+let sighted=null,lastSightUpdate=0;
+function clearSighting(){
+  if(!sighted)return;
+  sighted=null;const box=$('sighting');box.hidden=true;box.innerHTML='';box.onclick=null;
+  selBar();
+}
+function personalSight(f){
+  return inLOS(f.x,f.y)&&(dist(ME0,f)<=1.6||litAt(f.x,f.y)||dist(ME0,f)<=pcSightSq());
+}
+function openingBlock(f,w){
+  if(!personalSight(f)||!clearLine(ME0,f))return 'No clear line of sight from your character.';
+  if(!w.ranged)return 'Ready a missile weapon to shoot.';
+  if(!ammoItem(w.ammo))return 'Out of '+(AMMO_WORD[w.ammo]||'ammunition')+'.';
+  if(!inRange(w.range,f,ME0))return 'Out of range · maximum '+5*rangeInc(w.range)+' ft.';
+  if(!CB&&FOES.some(t=>active(t)&&canSee(t.x,t.y)&&canReach(t,ME0)))return 'In melee · start combat instead.';
+  const blocker=shotBlocked(ME0,f);
+  return blocker?whoText(blocker)+' blocks your shot.':'';
+}
+function sightValid(f){return !CB&&FOES.includes(f)&&active(f)&&grp(f.gid)&&canSee(f.x,f.y);}
+function inspectFoe(f){
+  if(!sightValid(f))return;
+  stopDungeonWalk();GCCLifecycle.cancel(walking);path=[];TGT_PICK=false;TGTID=null;SELID='pc';
+  sighted=f;selBar();draw();showSighting();
+}
+function showSighting(){
+  const f=sighted;if(!f)return;
+  if(!sightValid(f))return clearSighting();
+  lastSightUpdate=performance.now();
+  const meet=SC==='road'&&window.ROAD?.P;
+  const reaction=meet?(meet.sur.foe&&!meet.sur.pc?'Unaware':meet.reaction.label):'No reaction yet';
+  const box=$('sighting'),w=curWeapon(),why=openingBlock(f,w),th=why?null:pcToHit(f,w);
+  const ready=w.ranged?-1:weaponList().findIndex((v,i)=>{
+    const item=ADNDItemRules.owned(CUR,v);
+    return (!item||(!item._nocarry&&!awayOf(CUR,item)&&(item.qty??1)>0))&&curWeapon(i).ranged;
+  });
+  const details=w.name+(w.ranged?' · '+ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'available'):'');
+  const html='<strong>'+ESC(f.name)+' · '+Math.round(ftApart(ME0,f))+' ft</strong> · '+ESC(reaction)+
+    '<div>'+ESC(firstName()+' · '+details)+'</div><div>'+ESC(why||'Clear shot · '+hitPreview(th,th.mod))+'</div>'+
+    '<small>Choose Shoot to prepare a shot. Surprise and initiative decide who acts first. '+(meet?'See encounter options below.':'Click open ground to approach.')+'</small>'+
+    (!w.ranged&&ready>=0?'<button data-do="ready">Ready '+ESC(curWeapon(ready).name)+'</button>':'')+
+    '<button data-do="shoot" '+(why?'disabled':'')+'>Shoot</button>'+
+    '<button data-do="fight" '+(!personalSight(f)?'disabled':'')+'>Start combat</button><button data-do="clear">Clear</button>';
+  if(box._last!==html||box.hidden){box.innerHTML=html;box._last=html;}
+  box.hidden=false;
+  box.onclick=e=>{
+    const k=e.target.dataset.do;if(!k)return;
+    if(k==='clear'||!sightValid(f)){clearSighting();draw();return;}
+    if(k==='ready'){setWield(ready);showSighting();return;}
+    if(!personalSight(f)||k==='shoot'&&openingBlock(f,curWeapon()))return showSighting();
+    if(SC==='road'&&window.ROAD&&!ROAD.P.done)return ADNDRoad.engageMarked();
+    startCombat(grp(f.gid),f);
+  };
+}
 function noticedBy(){
   if(CB||!FOES.length)return null;const pcLit=litAt(tok.x,tok.y);
   for(const f of FOES){if(!alive(f)||f.surrendered)continue;const g=grp(f.gid),dd=dist(f,ME());if(!g||dd>g.aggro||!inLOS(f.x,f.y))continue;
@@ -2809,7 +2873,7 @@ function noticedBy(){
 function foeAt(x,y,any){let best=null,bd=1e9;   // nearest visible foe within its token or 16 screen px
   FOES.forEach(f=>{if(!(any||(alive(f)&&!f.surrendered))||!canSee(f.x,f.y))return;const dd=Math.hypot(f.x-x,f.y-y);if(dd<=Math.max(foeR(f)+.25,16/(PX*cam.z))&&dd<bd){bd=dd;best=f;}});return best;}
 function drawFoes(z){
-  FOES.forEach(f=>{if(!canSee(f.x,f.y))return;const [X,Y]=w2s(...(fighting(f)?drawPos(f):[f.x,f.y])),r=Math.max(7,foeR(f)*z),tg=CB&&CB.target===f;
+  FOES.forEach(f=>{if(!canSee(f.x,f.y))return;const [X,Y]=w2s(...(fighting(f)?drawPos(f):[f.x,f.y])),r=Math.max(7,foeR(f)*z),tg=CB?CB.target===f:sighted===f;
     ctx.save();
     if(f.surrendered&&!f.dead){ctx.globalAlpha=.85;ctx.fillStyle='#3d3328';ctx.strokeStyle='#efe6c6';ctx.lineWidth=2;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);ctx.fillStyle='#efe6c6';ctx.font='700 '+Math.round(Math.max(10,r*.8))+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(f.name.charAt(0),X,Y+1);ctx.restore();return;}
     if(f.dead||f.fled){if(f.fled){ctx.restore();return;}ctx.globalAlpha=.7;ctx.fillStyle='#231d19';ctx.strokeStyle='#5b4a40';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.fillStyle='#8a7a6e';ctx.font='700 '+Math.round(r)+'px Cinzel, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('✕',X,Y+1);ctx.restore();return;}
@@ -3235,11 +3299,12 @@ function startCombat(g,pick,forced=false,lookout=false){
     toast('Choose Fight on the encounter card to attack.');return;
   }
   if(!CB&&!forced&&!(g?._resume)&&recovering()){recoveringWin();return;}
-  if(CB)return;stopDungeonWalk();const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
+  if(CB)return;clearSighting();stopDungeonWalk();const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
-  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
-  if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed));
+  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
+  const observed=!resume&&!g.preset&&foes.some(f=>f===pick||personalSight(f));
+  if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed&&(!observed||f!==pick&&!personalSight(f))));
   if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id,camp:ADNDWhere.camp()});
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
@@ -3260,10 +3325,10 @@ function startCombat(g,pick,forced=false,lookout=false){
   sys('Surprise: you d6 <b>'+rp+'</b>'+(sf>2?' (they surprise on 1–'+sf+')':'')+' · '+ESC(g.name)+' d6 <b>'+rf+'</b>. '+
     (pcBase?'You are surprised for '+pcBase+' segment'+(pcBase>1?'s':'')+(dx>0?', '+Math.min(pcBase,dx)+' cancelled by your Dexterity':dx<0?', '+(-dx)+' more for your Dexterity':'')+'. ':'')+
     (foeBase?'They are surprised for '+foeBase+' segment'+(foeBase>1?'s':'')+'. ':'')+(!pcS&&!foeBase?'Neither side is surprised.':''));
-  if(g.placed)sys('Encounter distance · '+Math.round(dist(foes[0],ME())*ftSq())+' ft.');
+  if(g.placed||observed)sys('Encounter distance · '+Math.round(Math.min(...foes.map(f=>dist(f,ME())))*ftSq())+' ft.');
   else placeAtEncounterDistance(g,foes,!!(pcBase||foeBase));
   }
-  CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();swapBar(true);follow=true;if(!resume)saveFoes();
+  CB.target=(pick&&foes.includes(pick))?pick:nearestFoe();if(pick&&foes.includes(pick))CB.tg={[fk(ME0)]:pick};swapBar(true);follow=true;if(!resume)saveFoes();
   const sv=[CB.sur.pc].concat(CB.allies.map(surOf)),segs=Math.max(CB.sur.foe,...sv);CB.surMax=segs;
   {const quick=CB.allies.filter(a=>surOf(a)<(CB.sur.base||0));if(quick.length)sys('Dexterity: '+quick.map(a=>ESC(aFirst(a))+' is surprised for '+surOf(a)).join(', ')+'.');}
   if(segs&&(Math.min(...sv)<segs||CB.sur.foe<segs)){CB.inSurprise=true;CB.sseg=0;nextSurpriseSeg();}else newRound();
@@ -3403,6 +3468,8 @@ function declDefault(w){
   if(L&&declApply(w,L,true))return;
   const eng=wEngaged(w).length>0,rg=w===ME0?curWeapon().ranged:!!aStat(w).ranged;
   CB.decl[fk(w)]={k:rg&&!eng?'missile':eng?'attack':'charge'};
+  const target=tgOf(w);
+  if(target&&CB.round===1&&(!eng||canReach(w,target)))CB.decl[fk(w)].tgt=target;
 }
 function declApply(w,L,quiet){const ok=declApply0(w,L);if(ok&&L.alt&&declOf(w)&&declOf(w).k!=='cast')declOf(w).alt=Object.assign({},L.alt);return ok;}
 function declApply0(w,L){
@@ -3483,12 +3550,15 @@ function declWin(){
       <div class="dcl-row">${kinds}${det}<div class="dc-target">${tg}</div></div>${fallback}`;
   }).join('');
   const own=CB.allies.filter(a=>allyUp(a)&&!commanded(a));
+  const aim=CB.round===1&&curWeapon().ranged&&tgOf(ME0);
+  const warning=aim&&wEngaged(ME0).length?'An enemy closed to melee. Choose a melee weapon or change your action.':
+    aim&&openingBlock(aim,curWeapon());
   const scroll=el.querySelector('.dc-body')?.scrollTop||0;
   el.classList.toggle('folded',!!CB.foldPlans);
   el.innerHTML=`<header><b>⠿ Round ${CB.round} · Declare Actions</b>
     ${CB.round>1&&Object.keys(last).length?'<button class="dcl-r" id="decl-rep">Repeat all</button>':''}
     <button class="dcl-r" data-fold aria-label="${CB.foldPlans?'Restore':'Minimize'} declarations">${CB.foldPlans?'+':'−'}</button></header>
-    <div class="dc-body">${rows}${own.map((a,i)=>`<div class="dc-line dc-auto"><b>${ESC(aFirst(a))}</b> Auto · ${allyPlanText(a)||'Waiting'}
+    <div class="dc-body">${warning?'<div class="dc-line" role="status">'+ESC(warning)+'</div>':''}${rows}${own.map((a,i)=>`<div class="dc-line dc-auto"><b>${ESC(aFirst(a))}</b> Auto · ${allyPlanText(a)||'Waiting'}
       ${a.kind==='henchman'&&allyFights(a)&&!declOf(a)?`<button class="dcl-r" data-manual="${i}" title="Give orders this round only">Edit</button>`:''}</div>`).join('')}</div>
     <footer>${foePlansBanner()}<button id="decl-go" data-commit aria-keyshortcuts="Space" title="Lock declarations and roll initiative">Commit Actions · Space</button></footer>`;
   el.querySelector('.dc-body').scrollTop=scroll;
@@ -3792,7 +3862,13 @@ function sizeOf(o){
 // a missile passes over an ally only if he is smaller than the one who looses it
 function shotBlocked(a,b){
   const [ax,ay]=cellOf(a),[bx,by]=cellOf(b),n=Math.max(Math.abs(bx-ax),Math.abs(by-ay)),side=sideOf(a),me=SZ[sizeOf(a)];
-  for(let i=1;i<n;i++){const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n),hit=cellBodies(cx,cy,[a===ME0?'pc':a]).find(x=>x.side===side&&SZ[sizeOf(x.o)]>=me);if(hit)return hit.o;}
+  const allies=CB?null:party().filter(m=>allyUp(m)&&!m.dead&&okPos(m)&&!m.carried&&(!m.stay||stayHere(m)));
+  for(let i=1;i<n;i++){
+    const cx=Math.round(ax+(bx-ax)*i/n),cy=Math.round(ay+(by-ay)*i/n);
+    const hit=CB?cellBodies(cx,cy,[a===ME0?'pc':a]).find(x=>x.side===side&&SZ[sizeOf(x.o)]>=me)?.o:
+      allies.find(m=>ci(m.x)===cx&&ci(m.y)===cy&&SZ[sizeOf(m)]>=me);
+    if(hit)return hit;
+  }
   return null;
 }
 const blockedText=b=>whoText(b)+' is in the way — a missile only passes over someone smaller.';
@@ -4359,7 +4435,7 @@ function pcAttack(f,force){
   if(w.ranged){
     if(CB.moved){toast('You cannot move and shoot in the same round.');return;}
     if(engagedFoes().length&&!engagedFoes().includes(f)){}
-    if(!canSee(f.x,f.y)){toast('You can’t see that foe.');return;}
+    if(!personalSight(f)||!clearLine(ME0,f)){toast('No clear line of sight from your character.');return;}
     {const b=shotBlocked(ME0,f);if(b){toast(blockedText(b));return;}}
     if(!inRange(w.range,f,ME())){toast('Out of range: '+Math.round(ftApart(f,ME()))+' ft, and the '+w.name.toLowerCase()+' reaches '+5*rangeInc(w.range)+' ft.');return;}
     if(w.rof<1&&(CB.reloadPC||0)>CB.round){toast('You are still winding the '+w.name.toLowerCase()+' — it shoots every other round.');return;}
@@ -8196,8 +8272,8 @@ function whoAt(x,y){
   const R=Math.max(.5,14/(PX*cam.z)),m=party().find(m=>okPos(m)&&!m.carried&&!(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))&&Math.hypot(m.x-x,m.y-y)<=R);
   return m||(Math.hypot(tok.x-x,tok.y-y)<=R?ME0:null);
 }
-function setSel(id){SELID=whoById(id)?String(id):'pc';TGT_PICK=false;hud();draw();}
-function setTgt(id){TGTID=id&&whoById(id)?String(id):null;TGT_PICK=false;hud();draw();if(win.classList.contains('on')&&typeof CW_TAB!=='undefined'&&CW_TAB==='spells'&&win.querySelector('[data-cwtab]'))charWin();}
+function setSel(id){clearSighting();SELID=whoById(id)?String(id):'pc';TGT_PICK=false;hud();draw();}
+function setTgt(id){clearSighting();TGTID=id&&whoById(id)?String(id):null;TGT_PICK=false;hud();draw();if(win.classList.contains('on')&&typeof CW_TAB!=='undefined'&&CW_TAB==='spells'&&win.querySelector('[data-cwtab]'))charWin();}
 function sheetFor(id){const w=whoById(id);if(!w)return;if(typeof GEAR!=='undefined')GEAR.who=w===ME0?'':String(id);charWin('sheet');}
 function isCaster(w){const c=wChar(w);if(!c)return false;try{return casterClasses(c).length>0;}catch(e){return false;}}
 // the spells this one has ready that can be cast outside a fight
@@ -8272,7 +8348,7 @@ function selBar(){
   const row=$('selrow');if(!row)return;if(!CUR||!S){row.innerHTML='';return;}if(CB){fightBar(row);return;}
   if(!whoById(SELID))SELID='pc';if(TGTID&&!whoById(TGTID))TGTID=null;
   const w=selW(),t=tgtW(),pc=w===ME0,hpOf=o=>o===ME0?curHp()+' / '+(CUR.hpMax||'—'):aHp(o)+' / '+aMax(o);
-  row.innerHTML='<button type="button" class="selchip" id="sel-chip" title="Open the sheet"><span class="l">'+(GUARD_PICK?'Choose whom '+ESC(nameOfW(w))+' guards':TGT_PICK?'Choose a target for '+ESC(nameOfW(w)):'Selected')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(pc?'':ESC(stayText(w))+' · ')+(t?'Target: '+ESC(nameOfW(t))+' · '+hpOf(t)+' hp':'No target')+'</span></button>'+
+  row.innerHTML='<button type="button" class="selchip" id="sel-chip" title="Open the sheet"><span class="l">'+(GUARD_PICK?'Choose whom '+ESC(nameOfW(w))+' guards':TGT_PICK?'Choose a target for '+ESC(nameOfW(w)):'Selected')+'</span><b>'+ESC(nameOfW(w))+'</b><span class="s">'+(pc?'':ESC(stayText(w))+' · ')+(t?'Target: '+ESC(nameOfW(t))+' · '+hpOf(t)+' hp':sighted?'Sighted · '+ESC(sighted.name):'No target')+'</span></button>'+
     (!pc?'<button type="button" class="sb" id="sel-ord">Orders ▾</button>':'')+(isCaster(w)?'<button type="button" class="sb" id="sel-cast">Cast</button>':'')+'<button type="button" class="sb'+(TGT_PICK?' on':'')+'" id="sel-tgt" title="Mark a target: press this and click someone, right-click them, or press T over them">Target · T</button><button type="button" class="sb" id="sel-sheet">Sheet</button>';
   $('sel-chip').onclick=$('sel-sheet').onclick=()=>sheetFor(SELID);
   $('sel-tgt').onclick=()=>{TGT_PICK=!TGT_PICK;selBar();};

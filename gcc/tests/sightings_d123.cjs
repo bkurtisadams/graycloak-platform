@@ -1,0 +1,46 @@
+// Exercise the leader's order checks on a custom floor without browser/UI checks.
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const ctx=vm.createContext({Math:Object.create(Math)});
+ctx.window=ctx;
+ctx.Math.random=()=>{throw Error('Unexpected roll')};
+ctx.ADNDMonsters={get:()=>({})};
+const source=fs.readFileSync(path.join(__dirname,'..','adnd-shared-dungeon.js'),'utf8');
+vm.runInContext(source.replace('root.SharedDungeon={','root.SharedDungeon={act,visibleTo,'),ctx);
+const {act,visibleTo}=ctx.SharedDungeon;
+const level={id:'custom',walls:[],doors:[],dark:true};
+const map={levels:[level]},enc={groups:[{id:'patrol',members:[{}],intro:'Guards'}]};
+const foe={id:'patrol-0',group:'patrol',floor:level.id,x:9.5,y:2.5,hp:6,name:'Guard'};
+const shot={count:8,inc:70,rof:2,name:'Long Bow'};
+const hero={id:'a',uid:'player',active:true,name:'Ranger',hp:14,x:1.5,y:2.5,kit:{shot}};
+const ally={id:'b',active:true,x:8.5,y:3.5,hp:10,kit:{}};
+const s={floor:level.id,heroes:[hero,ally],monsters:[foe],log:[],rounds:0,battle:null};
+const aim=(uid='player')=>act(s,map,enc,'a',uid,{kind:'aim',target:foe.id},'b');
+function reject(reason,uid){
+ const before=JSON.stringify(s);
+ assert.throws(()=>aim(uid),reason);
+ assert.equal(JSON.stringify(s),before);
+}
+assert.equal(visibleTo(s,map,[],ally,foe),true);
+reject(/clear view/);
+level.lights=[{x:10,y:2.5,r:3}];
+reject(/Join/,'other');
+level.walls=[[4,0,4,5]];
+reject(/clear view/);
+level.walls=[];
+hero.escort='Al';hero.trail={x:3.5,y:2.5};
+reject(/Al.*blocks/);
+hero.trail={x:.5,y:2.5};
+ally.y=2.5;reject(/ally blocks/);ally.y=3.5;
+shot.inc=5;reject(/range/);shot.inc=70;
+shot.count=0;reject(/ammunition/);shot.count=8;
+foe.hp=0;reject(/clear view/);foe.hp=6;
+foe.floor='below';reject(/clear view/);foe.floor=level.id;
+ctx.Math.random=()=>.9;
+aim();
+assert.equal(s.battle.phase,'declare');
+assert.equal(s.battle.openShot.target,foe.id);
+assert.equal(s.battle.openShot.id,hero.id);
+assert.equal(shot.count,8);
+assert.equal(foe.hp,6);
+reject(/Combat already started/);
+console.log('PASS personal visibility, light, ownership, walls, escort, ally, range, ammo, stale target, duplicate order and no free attack');
