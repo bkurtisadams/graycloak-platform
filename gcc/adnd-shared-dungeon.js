@@ -183,6 +183,7 @@ function contingency(s,map,h,charged=false){
  if(p.key==='guard')h.guard=true;
  note(s,h.name+' · contingency → '+(actions[p.key]||'Guard'));
 }
+const shotModifier=(h,t,s,r)=>-2*Math.max(0,Math.ceil(distance(h,t)*5/r.inc)-1)+(helplessFoe(s,t)?4:0);
 function shoot(s,lines,h,f){
  const r=h.kit.shot,why=missileReason(s,lines,h,f);
  check(!why,why);
@@ -195,7 +196,7 @@ function shoot(s,lines,h,f){
   }
   const pool=[f,...living(s).filter(p=>p!==h&&reaches(lines,p,f))],t=pool[dice(pool.length)-1];
   if(pool.length>1)note(s,'Into melee · '+t.name+' is the target.');
-  const mod=-2*Math.max(0,Math.ceil(distance(h,t)*5/r.inc)-1)+(helplessFoe(s,t)?4:0);
+  const mod=shotModifier(h,t,s,r);
   strike(s,h,t,h.th,r.hit+mod,t.type&&ADNDMonsters.get(t.type).size==='L'?r.large:r.dmg,r.bonus,r.name,true);
   interrupts(s);
  }
@@ -591,7 +592,7 @@ function enchant(s,lines,h,o,resolved){
 function threatened(s,lines,h){
  return group(s).some(x=>!helplessFoe(s,x)&&distance(x,h)<=2.05&&clear(lines,h,x));
 }
-function strike(s,a,b,th,hit,dmg,bonus,what,ranged=false,multiple=1){
+function strikeTarget(s,a,b,th,hit,what,ranged){
  let ac=b.ac;
  if(has(s,b,'shield'))ac=Math.min(ac,(ranged?(/axe|javelin|spear|rock|dart|knife/i.test(what)?2:3):4)+(b.dex||0));
  if(has(s,a,'bless'))hit++;
@@ -599,7 +600,11 @@ function strike(s,a,b,th,hit,dmg,bonus,what,ranged=false,multiple=1){
  const defence=planOf(s,b);
  if(!ranged&&defence?.key==='parry')hit-=b.kit.parry;
  if(defence?.charging||s.battle?.rushing?.includes(b.id))ac+=b.dex<0?-b.dex:1;
- const gate=campaignTarget(th,ac-(b.guard?2:0)),roll=dice(20),ok=attackHits(gate,roll,roll+hit);
+ return {gate:campaignTarget(th,ac-(b.guard?2:0)),hit};
+}
+function strike(s,a,b,th,modifier,dmg,bonus,what,ranged=false,multiple=1){
+ const {gate,hit}=strikeTarget(s,a,b,th,modifier,what,ranged);
+ const roll=dice(20),ok=attackHits(gate,roll,roll+hit);
  const mighty=a.kit?.fighter>=8&&!ranged?Math.max(0,hit-gate.need):0;
  const damage=ok?multiple*Math.max(1,ADNDMonsters.rollDice(dmg)+bonus+mighty):0;
  b.hp=Math.max(0,b.hp-damage);
@@ -1084,6 +1089,7 @@ function targetReason(lines,b,h,t,kind){
  if(distance(h,t)>(kind==='attack'?2.05:feet/5))return 'Out of reach · '+feet+' ft maximum';
  return '';
 }
+const moveLimit=(b,h,plan)=>opening(b)?segmentSquares(h.move*10):plan?fullMove(h):b?Math.max(1,Math.floor(h.move/2)):12;
 function act(s,map,enc,id,uid,o,leader){
  const h=member(s,id),b=s.battle,lines=barriers(map,s);
  if(o.kind==='join')return enlist(s,id,o.profile,map,uid);
@@ -1167,27 +1173,24 @@ function act(s,map,enc,id,uid,o,leader){
  if(plan?.key!=='guard')delete h.guard;
  if(o.kind==='move'){
   check(!b||!b.moved,'Already moved. Attack, guard or end turn.');
-  const limit=opening(b)?segmentSquares(h.move*10):plan?fullMove(h):b?Math.max(1,Math.floor(h.move/2)):12;
+  const limit=moveLimit(b,h,plan);
   let target=paths(map,s,h,limit).find(p=>p.x===o.x&&p.y===o.y);
   check(target?.steps,'Choose a closer, reachable empty square.');
-  const path=[];while(target.prev){path.unshift(pos(target));target=target.prev}
+  const near=plan?engaged(s,lines,h):[];
+  const route=routeFor(s,lines,h,target,plan,near);
+  check(route,'Stay within melee reach or declare Flee.');
+  const {path,shift,flee}=route;
   if(plan){
-   const near=engaged(s,lines,h);
-   if(plan.key==='flee'){
+   if(flee){
     for(const f of near){
      if(!h.hp)break;
      note(s,f.name+' strikes at a fleeing opponent (+4).');
      monsterMelee(s,f,h,ADNDMonsters.get(f.type),4-h.kit.parry);
     }
-    if(h.hp)Object.assign(h,pos(target));
-   }else if(near.length){
-    check(path.every(t=>near.every(f=>reaches(lines,t,f))),'Stay within melee reach or declare Flee.');
-    Object.assign(h,pos(target));
-    if(path.length<=2&&['melee','wait'].includes(plan.key)){
-     plan.moved=b.moved=true;note(s,h.name+' shifts and may attack.');return;
-    }
-   }else{
-    for(const t of path){Object.assign(h,t);if(engaged(s,lines,h).length)break}
+   }
+   if(h.hp)Object.assign(h,path.at(-1));
+   if(shift){
+    plan.moved=b.moved=true;note(s,h.name+' shifts and may attack.');return;
    }
    plan.segs=[];
    note(s,h.name+(h.hp?plan.key==='flee'?' flees.':' moves.':' falls during flight.'));
@@ -1459,6 +1462,105 @@ function resume(){
  if(localStorage.getItem(key)&&!recovering())open().catch(e=>toast(e.message));
 }
 const btn=(action,label,id='',disabled=false)=>'<button type="button" data-d2="'+action+'" data-id="'+ESC(id)+'" '+(disabled?'disabled':'')+'>'+ESC(label)+'</button>';
+// Follow the same predecessor chain for painting and resolving a move.
+function routeFor(s,lines,h,target,plan,near){
+ const path=[];
+ for(let p=target;p.prev;p=p.prev)path.unshift(pos(p));
+ const flee=plan?.key==='flee';
+ if(plan&&!flee){
+  if(near.length){
+   if(!path.every(t=>near.every(f=>reaches(lines,t,f))))return null;
+  }else{
+   const stop=path.findIndex(t=>engaged(s,lines,t).length);
+   if(stop>=0)path.length=stop+1;
+  }
+ }
+ const shift=!!(near.length&&path.length<=2&&['melee','wait'].includes(plan?.key));
+ return {path,shift,flee,keep:shift||(!plan&&!opening(s.battle))};
+}
+function previewAttack(s,map,h,f,lines,key){
+ if(!f)return 'Select a foe';
+ const b=s.battle,charge=key==='charge',shot=key==='shoot';
+ if(key&&!['melee','wait','charge','shoot'].includes(key))return key==='close'?'Close · no attack':(actions[key]||'Declared action')+' · no standard attack';
+ if(b.phase==='act'&&(charge||shot)&&planOf(s,h)?.target!==f.id)return 'Not the declared target';
+ const fists=!shot&&!charge&&(unarmed(s,h)||h.kit?.rangeOnly);
+ let hit=fists?h.fistHit||0:h.hit,weapon=fists?'Fists':h.weapon,risk='';
+ if(shot){
+  const reason=missileReason(s,lines,h,f);if(reason)return reason;
+  const r=h.kit.shot;
+  hit=r.hit+shotModifier(h,f,s,r);weapon=r.name;
+  if(living(s).some(p=>p!==h&&reaches(lines,p,f)))risk=' · Ally at risk';
+ }else if(charge){
+  if(!available(s,lines,h,'charge'))return 'Charge blocked';
+  const route=approach(s,map,h,f,fullMove(h)*2);
+  if(!route||b.phase==='act'&&route.steps>Math.floor(b.seg*fullMove(h)/5))return 'Beyond charge range';
+  hit+=2;weapon='Charge +2 · '+route.steps*5+' ft';
+ }else{
+  const reason=targetReason(lines,b,h,f,'attack');if(reason)return reason;
+  if(!fists&&helplessFoe(s,f))return 'Helpless · no roll';
+ }
+ const roll=strikeTarget(s,h,f,h.th,hit,weapon,shot);
+ return weapon+' · '+hitPreview(roll.gate,roll.hit)+risk;
+}
+function paintRange(c,h,lines,move,plan,visible,focus){
+ const d=c.dialog,s=c.state,board=d.querySelector('.d2map'),label=d.querySelector('.combat-squares');
+ if(!label)return;
+ const {cols,rows}=c.map,scale=20;
+ const canvas=document.createElement('canvas');
+ canvas.className='combat-range';canvas.width=cols*scale;canvas.height=rows*scale;
+ board.querySelector('.d2grid').after(canvas);
+ const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+ const routes=new Map(),tiles=[],near=engaged(s,lines,h);
+ const key=p=>p.x+','+p.y;
+ if(move){
+  for(const p of paths(c.map,s,h,moveLimit(s.battle,h,plan))){
+   if(!p.steps||!visible(p))continue;
+   const route=routeFor(s,lines,h,p,plan,near);
+   if(!route||!route.path.every(visible))continue;
+   routes.set(key(p),route);
+   if(route.path.length===p.steps)tiles.push([p,route.keep?'#51ed995c':'#ffa94048']);
+  }
+ }
+ function paint(route){
+  ctx.clearRect(0,0,cols,rows);
+  for(const [p,color] of tiles){
+   ctx.fillStyle=color;ctx.fillRect(p.x-.46,p.y-.46,.92,.92);
+  }
+  if(!route)return;
+  ctx.strokeStyle='#75dbff';ctx.lineWidth=.13;ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(h.x,h.y);
+  for(const p of route.path)ctx.lineTo(p.x,p.y);
+  ctx.stroke();ctx.strokeStyle='#fff';const end=route.path.at(-1);
+  ctx.strokeRect(end.x-.44,end.y-.44,.88,.88);
+ }
+ const foes=group(s);
+ const tip=(f,k)=>f.name+' · '+previewAttack(s,c.map,h,f,lines,k);
+ const defaultText=focus&&['shoot','charge'].includes(plan?.key)?tip(focus,plan.key):
+   focus&&(!plan||['melee','wait'].includes(plan.key))?tip(focus,'melee'):'Hover a foe to check melee reach';
+ const legend=move?'Green keeps attack · Amber spends action · ':'Red ring = melee reach · ';
+ const reset=()=>{paint();label.textContent=legend+defaultText};
+ reset();
+ for(const token of board.querySelectorAll('[data-d2=foe]')){
+  const f=foes.find(x=>x.id===token.dataset.id);
+  if(f&&reaches(lines,h,f))token.classList.add('in-reach');
+ }
+ board.onpointerleave=reset;
+ board.onpointermove=e=>{
+  const token=e.target.closest('[data-d2]');
+  if(token?.dataset.d2==='foe'){
+   const f=foes.find(x=>x.id===token.dataset.id);
+   if(!f)return;
+   paint();label.textContent=tip(f,d.querySelector('#d8choice')?.value||plan?.key);return;
+  }
+  if(!move||token?.dataset.d2!=='floor')return reset();
+  const r=board.getBoundingClientRect(),p={x:Math.floor((e.clientX-r.left)*cols/r.width)+.5,y:Math.floor((e.clientY-r.top)*rows/r.height)+.5};
+  const route=routes.get(key(p));paint(route);
+  if(!route){label.textContent='No highlighted route · Choose a nearer open square';return}
+  const end=route.path.at(-1);
+  const targets=route.keep?foes.filter(f=>reaches(lines,end,f)).map(f=>f.name):[];
+  label.textContent=(key(end)!==key(p)?'Stops short · ':'')+(route.shift?'Shift ':'Move ')+route.path.length*5+' ft · '+
+    (route.flee?'Flee · free strikes at +4':route.keep?targets.length?'Can attack '+targets.join(', '):'No foe in reach':'No follow-up attack');
+ };
+}
 function render(c){
  const d=c.dialog,s=c.state,lead=ptyAmLeader(),h=s&&member(s,c.id),b=s?.battle;
  const lock=c.pending||c.blocked,turn=b&&member(s,b.queue[0]),mine=h?.active&&h.hp>0&&!held(s,h)&&(!b||turn===h);
@@ -1488,12 +1590,13 @@ function render(c){
  const dist=t=>Math.round(distance(h,t)*5)+' ft';
  const badges=p=>effects(s,p).map(e=>' · '+spellName(e.key)+' ('+(e.until-b.round)+'r)').join('');
  const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+(p.hp==null?'':' · '+p.hp+' HP'+badges(p)))+'">'+ESC(label)+'</button>';
+ const focus=normal?target:seen.find(f=>f.id===plan?.target)||target;
+ const guide=active&&b&&mine&&!lock&&!step;
  if(active&&b){
   const round=surprise?'Surprise · Segment '+b.seg:'Round '+b.round+(declare?'':' · Segment '+b.seg);
   const phase=lock?'Waiting for leader':!h.hp?'Down':held(s,h)?'Held':turn!==h?'Waiting for '+turn.name:
     declare?'Your declaration':step?'Resolve segment':'Your turn';
-  const aim=plan?.target&&seen.find(f=>f.id===plan.target);
-  const focus=normal?target:aim||target;
+
   const why=reason(target,'attack'),ready=mine&&play&&normal&&!why&&!lock;
   let tip='';
   if(!h.hp)tip=h.bound?'Stable · awaiting healing':'Awaiting aid';
@@ -1512,10 +1615,12 @@ function render(c){
     }else tip+=canMove?' · Movement spent':' · No free movement';
    }
   }
-  const attack=play?action('attack',unarmed(s,h)||h.kit?.rangeOnly?'Attack with fists':'Attack',target?.id||'',!ready):'';
+  const meleeLabel=!normal?'Melee unavailable':unarmed(s,h)||h.kit?.rangeOnly?'Attack with fists':'Attack';
+  const attack=play?action('attack',meleeLabel,target?.id||'',!ready):'';
   html+='<div class="combat-dock">'+CombatPrompt.strip(h.name,h.hp,h.max,round,phase,
     focus?focus.name+' · '+dist(focus):'',tip,ready)+attack+'</div>';
  }
+ if(guide)html+='<div class="combat-squares"></div>';
  html+='<div class="d2body"><section><div class="d2tools">'+btn('minus','−')+btn('plus','+')+btn('center','Center')+
  '<span>'+ESC(surprise?'Surprise · segment '+b.seg+' of '+b.ambush.max:b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
@@ -1605,7 +1710,12 @@ function render(c){
        opt.textContent=targets.find(x=>x[0]===opt.value)[1]+(why?' · '+why:'');
       }
       if(aim.selectedOptions[0]?.disabled)aim.selectedIndex=Array.from(aim.options).findIndex(x=>!x.disabled);
-      d.querySelector('#d8help').textContent=descriptions[key];
+      aim.onchange=()=>{
+       const f=seen.find(x=>x.id===aim.value);
+       const extra=['shoot','charge'].includes(key)&&f?' · '+previewAttack(s,c.map,h,f,lines,key):'';
+       d.querySelector('#d8help').textContent=descriptions[key]+extra;
+      };
+      aim.onchange();
       d.querySelector('#d8aim').hidden=!['charge','close','shoot'].includes(key);
       d.querySelector('#d8alt').hidden=['none','set','parry'].includes(key);
      };
@@ -1674,7 +1784,8 @@ function render(c){
    html+='<small>Select a foe to preview spell targets and saves.</small>';
   for(const f of seen){
    const melee=reason(f,'attack'),magic=missile?.n&&!reason(f,'magic missile');
-   const hint=!melee?'Melee reach':magic?'Missile range':melee==='Line blocked'?melee:'Move closer';
+   const hint=guide&&play&&plan?.key==='shoot'?previewAttack(s,c.map,h,f,lines,'shoot'):
+    !melee?'Melee reach':magic?'Missile range':melee==='Line blocked'?melee:'Outside melee reach';
    html+=btn('foe',(target===f?'◆ ':'')+f.name+' · '+f.hp+'/'+f.max+' HP · '+dist(f)+' · '+hint+badges(f),f.id);
   }
   if(target){
@@ -1727,6 +1838,7 @@ function render(c){
  const side=c.focusKey===focusKey?d.querySelector('aside')?.scrollTop||0:0;
  c.focusKey=focusKey;
  d.innerHTML=html;
+ if(guide)paintRange(c,h,lines,play&&canMove&&!b.moved&&!plan?.moved,plan,visible,focus);
  if(c.setupPlan){c.setupPlan();delete c.setupPlan}
  const view=d.querySelector('.d2view'),board=d.querySelector('.d2map'),at=h?.active?h:s.entry;
  if(scroll&&!c.center&&c.floor===s.floor)view.scrollTo(...scroll);

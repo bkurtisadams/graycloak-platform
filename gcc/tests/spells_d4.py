@@ -1,4 +1,4 @@
-"""D12 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D12.1 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 --ranger starts at the cellar approach with a level 1 ranger.
 --first runs two level 1 fighters against the courtyard frogs.
@@ -428,6 +428,14 @@ with sync_playwright() as pw:
                 def select(t):
                     p.locator('#d2 aside [data-id="' + t["id"] + '"]').first.click()
 
+                if first and stage == "act" and a["hp"] and p.locator(".combat-range").count():
+                    assert not other.locator(".combat-range").count()
+                    token = p.locator('#d2 .d2token.foe').first
+                    token.dispatch_event("pointermove")
+                    preview = p.inner_text("#d2 .combat-squares")
+                    print("Hover",preview)
+                    assert token.get_attribute("title").split(" · ")[0] in preview
+                    assert state() == s, "preview changed the expedition"
                 if stage == "declare" and martial:
                     options = p.locator("#d8choice option").evaluate_all(
                         "xs=>xs.map(x=>x.value)"

@@ -571,7 +571,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-encounters.js?v=917cc309"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=198000"></script>
-<script src="adnd-combat-prompt.js?v=1103700"></script>
+<script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=196400"></script>
 <script src="adnd-dungeon-rest.js?v=198600"></script>
 <script src="adnd-road.js?v=1100108"></script>
@@ -583,9 +583,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon.js?v=199913"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
-<link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103700">
+<link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103701">
 <script src="adnd-moathouse.js?v=1103600"></script>
-<script src="adnd-shared-dungeon.js?v=1103700"></script>
+<script src="adnd-shared-dungeon.js?v=1103701"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-party.js?v=192200"></script>
@@ -1061,7 +1061,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.83.0';
+window.GCC_VERSION='adnd-game v0.83.1';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -1777,6 +1777,7 @@ function draw(){
   labels.forEach(p=>{if(p.kind==='exit'||(inB!=null&&placeRoom(p)===inB))return;const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=(objectives.has(p)?'◆ ':'')+p.name,wd=ctx.measureText(t).width+12;if(obscures(X,Y,wd))return;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(X-wd/2,Y-9,wd,18);ctx.fillStyle=objectives.has(p)?'#ffda84':'#f4ead2';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,X,Y);});
   PLACES.filter(q=>q.kind==='exit').forEach(p=>{const [X,Y]=w2s(p.x,p.y);ctx.font='600 12px Alegreya, serif';const t=p.label||p.name,wd=ctx.measureText(t).width+12,right=/→$/.test(t);if(obscures(X,Y,wd))return;ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(right?X-wd:X-wd/2,Y-9,wd,18);ctx.fillStyle='#e2b45c';ctx.textAlign=right?'right':'center';ctx.textBaseline='middle';ctx.fillText(t,right?X-6:X,Y);});
   if(SC==='dungeon'&&window.ADNDTraps)ADNDTraps.drawTraps(ctx,z);
+  if(CB)CombatPrompt.overlay(ctx,z);
   drawLoot(z);drawFoes(z);drawParty(z);
   if(CUR&&tok){const n=effectsCount(ME0);if(n){const [X,Y]=w2s(tok.x,tok.y);fxMark(X,Y,Math.max(8,z*.3),n);}}
   if(!CB&&TGTID){const tw=tgtW();if(tw){const [a,b]=w2s(tw.x,tw.y);tgtBrackets(a,b,Math.max(12,z*.42),'#7fc4c0');}}
@@ -2366,7 +2367,8 @@ window.addEventListener('mouseup',e=>{const d=TDRAG;if(!d||e.button!==0)return;T
   const [x,y]=d.cur;draw();if(ci(x)===ci(d.w.x)&&ci(y)===ci(d.w.y))return;
   if(CB){if(d.w!==actorNow())return;if(foeAt(x,y)||whoAt(x,y)){toast('Drop on open ground to move. Click a foe to attack it.');return;}if(d.w===ME0)combatMoveTo(x,y);else henchMove(x,y);return;}
   if(d.w===ME0)walkTo(x,y);else sendTo(d.w,x,y);});
-cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();HOVER=s2w(e.clientX-r.left,e.clientY-r.top);});
+cv.addEventListener('mousemove',e=>{const r=cv.getBoundingClientRect();HOVER=s2w(e.clientX-r.left,e.clientY-r.top);CombatPrompt.hover(e.clientX-r.left,e.clientY-r.top);});
+cv.addEventListener('mouseleave',()=>CombatPrompt.hover(null));
 window.addEventListener('mousemove',e=>{if(!drag)return;if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)>4)drag.moved=true;else return;if(encounterView)encounterView.manual=true;const z=PX*cam.z;cam.x=drag.cx-(e.clientX-drag.x)/z;cam.y=drag.cy-(e.clientY-drag.y)/z;draw();});
 window.addEventListener('mouseup',e=>{const d=drag;drag=null;if(!d||d.moved||e.button!==2||!S)return;follow=d.f;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top);if(CB){const f=foeAt(x,y);if(f)markFoe(f);return;}const w=whoAt(x,y);if(w)setTgt(TGTID===idOfW(w)?null:idOfW(w));});
 cv.addEventListener('dblclick',e=>{if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w){if(!CB)setSel(idOfW(w));sheetFor(idOfW(w));}});

@@ -23,6 +23,27 @@ async def check(p):
           tok.x=stepX(2);CUR.hpCurrent=200;barState()
         }''')
         assert await attack.is_enabled() and 'Attack available' in await hud.inner_text()
+        preview=q.locator('#combat-squares')
+        await q.evaluate("()=>{draw(); CombatPrompt.hover(...w2s(F0.x,F0.y))}")
+        await q.wait_for_function("$('combat-squares')?.innerText.includes('%')")
+        odds=await preview.inner_text()
+        assert '%' in odds and 'Strike' in odds,odds
+        route=await q.evaluate("""()=>{
+          for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++){
+            const x=cc(ci(tok.x)+i),y=cc(ci(tok.y)+j);
+            if(whoAt(x,y)||foeAt(x,y)||!canSee(x,y))continue;
+            const path=planMove(ME0,x,y);
+            if(path.kind==='shift'&&path.go.length<=3){
+              CombatPrompt.hover(...w2s(x,y));return path.ft;
+            }
+          }
+        }""")
+        assert route
+        await q.wait_for_function("$('combat-squares')?.innerText.includes('Shift ')")
+        assert str(route)+' ft' in await preview.inner_text()
+        assert await q.evaluate("!CB.moved&&CB.target===F0&&curHp()===200")
+        print('PASS hover without spending actions',odds,await preview.inner_text())
+        await q.evaluate('CombatPrompt.hover(null)')
         await q.evaluate("()=>{tok.x=stepX(3);CB.phase='declare';barState();declWin()}")
         print('PASS persistent HP, disabled melee, movement advice and legal attack')
         primary=q.locator('#decl-go:visible, #combat-prompt button:visible')

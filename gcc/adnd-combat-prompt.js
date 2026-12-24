@@ -116,7 +116,125 @@ window.CombatPrompt=(()=>{
     }
     $('combat-hud').innerHTML=strip(firstName(),curHp(),CUR.hpMax,round,phase,focus,tip,ready);
   }
+  // The range layer is advisory. Hover and drag both use the move planner,
+  // including its early stops. Never put transient previews on the saved CB.
+  let layer=null,pointer=null,paint=0;
+  function active(){
+    return CB&&!CB.aim&&['pc','hench'].includes(CB.phase)&&actorNow();
+  }
+  function hover(x,y){
+    pointer=x==null?null:[x,y];
+    if(active()&&!paint)paint=requestAnimationFrame(()=>{paint=0;if(active())draw()});
+  }
+  function range(w){
+    const pc=w===ME0,spent=pc?CB.moved:HT().moved,left=(pc?moveBudget():hBudget())-spent;
+    const moving=left>0&&!(pc&&(CB.heroicOnly||CB.mac2))&&(!moveBlocked(w)||meleeDecl(w));
+    const engaged=pc?engagedFoes():hEngaged(w);
+    const mode=declOf(w)?.k,canSwing=(!mode||['attack','charge'].includes(mode))&&
+      !(pc?CB.threw||curWeapon().ranged||curWeapon().hurledOnly:HT().threw||aStat(w).ranged);
+    const tiles=[],foes=CB.foes.filter(f=>fighting(f)&&canSee(f.x,f.y));
+    const visible=new Set(foes);
+    function swing(at,n){
+      return canSwing&&n+spent<=SHIFT&&engaged.find(f=>visible.has(f)&&!wBarred(w,f)&&canReach(at,f)&&!attackGate(w,f).no);
+    }
+    const probe=c=>pc?pcProbe(c):allyAt(w,c);
+    if(moving){
+      const x=ci(w.x),y=ci(w.y),q=[[x,y,0]],seen=new Set([x+y*NC]);
+      const avoid=pc?occupiedByFoe:(a,b)=>bodyAt(a,b,[w],'party');
+      const hazards=SC==='dungeon'?ADNDTraps.combatBlocks():null;
+      const blocked=(a,b,c,d)=>stepBlocked(a,b,c,d)||hazards?.(cc(c),cc(d));
+      for(let i=0;i<q.length;i++){
+        const [a,b,n]=q[i];if(n>=left)continue;
+        for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
+          const u=a+dx,v=b+dy,key=u+v*NC;
+          if(u<0||v<0||u>=NC||v>=NR||seen.has(key)||blocked(a,b,u,v)||
+            dx&&dy&&(blocked(a,b,u,b)||blocked(a,b,a,v)))continue;
+          seen.add(key);
+          if(!canSee(cc(u),cc(v))||avoid(u,v))continue;
+          const at=probe([u,v]);
+          if(engaged.some(f=>!inMelee(f,at)))continue;
+          const close=!engaged.length&&foes.some(f=>inMelee(f,at));
+          if(!close)q.push([u,v,n+1]);
+          if(crowdedBy(at))continue;
+          let color=close||engaged.length||n+1===left?'#ffa940':'#63beff';
+          // The shortest route can leave reach even when its endpoint is legal.
+          if(engaged.length){
+            const path=planMove(w,cc(u),cc(v));
+            if(!path.go||path.go.at(-1)[0]!==u||path.go.at(-1)[1]!==v)continue;
+            if(swing(at,path.go.length))color='#51ed99';
+          }
+          tiles.push([u,v,color]);
+        }
+      }
+    }
+    return {w,tiles,moving,swing,probe,foes};
+  }
+  function foeTip(w,f){
+    const pc=w===ME0,st=pc?null:aStat(w),weapon=pc?curWeapon():st.ranged||st.melee;
+    const gate=attackGate(w,f),mode=pc?attackMode(f):henchMode(w,f);
+    if(pc&&CB.heroicOnly)return heroicTargets().includes(f)?'Heroic target':'Not a heroic target';
+    if(pc?CB.threw:HT().threw)return 'Already thrown';
+    if(gate.no)return gate.no;
+    if(gate.force==='throw'||mode==='throw'){
+      const item=pc?weapon:hWeapon(w);
+      if(!canThrowAt(w,f)||shotBlocked(w,f))return 'No clear throw';
+      return 'Throw · '+thrownPreview(w,f,item);
+    }
+    if(gate.force==='close'||mode==='close')return 'Close · no attack this round';
+    if(mode==='blocked'||wBarred(w,f)&&mode==='strike')return 'Strike next round';
+    if(mode==='none'||pc&&CB.mac2&&mode!=='strike')return 'No clear strike';
+    const shot=mode==='shoot',charge=mode==='charge';
+    if(shot){
+      if(pc?CB.moved:HT().moved)return 'Moved · no shot';
+      if(shotBlocked(w,f)||!pc&&!clearLine(w,f))return 'Shot blocked';
+      if(!inRange(weapon.range,w,f))return 'Out of range';
+      if(pc?weapon.rof<1&&CB.reloadPC>CB.round:!canFire(w))return 'Reloading';
+      if(pc?!ammoItem(weapon.ammo):aAmmo(w)<=0)return 'No ammunition';
+    }
+    if(!shot&&helpless(f)&&mode==='strike')return 'Helpless · no roll';
+    const roll=pc?pcToHit(f,weapon,{charge}):allyToHit(w,f,st,weapon,{ranged:shot,charge});
+    return (charge?'Charge +2':shot?'Shot':mode==='shift'?'Step and strike':'Strike')+' · '+hitPreview(roll,roll.mod);
+  }
+  function overlay(ctx,z){
+    const w=active(),el=$('combat-squares');
+    if(!w||!el){layer=null;return}
+    if(!layer||layer.w!==w)layer=range(w);
+    const {tiles,moving,foes,probe,swing}=layer;
+    const size=G*z;
+    ctx.save();
+    for(const [x,y,color] of tiles){
+      const [X,Y]=w2s(x*G,y*G);
+      ctx.fillStyle=color+'41';ctx.fillRect(X+.6,Y+.6,size-1.2,size-1.2);
+    }
+    const at=pointer&&!TDRAG?s2w(...pointer):null;
+    const enemy=at&&foeAt(...at);
+    for(const f of foes){
+      const [X,Y]=w2s(...drawPos(f));
+      if(!canReach(w,f)&&enemy!==f)continue;
+      ctx.strokeStyle=enemy===f?'#fff4cb':'#ff8e77';ctx.lineWidth=2;ctx.beginPath();
+      ctx.arc(X,Y,Math.max(7,foeR(f)*z)+4,0,2*Math.PI);ctx.stroke();
+    }
+    let text='';
+    if(enemy&&foes.includes(enemy))text=enemy.name+' · '+foeTip(w,enemy);
+    else if(at&&moving&&canSee(...at)&&!whoAt(...at)&&!foeAt(...at,true)){
+      const p=planMove(w,...at);
+      if(p.err!=null)text=p.err;
+      else if(!p.go.every(([x,y])=>canSee(cc(x),cc(y))))text='Route leaves sight';
+      else{
+        const end=p.go.at(-1),strike=p.kind==='shift'&&swing(probe(end),p.go.length);
+        text=(ci(at[0])!==end[0]||ci(at[1])!==end[1]?'Stops short · ':'')+
+          (p.kind==='shift'?'Shift '+p.ft+' ft · '+(strike?'Can strike '+strike.name:'No melee attack'):p.label);
+        ctx.strokeStyle='#75dbff';ctx.lineWidth=3;ctx.lineJoin='round';ctx.beginPath();ctx.moveTo(...w2s(w.x,w.y));
+        for(const [x,y] of p.go)ctx.lineTo(...w2s(cc(x),cc(y)));
+        ctx.stroke();ctx.strokeStyle='#fff';ctx.strokeRect(...w2s(end[0]*G,end[1]*G),size,size);
+      }
+    }
+    ctx.restore();
+    if(!text)text=moving?'Green keeps a strike · Blue moves · Amber spends attack · Red ring = melee reach · Hover for odds':'Red ring = melee reach · Hover a foe for odds';
+    if(el.textContent!==text)el.textContent=text;
+  }
   function update(actor,status){
+    layer=null;
     const box=$('combat-prompt');
     if(!CB||!box)return;
     const declare=CB.phase==='declare',manual=['pc','hench'].includes(CB.phase);
@@ -156,6 +274,10 @@ window.CombatPrompt=(()=>{
     end.disabled=end.hidden;
     end.firstChild.nodeValue=CB.heroicOnly&&CB.phase==='pc'?'Wait for Initiative ':'End Turn ';
     solo(w,declare,aim,status);
+    if(w){
+      $('combat-hud').insertAdjacentHTML('beforeend','<div id="combat-squares"></div>');
+      hover(...(pointer||[null]));
+    }
     box.dataset.phase=aim?'aim':declare?'declare':manual?'turn':'auto';
   }
   function result(title,detail,review=false){
@@ -180,5 +302,5 @@ window.CombatPrompt=(()=>{
     $('abar').append(box);
   }
   function clear(){$('combat-result')?.remove()}
-  return {update,result,clear,strip};
+  return {update,result,clear,strip,overlay,hover};
 })();
