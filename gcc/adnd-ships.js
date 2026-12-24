@@ -33,6 +33,7 @@
     const c=data.asset.voyageCondition,m=data.economy?.manifest;
     if(data.voyage||data.previousPassage||c?.shipSank||data.asset.conditionPct===0)
       throw Error('Complete or restore the existing passage before converting a sound ship in port.');
+    if(m?.contracts?.length)throw Error('Complete outstanding contracts before conversion.');
     if((m?.cargo||[]).reduce((n,l)=>n+Number(l.loads),0)>16)
       throw Error('Unload excess cargo before converting. The sloop holds 16 loads.');
     const damage=c?.hullMax!=null?c.hullMax-c.hullCurrent:Math.round(24*(100-data.asset.conditionPct)/100);
@@ -113,14 +114,15 @@
     return '<details open><summary>Latest captain’s report</summary><p>'+esc(r.route)+'</p><dl>'+
       line('Captain',r.captain)+line('Dates',r.start+' – '+r.end)+line('Final port',r.port)+
       line('Passage',r.days+' days · '+Math.round(r.miles)+' mi')+line('Hull',r.hull+'/'+r.maximum)+
-      line('Treasury',r.balance+' gp')+line('Accounts',r.posted+' posted · '+r.pending+' pending')+'</dl></details>';
+      line('Treasury',r.balance+' gp')+line('Accounts',r.posted+' posted · '+r.pending+' pending')+'</dl>'+
+      (r.accounts?.length?'<details><summary>Accounts & contracts</summary>'+r.accounts.map(line=>'<p>'+esc(line)+'</p>').join('')+'</details>':'')+'</details>';
   }
   function sheet(s,data){
     selected={s,data};
     const c=data?fleet.card(data):s.card;
     const books=data?.economy;
     const lots=books?.manifest?.cargo||[];
-    const loads=lots.reduce((sum,l)=>sum+l.loads,0);
+    const loads=(books?.manifest?.contracts||[]).reduce((n,c)=>n+c.loads,0)+lots.reduce((sum,l)=>sum+l.loads,0);
     const contact=data?.voyage?.pendingEncounter;
     const condition=data?.voyage||data?.asset.voyageCondition;
     const stores=condition?.stores;

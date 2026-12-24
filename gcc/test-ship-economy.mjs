@@ -207,3 +207,78 @@ test('Merchant posting, reloading, partial sales, customs and net receipts agree
   assert.equal(C.getCurrentManifest().cargo[0].loads,1);
   assert.deepEqual(ship.economy.transactions.find(t=>t.category==='cargo_sale').meta.eventMeta.checks,q.notes);
 });
+
+function contractShip(){
+  const s=commercial();
+  s.ship.setup.ship='sloop';
+  s.ctx.GCCVoyage.state.routeLegs=[{from:'Verbobonc',to:'Dyvers',distance:330},{from:'Dyvers',to:'Leukish',distance:840}];
+  s.arrive=(port,distanceCovered,idx)=>{
+    const v=s.ctx.GCCVoyage.state.voyage??={legs:s.ctx.GCCVoyage.state.routeLegs,shipId:'sloop'};
+    Object.assign(v,{location:{port},distanceCovered,currentLegIdx:idx,finished:idx===2});
+    return v;
+  };
+  return s;
+}
+test('Guild goods reserve space without purchase and only net commission reaches the ship',()=>{
+  const {C,capital,balance,ship,bind,arrive}=contractShip();
+  capital(5000);
+  const id=C.book('consignment','Leukish',16);
+  bind();
+  assert.equal(balance(),5000);
+  assert.equal(C.getCurrentManifest().cargo.length,0);
+  assert.throws(()=>C.buyCargo('consumer',1),/hold space/);
+  assert.throws(()=>C.sellCargo(id,1),/lot not found/);
+  assert.throws(()=>C.book('consignment','Leukish',1));
+  arrive('Dyvers',330,1);
+  assert.throws(()=>C.finishContract(id),/Deliver/);
+  assert.throws(()=>C.finishContract(id,true),/Cancellation/);
+  const v=arrive('Leukish',1170,2);
+  assert.equal(C.contractsDue('Leukish'),1);
+  C.finishContract(id);
+  const r=v.contractLog[0];
+  assert.equal(r.grossGp,16*r.unitGp);
+  assert.equal(balance(),5000+Math.round(r.grossGp*r.rate/100)-r.customsGp);
+  assert.equal(C.contractsDue('Leukish'),0);
+  assert.equal(ship.economy.manifest.contracts.length,0);
+  bind();
+  assert.throws(()=>C.finishContract(id));
+  assert.match(C.contractReport(v).join(' '),/commission/);
+});
+test('Passenger demand, fees, cancellation, reservation and delivery at intermediate ports',()=>{
+  const {C,balance,bind,arrive}=contractShip();
+  const group=C.offers().find(c=>c.kind==='passage'&&c.to==='Dyvers');
+  assert.equal(group.fare,20);
+  assert.equal(C.offers().find(c=>c.kind==='passage'&&c.to==='Leukish').fare,60);
+  assert.throws(()=>C.book('passage','Dyvers',group.max+1));
+  const id=C.book('passage','Dyvers',group.max);
+  assert.throws(()=>C.book('passage','Dyvers',1));
+  C.finishContract(id,true);
+  const ticket=C.book('passage','Dyvers',group.max);
+  C.book('consignment','Leukish',16);
+  bind();
+  assert.equal(C.occupancy(C.getCurrentManifest()).aboard,group.max);
+  assert.equal(balance(),0);
+  arrive('Dyvers',330,1);
+  C.finishContract(ticket);
+  assert.equal(balance(),20*group.max);
+  assert.equal(C.occupancy(C.getCurrentManifest()).aboard,0);
+  assert.equal(C.occupancy(C.getCurrentManifest()).reserved,16);
+});
+test('Exclusive charter, farthest eligible planned destination, full hold, no settlement at sea',()=>{
+  const {ship,C,arrive,balance}=contractShip();
+  let charter;
+  for(let i=0;i<500&&!charter;i++){
+    ship.tradeMiles=i;
+    charter=C.offers().find(c=>c.kind==='charter'&&c.to==='Leukish');
+  }
+  assert.equal(charter.fare,960);
+  const id=C.book('charter','Leukish',1);
+  assert.equal(C.offers().length,0);
+  assert.throws(()=>C.buyCargo('consumer',1),/hold space/);
+  const v=arrive('',250,0);
+  v.location.mode='underway';
+  assert.throws(()=>C.finishContract(id));
+  arrive('Leukish',1170,2);
+  C.finishContract(id);
+  assert.equal(balance(),960);
+});

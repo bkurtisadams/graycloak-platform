@@ -1,4 +1,4 @@
-// gcc-voyage-cargo.js v0.3.1 - Port Markets + Cargo Manifest for GCC Voyage
+// gcc-voyage-cargo.js v0.3.2 - Port Markets + Cargo Manifest for GCC Voyage
 // v0.2.2: per-sale customs uses the port call's rolled 2d10% rate
 //   (GCCVoyage.customsRatePct) when one is active at this port; the
 //   per-port customsPct is the fallback outside a voyage port call.
@@ -25,7 +25,7 @@
 (function(){
   if (typeof window === 'undefined') return;
 
-  const VERSION = '0.3.1';
+  const VERSION = '0.3.2';
   let STORAGE_KEY = 'gcc.voyage.cargo.v1';
   const LOAD_CN = 10000;
   const $ = (sel, root=document) => root.querySelector(sel);
@@ -188,8 +188,166 @@
     return m;
   }
 
+  // V20.3 · Seafaring pp. 45–47. Keep entrusted loads separate from
+  // purchased inventory so an ordinary sale cannot credit the guild's share.
+  function occupancy(m){
+    const list=m.contracts||[];
+    const reserved=list.reduce((n,c)=>n+c.loads,0);
+    const aboard=list.reduce((n,c)=>n+c.people,0);
+    const capacity=m.holdCapacityLoads||0;
+    const type=activeVoyage()?.shipId||window.GCCFleet?.active?.setup?.ship;
+    const berths=type==='sloop'?10:Math.floor(capacity/2);
+    return {reserved,aboard,berths,exclusive:list.some(c=>c.kind==='charter')};
+  }
+  function stops(port){
+    const state=voyageApi()?.state,v=state?.voyage;
+    if(v?.finished||v?.returning)return [];
+    const legs=v?v.legs?.slice(v.currentLegIdx||0):state?.routeLegs;
+    let from=port,miles=0;
+    const out=[];
+    for(const leg of legs||[]){
+      if(leg.from!==from||!(leg.distance>0))break;
+      miles+=Number(leg.distance);
+      from=leg.to;
+      if(from!==port&&knownPort(from)&&!out.some(s=>s.to===from))out.push({to:from,miles});
+    }
+    return out;
+  }
+  function contractsDue(port){
+    if(!window.GCCFleet?.active||!port)return 0;
+    return (currentManifest().contracts||[]).filter(c=>c.to===port).length;
+  }
+  function offers(){
+    const {port,underway}=tradePortInfo();
+    if(!window.GCCFleet?.active||underway||!knownPort(port))return [];
+    const m=currentManifest(),occ=occupancy(m),destinations=stops(port);
+    if(!destinations.length||occ.exclusive)return [];
+    // A visit survives saving, rerendering, rest days and starting the trip.
+    const visit=JSON.stringify([cargoLink().assetId,port,tradeMiles()]);
+    let seed=stableHash(visit);
+    const die=n=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return 1+Math.floor(seed/4294967296*n);};
+    const special=die(100)<=5,range=(die(20)+die(20))*100;
+    const grade=three(die)+(marketFor(port).sizeMod||0),rate=10*die(4);
+    const cargoId=grade>=16?"precious":grade>=13?"fine":grade>=9?"comfort":grade>=6?"consumer":"primitive";
+    const demand=die(4)+die(4)-die(4)+(marketFor(port).sizeMod||0);
+    const party=die(4);
+    const far=destinations.filter(d=>d.miles<=range).at(-1);
+    const rows=[];
+    for(const {to,miles} of destinations){
+      const bands=Math.ceil(miles/500);
+      const add=(kind,max,extra)=>{
+        const key=kind==='passage'?kind+':'+to:kind;
+        if(m.bookingVisit===visit&&m.booked?.includes(key))return;
+        if(max<1)return;
+        rows.push({kind,key,visit,from:port,to,miles,max,loads:0,people:0,...extra});
+      };
+      add('consignment',freeLoads(m),{cargoId,rate});
+      add('passage',Math.min(occ.berths-occ.aboard,demand+(marketFor(to).sizeMod||0)),{fare:20*bands});
+      if(special&&to===far?.to&&!usedLoads(m)&&!occ.aboard&&occ.berths>=party){
+        add('charter',1,{loads:m.holdCapacityLoads,people:party,fare:Math.max(100,20*m.holdCapacityLoads*bands)});
+      }
+    }
+    return rows;
+  }
+  function changeContracts(m,message){
+    m.updatedAt=new Date().toISOString();
+    saveStore();
+    GCCFleet.economyChanged();
+    toast(message);
+    queueRender();
+  }
+  function book(kind,to,qty){
+    GCCShipEconomy.ready();
+    const offer=offers().find(c=>c.kind===kind&&c.to===to);
+    if(!offer||!financeReady())throw Error('Offer unavailable. Review the current port and route.');
+    if(!Number.isSafeInteger(qty)||qty<1||qty>offer.max)throw Error('Select 1 to '+offer.max+' whole units.');
+    const m=currentManifest();
+    if(m.bookingVisit!==offer.visit){m.bookingVisit=offer.visit;m.booked=[];}
+    m.booked.push(offer.key);
+    const c={...offer,id:uid('booking'),date:currentGameDate(),boughtAtMiles:tradeMiles()};
+    if(kind==='consignment')c.loads=qty;
+    if(kind==='passage')c.people=qty;
+    (m.contracts||=[]).push(c);
+    changeContracts(m,'Booked '+description(c)+'. Payment due at destination.');
+    return c.id;
+  }
+  function description(c){
+    const label=c.kind==='consignment'?c.loads+' loads of '+CARGO_TYPES[c.cargoId].name+' · '+c.rate+'% commission':
+      (c.kind==='charter'?'Private charter':'Passage')+' · '+c.people+' aboard · '+gp(c.kind==='charter'?c.fare:c.fare*c.people);
+    return c.from+' → '+c.to+' · '+label;
+  }
+  function settlement(c){
+    if(c.kind!=='consignment'){
+      // A longer diversion cannot raise the agreed price. A shorter
+      // replacement route only earns the distance actually travelled.
+      const miles=Math.min(c.miles,Math.max(0,tradeMiles()-c.boughtAtMiles));
+      const bands=Math.ceil(miles/500);
+      const fare=c.kind==='charter'?Math.max(100,20*c.loads*bands):20*bands;
+      return {fare,netGp:c.kind==='charter'?fare:c.people*fare};
+    }
+    const q=tradeQuote(c.to,c.cargoId,'sell',c);
+    const grossGp=q.unit*c.loads,commissionGp=Math.round(grossGp*c.rate/100);
+    const customs=customsGp(c.to,grossGp);
+    return {unitGp:q.unit,grossGp,commissionGp,customsGp:customs,netGp:commissionGp-customs,checks:q.notes};
+  }
+  function receipt(c){
+    return description(c)+(c.kind==='consignment'?' · gross '+gp(c.grossGp)+' · commission '+gp(c.commissionGp)+
+      ' − customs '+gp(c.customsGp)+' · ship net '+gp(c.netGp):'');
+  }
+  function finishContract(id,cancel=false){
+    GCCShipEconomy.ready();
+    const m=currentManifest(),c=m.contracts?.find(c=>c.id===id);
+    const info=tradePortInfo();
+    if(!window.GCCFleet?.active||!c||info.underway||!financeReady())throw Error('No active booking in port.');
+    if(cancel){
+      if(c.from!==info.port||c.boughtAtMiles!==tradeMiles())throw Error('Cancellation is only available before sailing.');
+      m.booked=m.booked.filter(k=>k!==c.key);
+    }else{
+      if(!activeVoyage()||info.port!==c.to||tradeMiles()<=c.boughtAtMiles)throw Error('Deliver at '+c.to+'.');
+      const result={...c,...settlement(c),delivered:currentGameDate()};
+      const net=result.netGp;
+      if(net)postCargoTransaction({category:c.kind,direction:net>0?'income':'expense',amountGp:Math.abs(net),
+        port:c.to,memo:receipt(result),eventType:c.kind,eventMeta:result});
+      (activeVoyage().contractLog||=[]).push(result);
+    }
+    m.contracts=m.contracts.filter(item=>item.id!==id);
+    changeContracts(m,cancel?'Booking cancelled.':receipt(activeVoyage().contractLog.at(-1))+' · settled');
+  }
+  function contractReport(v){
+    if(!window.GCCFleet?.active)return [];
+    const lines=(v.contractLog||[]).map(c=>c.delivered+' · '+receipt(c));
+    for(const c of currentManifest().contracts||[])lines.push((v.shipSank?'Unfulfilled at loss':'Outstanding')+' · '+description(c));
+    return lines;
+  }
+  function contractsHtml(m,info,blocked){
+    if(!window.GCCFleet?.active)return '';
+    const occ=occupancy(m),list=m.contracts||[];
+    const active=list.map(c=>{
+      const due=!blocked&&c.to===info.port;
+      const canCancel=!blocked&&c.from===info.port&&tradeMiles()===c.boughtAtMiles;
+      const q=due?settlement(c):null;
+      return '<div class="vc-lot"><div class="vc-lot-main">'+esc(q?receipt({...c,...q}):description(c))+
+        (q?.checks?.length?explain({unit:q.unitGp,notes:q.checks}):'')+'</div>'+
+        (due||canCancel?'<button class="ve-btn" data-contract-action="'+(due?'settle':'cancel')+'" data-id="'+esc(c.id)+'">'+
+        (due?(q.netGp<0?'Pay '+gp(-q.netGp):'Settle · '+gp(q.netGp)):'Cancel')+'</button>':'')+'</div>';
+    }).join('');
+    const deals=blocked?[]:offers();
+    const rows=deals.map(c=>{
+      const guild=c.kind==='consignment',charter=c.kind==='charter';
+      const warning=guild&&c.rate<20?'<div class="vc-warning">Risk of loss · customs can reach 20% of the full sale. The ship pays any shortfall.</div>':'';
+      const label=guild?CARGO_TYPES[c.cargoId].name+' · '+c.rate+'% of sale less customs · no purchase cost':
+        charter?'Private charter · '+c.people+' passengers · full hold · '+gp(c.fare):'Passage · '+gp(c.fare)+' each · '+c.max+' available';
+      return '<div class="vc-lot"><div class="vc-lot-main"><b>'+esc(c.to)+' · '+esc(c.miles)+' mi</b><br>'+esc(label)+warning+'</div>'+
+        '<div class="vc-lot-act">'+(charter?'':'<label>'+(guild?'Loads':'People')+' <input class="ve-input" style="width:62px" type="number" min="1" max="'+c.max+'" value="'+c.max+'"></label>')+
+        '<button class="ve-btn" data-book="'+c.kind+'" data-to="'+esc(c.to)+'">'+(guild?'Accept':charter?'Charter':'Board')+'</button></div></div>';
+    }).join('');
+    return '<details class="vc-section" open><summary>Contracts · '+occ.aboard+'/'+occ.berths+' passengers · '+occ.reserved+' loads reserved</summary>'+
+      active+(blocked?'':rows?'<div class="vc-muted">Choose a destination. One guild cargo per visit. Settle in Market on arrival. Fares use each started 500 mi.</div>'+rows:
+      '<div class="vc-muted">'+(stops(info.port).length?'No further offers fit this ship.':'Plan a route to see offers for upcoming stops.')+'</div>')+'</details>';
+  }
+
   function usedLoads(m=currentManifest()){
-    return (m.cargo || []).reduce((sum, lot) => sum + Number(lot.loads || 0), 0);
+    return occupancy(m).reserved+(m.cargo || []).reduce((sum, lot) => sum + Number(lot.loads || 0), 0);
   }
 
   function freeLoads(m=currentManifest()){
@@ -552,6 +710,8 @@
     window.GCCShipEconomy?.ready();
     const next=Number(loads);
     if(!Number.isSafeInteger(next)||next<0||loads==='')throw Error('Use a whole number of loads.');
+    if(m.contracts?.length && next!==m.holdCapacityLoads)
+      throw Error('Finish or cancel contracts before changing capacity.');
     if (next < usedLoads(m)) throw new Error(`Hold capacity cannot be below current cargo (${usedLoads(m)} load(s)).`);
     m.holdCapacityLoads = next;
     m.updatedAt = new Date().toISOString();
@@ -660,6 +820,7 @@
       <div class="vc-muted">Buy and Sell update the treasury immediately.</div>
       <div class="vc-warning" role="status" hidden></div>
       ${blocked}
+      ${contractsHtml(manifest,info,blocked)}
       ${!blocked&&tradeRoster()?'<div class="vc-muted">Officer checks · daily quotes · merchant and market share stock. Origin buybacks cannot exceed cost.</div>':''}
       <details class="vc-section" ${mayResize()?'':'hidden'}>
         <summary>Hold settings</summary>
@@ -783,13 +944,22 @@
       card.__vcHtml = html;
       const open=Array.from(card.querySelectorAll('details.vc-section')).map(d=>d.open);
       card.innerHTML = html;
-      card.querySelectorAll('details.vc-section').forEach((d,i)=>{if(!d.hidden && i!==1 && open[i]!=null)d.open=open[i];});
+      card.querySelectorAll('details.vc-section').forEach((d,i)=>{if(!d.hidden && !d.querySelector("[data-contract-action],[data-book],[data-vc-buy]") && open[i]!=null)d.open=open[i];});
       card.querySelectorAll('.vc-qty').forEach(quote);
       window.GCCVoyage?.refreshShip?.();
     }
   }
 
   function handleClick(ev){
+    const btn=ev.target.closest?.('#gcc-voyage-cargo-card [data-book],#gcc-voyage-cargo-card [data-contract-action]');
+    if(btn){
+      ev.preventDefault();
+      try{
+        if(btn.dataset.book)book(btn.dataset.book,btn.dataset.to,Number(btn.parentElement.querySelector('input')?.value??1));
+        else finishContract(btn.dataset.id,btn.dataset.contractAction==='cancel');
+      }catch(e){toast(e.message);}
+      return;
+    }
     const hold = ev.target.closest?.('[data-vc-save-hold]');
     if (hold){
       ev.preventDefault();
@@ -853,7 +1023,7 @@
     queueRender();
   }
   window.GCCVoyageCargo = {
-    shipScope,supply,availableLoads,tradeQuote,merchantOffer,
+    occupancy,offers,book,finishContract,contractsDue,contractReport,shipScope,supply,availableLoads,tradeQuote,merchantOffer,
     VERSION,
     cargoTypes: clone(CARGO_TYPES),
     markets: clone(PORT_MARKETS),

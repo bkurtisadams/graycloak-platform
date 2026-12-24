@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.34.2 — Voyage V20, owned sloops and sailing watches
+// gcc-voyage.js v0.34.3 — Voyage V20, owned sloops and sailing watches
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.34.2 loaded');
+  LOG('gcc-voyage.js v0.34.3 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -398,7 +398,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.34.2';
+  const VOYAGE_VERSION = '0.34.3';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -705,11 +705,32 @@
   // endReason: 'ended' (End Voyage), 'replaced' (Depart over it).
   // Newest first, capped at VOYAGE_ARCHIVE_MAX. Pending settlement items
   // are preserved verbatim — they are the data endVoyage used to eat.
+  function passageAccounts(v){
+    if(!window.GCCFleet?.active)return [];
+    const rows=window.GCCVoyageCargo?.contractReport?.(v)||[];
+    const tx=window.GCCFinance?.getState?.().transactions||[];
+    const posted=tx.filter(t=>v.finance?.voyageId&&t.meta?.voyageId===v.finance.voyageId);
+    let income=0,expenses=0,fares=0,commissions=0,duties=0;
+    for(const c of v.contractLog||[]){
+      if(c.kind==='consignment'){commissions+=c.commissionGp;duties+=c.customsGp;}
+      else fares+=c.netGp;
+    }
+    income=fares+commissions;
+    expenses=duties;
+    if(v.contractLog?.length)rows.unshift('Passenger & charter fares '+fares+' gp · commissions '+commissions+' gp · consignment customs '+duties+' gp');
+    for(const t of posted){
+      if(['capital','distribution','passage','charter','consignment'].includes(t.category))continue;
+      if(t.amountGp>0)income+=t.amountGp;else expenses-=t.amountGp;
+      rows.push(t.gameDate+' · '+t.memo+' · '+t.amountGp+' gp');
+    }
+    return ['Posted during voyage · receipts '+income+' gp · expenses '+expenses+' gp · net '+(income-expenses)+' gp',...rows];
+  }
   function archiveVoyage(v = state.voyage, endReason = 'ended'){
     if (!v) return null;
     try {
       normalizeVoyageState(v, false);
       const record = {
+        accounts:passageAccounts(v),
         id: uid('varc'),
         archivedAt: new Date().toISOString(),
         endReason,
@@ -800,10 +821,15 @@
       const m = window.GCCVoyageCargo?.getCurrentManifest?.();
       if (!m) return { loads:0, capacity:0, valueGp:0 };
       const lots = m.cargo || [];
-      const loads = lots.reduce((s,l) => s + Number(l.loads || 0), 0);
-      const valueGp = lots.reduce((s,l) => s + Number(l.loads || 0) * Number(l.purchaseUnitGp || l.unitGp || 0), 0);
-      return { loads, capacity: Number(m.holdCapacityLoads ?? m.holdLoads ?? 0), valueGp: Math.round(valueGp) };
+      const {reserved=0,aboard=0}=window.GCCVoyageCargo?.occupancy?.(m)||{};
+      const loads = reserved+lots.reduce((s,l) => s + Number(l.loads || 0), 0);
+      const valueGp = (m.contracts||[]).reduce((n,c)=>n+(window.GCCVoyageCargo.cargoTypes[c.cargoId]?.baseGp||0)*c.loads,0)+lots.reduce((s,l) => s + Number(l.loads || 0) * Number(l.purchaseUnitGp || l.unitGp || 0), 0);
+      return { loads, taxable:loads-(m.contracts||[]).filter(c=>c.kind==='charter').reduce((n,c)=>n+c.loads,0), passengers:aboard, capacity: Number(m.holdCapacityLoads ?? m.holdLoads ?? 0), valueGp: Math.round(valueGp) };
     } catch (err){ return { loads:0, capacity:0, valueGp:0 }; }
+  }
+  function customsAppraisal(){
+    const hold=holdAppraisal();
+    return {...hold,loads:hold.taxable??hold.loads};
   }
   // Consulted by gcc-voyage-cargo v0.2.1 before charging per-sale customs.
   function customsStatus(port){
@@ -1206,6 +1232,9 @@
     if(selection && !window.GCCFleet?.canTestEncounters)throw Error('Only the campaign GM can select an encounter.');
     const v = state.voyage;
     if (!v || v.finished || v.shipSank) return null;
+    if(window.GCCVoyageCargo?.contractsDue?.(v.location?.port)){
+      setStatus('Settle arriving contracts in Market before sailing.', 'warn');return null;
+    }
     if (checkLoss(v, [])){ emitVoyageChanged('lost'); return null; }
     const leg = v.legs[v.currentLegIdx];
     if (!(leg?.path?.length >= 2)){
@@ -1248,7 +1277,7 @@
       weather, travel, selection, persistent:!!window.GCCFleet?.active, chooseEncounter:promptEncounterAction,
       weatherText:travel ? weather.hex+' · '+weather.region+' · '+formatDate(v.calendar)+' · '+GHTime.format(weather.at)+' · '+weather.summary : weather.source === 'GCCWeather' ? window.GCCWeather?.describeWeather?.(weather) : '',
       riverAt:(...edge) => window.GCCPaths?.edgeRiverCurrentMph?.(...edge),
-      appraisal:holdAppraisal()
+      appraisal:customsAppraisal()
     });
     if (!result || state.voyage !== v) return null;
     const { speedInfo, events, miles:milesThisDay, repairs, arrival } = result;
@@ -2054,7 +2083,7 @@
       ${row(true,'Captain · '+(captain||'Unassigned'),'setup','Ship Settings')}
       <h3>Optional before departure</h3>
       ${row(balance>0,balance?'Treasury funded':'Empty treasury','treasury',balance?'Ship Accounts':'Fund ship')}
-      ${row(hold.loads>0,hold.loads?'Cargo aboard':'Empty hold','market',hold.loads?'Manage cargo':'Buy cargo')}`;
+      ${row(hold.loads>0,(hold.loads?'Cargo aboard':'Empty hold')+(hold.passengers?' · '+hold.passengers+' passengers':''),'market',route?'Cargo & contracts':hold.loads?'Manage cargo':'Buy cargo')}`;
   }
 
   function renderPositionHeader(){
@@ -2567,6 +2596,8 @@
     if (blocked()) return;
     if (window.GCCFleet?.active && state.voyage) return setStatus('End the current campaign voyage first.', 'warn');
     if (!state.routeLegs.length){ setStatus('Plan an itinerary or add at least one stop first.', 'warn'); return; }
+    if(window.GCCFleet?.active && window.GCCVoyageCargo?.getCurrentManifest?.().contracts?.some(c=>!state.routeLegs.some(l=>l.to===c.to)))
+      return setStatus('Include all booked destinations or cancel new bookings in Market.', 'warn');
     if (state.voyage){
       const pending = unpostedSettlementItems(state.voyage);
       const pendingLabel = pendingText(pending);
@@ -2786,6 +2817,8 @@
   async function endVoyage(){
     if (blocked()) return;
     if (!state.voyage) return;
+    if(!state.voyage.shipSank && window.GCCVoyageCargo?.contractsDue?.(state.voyage.location?.port))
+      return setStatus('Settle arriving contracts in Market before completing this voyage.', 'warn');
     const pending = unpostedSettlementItems(state.voyage);
     const pendingLabel = pendingText(pending);
     if (window.GCCFleet?.active && !state.voyage.shipSank && state.voyage.location?.mode==='underway'){
@@ -2807,7 +2840,7 @@
       const ship=GCCFleet.active;
       ship.tradeMiles=(ship.tradeMiles||0)+(state.voyage.distanceCovered||0);
       ship.unservicedMiles=state.voyage.unservicedMiles||0;
-      ship.lastReport={id:record.id,captain:record.captain,start:record.startDate,end:record.endDate,
+      ship.lastReport={accounts:record.accounts,id:record.id,captain:record.captain,start:record.startDate,end:record.endDate,
         route:[record.legs[0]?.from,...record.legs.map(l=>l.to)].filter(Boolean).slice(0,30).join(' → ').slice(0,800),
         port:record.endedAtPort||record.summary.currentPort,days:record.summary.days,
         miles:record.summary.distanceCovered,hull:state.voyage.hullCurrent,maximum:state.voyage.hullMax,
@@ -2893,7 +2926,7 @@
     v.milesOnLeg = 0;
     v.endedAtPort = port;
     v.finished = true;
-    rules.beginPortCall(v, port, { final:true }, holdAppraisal());
+    rules.beginPortCall(v, port, { final:true }, customsAppraisal());
     v._forceUnderwayLocation = false;
     v.arrivalDate = dateStr;
 
@@ -3004,7 +3037,7 @@
           ${esc(weather)}
         </div>`:''}
         ${v.shipId==='sloop'?'<div>'+GCCSeafaring.sloopWatch(v.crewAboard).label+' · '+GCCSeafaring.sloopWatch(v.crewAboard).hours+' sailing hours</div>':''}
-        <div>Hull <b style="color:${hullCol}">${v.hullCurrent}/${v.hullMax}</b> · Crew ${v.crewRequired?v.crewAboard+'/'+v.crewRequired:'untracked'}${v.stores?' · Supplies '+stores.days(v)+' days':''} · Cargo ${hold.loads}/${hold.capacity||'—'}</div>
+        <div>Hull <b style="color:${hullCol}">${v.hullCurrent}/${v.hullMax}</b> · Crew ${v.crewRequired?v.crewAboard+'/'+v.crewRequired:'untracked'}${v.stores?' · Supplies '+stores.days(v)+' days':''} · Cargo ${hold.loads}/${hold.capacity||'—'}${hold.passengers?' · Passengers '+hold.passengers:''}</div>
         ${badges}
         ${watchLine(last)}
         ${!inPort&&last?`<div class="ve-secondary"><b>Captain’s report</b> · ${rateText(last.miles||0)} mi today. ${esc(summary?.text||'')}</div>`:''}
@@ -3128,7 +3161,7 @@
         ${row(f.queued, `Harbor fees — entrance ${f.entrance} gp · ${f.moorageNote}${f.pilot ? ` · pilot ${f.pilot} gp` : ''}`,
           f.queued ? `<span style="color:#8b9e7a">queued ${feesTotal} gp</span>` : `<button class="ve-btn" data-pc="fees">Queue ${feesTotal} gp</button>`)}
         ${customsRow}
-        ${row(false, `Trade — market open at ${esc(pc.port)}`, `<button class="ve-btn" data-pc="market">Open market</button>`)}
+        ${row(false, `${window.GCCVoyageCargo?.contractsDue?.(pc.port)?'Contracts due · settle at':'Trade — market open at'} ${esc(pc.port)}`, `<button class="ve-btn" data-pc="market">Open market</button>`)}
         ${dmg > 0 || repairItems.length
           ? row(false, `Repairs — ${dmg} HP damaged${repairItems.length ? ` · ${repairItems.length} repair item${repairItems.length===1?'':'s'} (${repairGp} gp) unposted` : ''}`, `<button class="ve-btn" data-pc="ledger">Ship Accounts</button>`)
           : row(true, 'Repairs — hull sound')}
@@ -3225,7 +3258,7 @@
       const result=rules.respond(draft,action,{
         travel:mmo?passage(leg,v).at(v.milesOnLeg):null,
         riverAt:(...edge)=>window.GCCPaths?.edgeRiverCurrentMph?.(...edge),
-        appraisal:holdAppraisal()
+        appraisal:customsAppraisal()
       });
       if(!result)return false;
       Object.assign(v,draft);
@@ -3622,6 +3655,7 @@
         return `<div class="ve-log-day">
           <div class="ve-log-sub" style="color:#e8b840">${dest || 'Voyage'}${r.endReason === 'replaced' ? ' · <span style="color:#ff9944">replaced</span>' : ''}${sum.shipSank ? ' · <span style="color:#ff5544">sank</span>' : ''}</div>
           <div class="ve-log-sub">${esc(r.startDate || '')} → ${esc(r.endDate || '')} · ${sum.days || 0} days · ${milesText(sum.distanceCovered)} mi · ${esc(r.shipType || '')} (${esc(r.captain || '')})</div>
+          ${r.accounts?.length?'<details class="ve-secondary"><summary>Captain’s accounts & contracts</summary>'+r.accounts.map(line=>'<p>'+esc(line)+'</p>').join('')+'</details>':''}
           ${archiveWatches(r)}
           <div class="ve-log-sub">Settlement: ${(r.settlement?.posted || []).length} posted${pendingN ? ` · <span style="color:#ff9944">${pendingN} unposted</span>` : ''}</div>
         </div>`;

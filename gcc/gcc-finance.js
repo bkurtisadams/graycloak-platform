@@ -235,7 +235,7 @@
       const total=accountBalance(accountType,accountId)+amount;
       if(!amount||!Number.isSafeInteger(amount)||!Number.isSafeInteger(total))throw Error('Use whole gp.');
       if(amount<0 && total<0)throw Error('Insufficient treasury funds. Record a contribution first.');
-      if(['cargo_purchase','cargo_sale','voyage_profit','trade_profit'].includes(txn.category) && txn.meta?.settlementType!=='cargo_manifest')
+      if(['cargo_purchase','cargo_sale','voyage_profit','trade_profit','passage','charter','consignment'].includes(txn.category) && txn.meta?.settlementType!=='cargo_manifest')
         throw Error('Use the ship market. Sales already include trading proceeds.');
       if(txn.meta?.pendingId && state.transactions.some(t=>t.meta?.pendingId===txn.meta.pendingId))
         throw Error('Already settled.');
@@ -740,7 +740,7 @@
     const lines=m.checks.map(line=>'<div>'+esc(line)+'</div>').join('');
     return '<details><summary>Price breakdown</summary>'+lines+
       '<div>'+esc(m.loads)+' × '+gp(m.unitGp)+' = '+gp(m.grossGp)+
-      (m.customsGp!=null?' · customs '+gp(m.customsGp)+' · net '+gp(m.netGp):'')+'</div></details>';
+      (m.customsGp!=null?' · customs '+gp(m.customsGp)+(m.commissionGp!=null?' · commission '+gp(m.commissionGp):'')+' · net '+gp(m.netGp):'')+'</div></details>';
   }
   function renderLedger(){
     const filtered = filteredTransactions();
