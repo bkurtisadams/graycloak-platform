@@ -2,6 +2,7 @@
 (function(root){
   'use strict';
   const fleet=root.GCCFleet;
+  let actors=[];
   const templates=GCCSeafaring.SHIP_TEMPLATES;
   const vessel=id=>templates.find(t=>t.id===id);
   const ports=()=>root.GCCVoyage?.ports?.()||GCCPorts.list();
@@ -39,6 +40,8 @@
     const t=vessel('sloop');
     Object.assign(data.setup,{ship:t.id,hull:t.hull,speed:t.dailySail,capt:'Beldan',complement:c?.crewRequired||data.setup.complement||20});
     data.asset.captain='Beldan';
+    if(data.roster && data.roster.members[0]?.name!=='Beldan')
+      data.roster.members[0]={role:'Captain',name:'Beldan',job:'Fighter',level:6,status:'Aboard',skills:[]};
     data.officers={...data.officers,captainClass:'Fighter',captainLevel:6};
     if(c)Object.assign(c,{hullMax:24,hullCurrent:24-damage});
     data.asset.conditionPct=Math.round(100*(24-damage)/24);
@@ -142,7 +145,11 @@
         line('Hold',books?loads+' loads':'—')+line('Ledger',books?books.transactions.length+' entries':'—')+'</dl>'+
         (contact||lost?'':btn('trade','Trade &amp; ledger')):'')+
       (data?.lastReport?report(data.lastReport):'')+
-      (data?.officers?'<details><summary>Officers & crew</summary><dl>'+
+      (manager&&!lost&&!contact?btn('officers','Manage officers'):'')+
+      (data?.roster?'<details><summary>Officers · '+(data.roster.enabled?'Roster checks':'Manual checks')+'</summary>'+
+        '<div class="off-review">'+esc(GCCOfficers.commandText(data.roster,data.setup.ship,condition?.crewAboard??data.setup.complement))+'</div><dl>'+
+        data.roster.members.map(o=>line(o.role,[o.name,o.job,o.level,o.status,...o.skills.map(k=>GCCOfficers.skills[k]?.[0])].filter(Boolean).join(' · '))).join('')+
+        line('Sailors',data.officers?.sailors||'Names unrecorded')+'</dl></details>':data?.officers?'<details><summary>Officers & crew</summary><dl>'+
         line('Captain',[data.asset.captain,data.officers.captainClass,data.officers.captainLevel].filter(Boolean).join(' '))+
         line('First mate',data.officers.mate||'Unrecorded')+line('Other officer',data.officers.other||'Unrecorded')+
         line('Sailors',data.officers.sailors||'Names unrecorded')+'</dl></details>':'')+
@@ -174,11 +181,11 @@
       (restart?'<p>This stops the current voyage and clears its route. Hull damage and crew losses remain. Starting another voyage will discard this recovery copy.</p>':
         '<label>Ship name<input name="shipName" required maxlength="120" value="'+esc(asset?.name||(initial?'Surprise':''))+'"></label>'+
         (create?'<label>Vessel<select name="kind">'+templates.map(t=>opt(t.id,t.name,t.id===(initial?'sloop':'merchantman'))).join('')+'</select></label>':'')+
-        '<label>Captain<input name="capt" maxlength="40" required value="'+esc(data?.voyage?.captain||setup?.capt||asset?.captain||(initial?'Beldan':'Hired Captain'))+'"></label>'+
+        '<label>Captain<input '+(data?.roster?'readonly ':'')+'name="capt" maxlength="40" required value="'+esc(data?.voyage?.captain||setup?.capt||asset?.captain||(initial?'Beldan':'Hired Captain'))+'"></label>'+
         (create?'<label>Full crew<input name="crew" type="number" min="1" max="10000" value="'+(initial?'20':'')+'" placeholder="Optional"></label>':''))+
       (restart?'':'<details '+(initial?'open':'')+'><summary>Officers & crew</summary>'+
-        field('captainClass','Captain class',initial?'Fighter':'')+field('captainLevel','Captain level',initial?'6':'')+
-        field('mate','First mate · name and level')+field('other','Other officer · role, name and level')+
+        (data?.roster?'<small>Use Manage officers to edit the command roster.</small>':field('captainClass','Captain class',initial?'Fighter':'')+field('captainLevel','Captain level',initial?'6':'')+
+        field('mate','First mate · name and level')+field('other','Other officer · role, name and level'))+
         '<label>Sailor names · one per line<textarea style="box-sizing:border-box;width:100%" name="sailors" rows="3" maxlength="5000">'+esc(officers.sailors||'')+'</textarea></label>'+
         '<small>Sailors count toward watches. Officers are separate. The sloop needs 10 for day sailing or 20 for day and night.</small></details>')+
       (create||restart||(!data.voyage&&!data.asset.voyageCondition?.shipSank)?'<label>Starting port<select name="port">'+list.map(n=>opt(n,n,n===port)).join('')+'</select></label>':'')+
@@ -201,6 +208,21 @@
   }
   async function save(formEl){
     const f=new FormData(formEl),mode=formEl.dataset.mode;
+    if(mode==='officers'){
+      const data=structuredClone(selected.data);
+      try{
+        const roster=GCCOfficers.read(formEl,true),cap=roster.members[0];
+        if(data.voyage?.pendingEncounter)throw Error('Resolve the encounter first.');
+        data.roster=roster;
+        data.asset.captain=data.setup.capt=cap.name;
+        data.officers={...data.officers,captainClass:cap.job,captainLevel:cap.level};
+        for(const v of [data.voyage,data.previousPassage?.voyage]){
+          if(!v||v.pendingEncounter)continue;
+          v.captain=cap.name;v.roster=structuredClone(roster);
+        }
+        return await commit(data);
+      }catch(err){formEl.querySelector('[data-error]').textContent=err.message;throw err;}
+    }
     const ids=f.getAll('owner'),port=f.get('port'),name=f.get('shipName')?.trim(),capt=f.get('capt')?.trim();
     if((!selected||mode==='restart'||(port&&port!==selected.data.asset.location))&&!ports().some(p=>p.name===port))
       throw Error('Choose a mapped starting port.');
@@ -226,7 +248,8 @@
       if(port && port!==data.asset.location){data.asset.location=port;data.routeLegs=[];}
     }
     if(mode!=='restart'){
-      data.officers=Object.fromEntries(['captainClass','captainLevel','mate','other','sailors'].map(k=>[k,String(f.get(k)||'').trim()]));
+      if(data.roster)data.officers={...data.officers,sailors:String(f.get('sailors')||'').trim()};
+      else data.officers=Object.fromEntries(['captainClass','captainLevel','mate','other','sailors'].map(k=>[k,String(f.get(k)||'').trim()]));
       if(!selected&&data.setup.ship==='sloop'&&!Number(data.setup.complement))throw Error('Enter the number of sailors aboard.');
       const chosen=f.getAll('grant').map(i=>accounts[Number(i)]);
       if(chosen.some(u=>!ids.includes(u.pc)))throw Error('Select the matching PC owner for each operating account.');
@@ -266,10 +289,13 @@
       const repo=fleet.repository(db,c,uid,()=>firebase.firestore.FieldValue.serverTimestamp(),()=>identity()===pin);
       const gm=await ADNDParty.isCampaignGM(c);
       const players=gm?await db.collection('campaigns').doc(c).collection('players').get():null;
+      const records=gm?(await db.collection('campaigns').doc(c).get()).data()?.characters||[]:[];
       const pc=gm?null:(await ADNDParty.myPlayer(c)).charId;
       const [list,owners]=await Promise.all([repo.list(),fleet.ownersFor(db,c,gm)]);
       if(token!==epoch||identity()!==pin)return;
       accounts=(players?.docs||[]).map(d=>({uid:d.id,pc:d.data().charId,name:d.data().displayName||d.data().name||'Account'})).filter(u=>u.pc);
+      actors=records.map(rec=>({...rec?._ref,...rec})).filter(x=>x._id&&!x.isMount&&!x.isTeam)
+        .map(x=>({...x,id:String(x._id),name:x.characterName||x.name||String(x._id),hp:x.hpCurrent??x.hp,thaco:x.thac0??x.thaco}));
       assigned=pc;
       store=repo;manager=gm;ships=list;pcs=owners;directory();
     });
@@ -293,6 +319,11 @@
     if(a==='launch')return launch(selected.s.shipId);
     if(!manager)return;
     if(a==='cancel')return selected?sheet(selected.s,selected.data):directory();
+    if(a==='officers'&&selected?.data){
+      show(btn('cancel','‹ Back to ship')+'<h3>'+esc(selected.s.name)+' · Officers</h3><form data-mode="officers"></form>');
+      GCCOfficers.editor(host.querySelector('form'),selected.data,actors);
+      return;
+    }
     if(a==='convert'&&confirm('Convert to a 24 HP sloop with a 16-load hold and Captain Beldan (Fighter 6)? Existing crew count, damage, accounts and history remain.'))return run(()=>commit(convertSloop(structuredClone(selected.data))));
     if(a==='undo')return run(async()=>{
       const data=structuredClone(selected.data);

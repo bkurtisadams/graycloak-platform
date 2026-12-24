@@ -47,7 +47,7 @@ function deckView(b,a){
   <p><button data-key="deckYield">Surrender ship</button></p></aside></main>
   <footer><span class="grow" role="status">Saved · ${ready.length} ready</span><button class="primary" data-key="deckEnd">End round →</button></footer></article>`;
 }
-import {create,step,result,orders,speed,dist,xy,moves,weapons} from './gcc-naval.js?v=34696a3d';
+import {create,step,result,orders,speed,dist,xy,moves,weapons} from './gcc-naval.js?v=e56d0160';
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const css=`
 #naval{color:#f3e9cf;background:#101d22;border:1px solid #95815b;border-radius:12px;width:min(1260px,96vw);height:min(850px,94dvh);max-width:98vw;max-height:98dvh;margin:auto;padding:0;box-shadow:0 18px 80px #0009;font:15px/1.36 Georgia,serif;color-scheme:dark}

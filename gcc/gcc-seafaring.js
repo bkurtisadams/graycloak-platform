@@ -348,10 +348,16 @@
       const row = WIND_DAMAGE_TABLE[hazardLevel];
       if (!row) return;
       const q = SHIP_QUALITY[v.quality] || SHIP_QUALITY.average;
+      const pilot=root.GCCOfficers?.duty(v)?.pilot;
       const pct = key => {
         let base = row[key];
         if (key === 'capsize' && q.capsizeOverride && q.capsizeOverride[hazardLevel] != null) base = q.capsizeOverride[hazardLevel];
         else base = Math.max(0, base + q.windDmgMod);
+        if(key==='capsize'&&pilot){
+          const reduced=Math.max(0,base-10);
+          events.push({type:'officer',text:pilot.name+' · Piloting reduces capsize risk from '+base+'% to '+reduced+'% before exposure.'});
+          base=reduced;
+        }
         return base * scale;
       };
       const hit = key => (random() * 100) < pct(key);
@@ -575,9 +581,10 @@
     }
     function sighting(enc,v,waterType,speedInfo){
       const kind=eventKind(enc.name);
+      const helm=root.GCCOfficers?.helm(v);
       if(kind)return {...enc,kind,day:v.dayNumber,date:v.currentDate,waterType,phase:'event',
         hex:v.lastWeather?.hex||'',speedInfo:{...speedInfo},turn:0,
-        target:Math.min(19,Math.max(1,Number(v.navSkill||12)+Number(v.crewMod||0)))};
+        pilotName:helm?.bonus?helm.name:null,target:Math.min(helm?.bonus?20:19,Math.max(1,helm?.target??(Number(v.navSkill||12)+Number(v.crewMod||0))))};
       const vessel=enc.vessel&&!/on shore/i.test(enc.name);
       const people=vessel||/elves|merfolk|hermit|sailors|toll|nixie|bandits|triton|merman|locathah|sahuagin/i.test(enc.name);
       const reaction=rollDN(2,6);
@@ -635,7 +642,7 @@
         if(action==='pilot'){
           const roll=rollD(20);
           time=roll<=c.target?1:0;
-          note(site+' · Piloting d20 '+roll+' vs '+c.target+'. '+(time?'Clear passage.':'No progress today.'));
+          note((c.pilotName?c.pilotName+' · ':'')+site+' · Piloting d20 '+roll+' vs '+c.target+'. '+(time?'Clear passage.':'No progress today.'));
         }else if(action==='ignore')note('Sailed past '+site+'.');
         else if(action==='detour'){time=.5;note('Cautious passage through '+site+' took half the day.');}
         else if(action==='mark'){time=.75;note('Charted '+site+' in the ship’s log. Survey took a quarter day.');}
@@ -786,7 +793,10 @@
     function resolveHazardDay(repairs, v, weather, dateStr, events, waterType){
       const lvl = weather?.voyageEffects?.hazardLevel;
       const p = String(weather?.precipitation?.key || '');
-      const skill = sailSkillOf(v);
+      const sailor=root.GCCOfficers?.duty(v)?.sailor;
+      const skill = sailor?root.GCCOfficers.score(sailor,'sailing'):sailSkillOf(v);
+      if(sailor&&(p==='waterspout'||lvl==='storm'||lvl==='hurricane'))
+        events.push({type:'officer',text:sailor.name+' · Ship Sailing INT '+sailor.int+' +1 = '+skill});
 
       if (p === 'waterspout'){
         if (rollD(100) <= 5){
@@ -811,7 +821,9 @@
       if (lvl === 'storm' || lvl === 'hurricane'){
         const force = rollD(6);
         const pen = force === 6 ? 2 : force === 5 ? 1 : 0;
-        const target = skill - pen;
+        const maintenance=v.roster?.enabled?2*Math.floor((v.unservicedMiles||0)/1000):0;
+        const target = skill - pen - maintenance;
+        if(maintenance)events.push({type:'officer',text:'Maintenance overdue · Ship Sailing −'+maintenance});
         const roll = rollD(20);
         const desc = lvl === 'hurricane' ? 'Hurricane' : 'Storm';
         if (roll > target){
@@ -1004,7 +1016,13 @@
         // engaged or dead in the water — events already logged above
       } else {
         // Navigation
-        const nav = rollNavigationCheck(v.navSkill, v.crewMod, weather, waterType);
+        const check=root.GCCOfficers?.navigation(v,weather,travel);
+        let nav;
+        if(check){
+          const roll=rollD(20),miss=Math.max(0,roll-check.target);
+          events.push({type:'officer',text:check.detail+' · d20 '+roll+' vs '+check.target+(miss?' · off course':' · on course')});
+          if(miss)nav={roll,target:check.target,lostPct:Math.min(100,miss*5)};
+        }else nav=rollNavigationCheck(v.navSkill, v.crewMod, weather, waterType);
         let navMiles = speedInfo.speed;
         if (nav){
           const lost = Math.floor(navMiles*nav.lostPct/100);
@@ -1014,7 +1032,9 @@
         // Fog: piloting hazard; losing the check gropes away a quarter of the day.
         const hz = assessFogHazard(weather);
         if (hz){
-          const pilot = rollD(20), target = v.navSkill + v.crewMod - hz.mod;
+          const helm=root.GCCOfficers?.helm(v);
+          const pilot = rollD(20), target = (helm?.target??(v.navSkill+v.crewMod)) - hz.mod;
+          if(helm?.bonus)events.push({type:'officer',text:helm.name+' · Piloting '+helm.target+' − '+hz.mod+' for fog'});
           if (pilot > target){
             const lost = Math.floor(navMiles * 0.25);
             navMiles = Math.max(0, navMiles - lost);
@@ -1056,6 +1076,7 @@
         if(travel && leg.distance-v.milesOnLeg-milesThisDay<1e-7)milesThisDay=leg.distance-v.milesOnLeg;
         v.milesOnLeg += milesThisDay;
         v.distanceCovered = Math.min(v.totalDistance, v.distanceCovered + milesThisDay);
+        if(v.roster?.enabled)v.unservicedMiles=(v.unservicedMiles||0)+milesThisDay;
         if (v.milesOnLeg >= leg.distance){
           v.currentLegIdx++;
           v.milesOnLeg = 0;

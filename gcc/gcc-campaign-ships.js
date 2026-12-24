@@ -246,6 +246,7 @@
     for(const id of ['ve-ship','ve-speed','ve-complement','ve-hull','ve-capt','ve-quality','ve-crew','ve-nav','ve-sail','ve-smuggle']){
       if(el(id))el(id).disabled=!!active&&!admin;
     }
+    if(active?.roster && el('ve-capt'))el('ve-capt').disabled=true;
     if(el('ve-ship')){
       const type=el('ve-ship'),sloop=type.querySelector('option[value="sloop"]');
       if(sloop)sloop.disabled=!!active && active.setup.ship!=='sloop';

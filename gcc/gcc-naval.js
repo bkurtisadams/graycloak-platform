@@ -38,7 +38,7 @@ export function create(v,name){
   const profile=c.greyhawk?.creature?c.greyhawk.profile:null;
   const members=profile?.number||1;
   const wind=v.lastWeather?.wind||{},n=Math.max(1,Math.min(12,profile?members:c.count||(/squadron/i.test(c.name)?3:1)));
-  const b={water:c.waterType,precipitation:v.lastWeather?.precipitation||{},round:1,units:[p],log:[],river,hex:c.hex||'',startHull:p.hull,startCrew:p.crew,
+  const b={helm:globalThis.GCCOfficers?.helm(v)??null,water:c.waterType,precipitation:v.lastWeather?.precipitation||{},round:1,units:[p],log:[],river,hex:c.hex||'',startHull:p.hull,startCrew:p.crew,
     startRange:c.range??300,wind:{direction:wind.direction||'N',speed:Number(wind.speed)||0},heroes:[],outcome:null};
   for(let i=0;i<n;i++){
     const r=(i%2?1:-1)*Math.ceil((i%7)/2)||0,q=p.q+distance+Math.max(0,-r)+Math.floor(i/7)*2;
@@ -59,7 +59,7 @@ export function create(v,name){
   return b;
 }
 export function speed(b,u){
-  if(!alive(u)||u.linked||u.kind==='shore')return 0;
+  if(!alive(u)||u.linked||u.kind==='shore'||u.adriftThrough>=b.round)return 0;
   if(u.kind==='beast')return 4;
   const sea=globalThis.GCCSeafaring;
   const rate=sea.SHIP_HOURLY_MPH[u.rate]||sea.SHIP_HOURLY_MPH.merchant_small;
@@ -68,7 +68,7 @@ export function speed(b,u){
   const factor=b.wind.speed<5||off<22.5?0:off<67.5?.5:off>=135?1.5:1;
   const condition=sea.shipConditionMods({shipId:u.shipId,hullMax:u.max,hullCurrent:u.hull,quality:u.quality,
     crewRequired:u.full,crewAboard:u.crew,brokenMast:false}).multiplier;
-  const mph=Math.max(u.oars?rate.oarNorm:0,u.mast?0:factor*rate.sailNorm);
+  const mph=Math.max(u.oars?rate.oarNorm:0,u.mast?0:factor*rate.sailNorm)*(u.shears===1 ? .5 : 1);
   if(u.shipId==='sloop')return u.crew&&mph?Math.max(1,Math.min(rate.sailMax,Math.round(mph*condition*(u.crew>=10?1:u.crew/10)))):0;
   return mph*condition>0?Math.max(1,Math.round(mph*condition)):0;
 }
@@ -233,6 +233,23 @@ function endRound(b,rng){
   check(b);
   if(!b.outcome)b.round++;
 }
+// Tactical abstraction: raider units track hands rather than separate banks.
+// Ship our near-side oars before passing. A second hit removes oar propulsion.
+function shearNeed(b){
+  return resolveAttackTarget({linearThac0:b.helm.thaco,armorClass:8,rollModifier:b.helm.bonus}).requiredRoll;
+}
+function shear(b,t,rng){
+  const need=shearNeed(b),roll=die(rng,20);
+  log(b,b.helm.name+' · Shear d20 '+roll+' vs '+need+' (Piloting +'+b.helm.bonus+')');
+  if(roll<need)return;
+  const losses=Math.ceil(t.crew/4);
+  harm(t,losses,true);
+  t.shears=(t.shears||0)+1;
+  t.adriftThrough=b.round+2;
+  if(t.shears>=2)t.oars=false;
+  log(b,'Oars sheared · −'+losses+' hands · immobilized 3 rounds, then '+(t.oars?'half speed':'sail only'));
+  if(roll===20){t.disabled=true;log(b,'Critical · enemy weapon disabled');}
+}
 export function orders(b,t){
   const p=b.units[0];
   if(!t||!alive(t)||b.outcome)return [];
@@ -247,6 +264,7 @@ export function orders(b,t){
     add('board','Quick boarding',true,massBattle(b)?'BATTLESYSTEM':'OSRIC');
     add('cut','Cut lines',true,'25%');
   }else if(!p.linked&&canLink){
+    if(b.helm&&t.oars)add('shear','Shear oars',near&&speed(b,p)>0,'Adjacent · d20 ≥ '+shearNeed(b)+' · Pilot +'+b.helm.bonus);
     add('grapple','Grapple',near,'Adjacent · 2 in 6');
     if(p.kind==='galley')add('ram','Ram',near&&p.spent>=speed(b,p)&&p.spent>0&&b.round>=p.ramReady&&
       diff(angle(p,t),p.heading)<=30&&Math.abs(diff(t.heading,p.heading)-90)<=30,'Full speed · abeam');
@@ -295,6 +313,7 @@ export function step(state,cmd,rng=Math.random){
   }else{
     legal(t&&p!==t&&orders(b,t).some(o=>o.key===k&&!o.why),'Order unavailable');
     if(weapons[k])fire(b,p,t,k,rng);
+    else if(k==='shear')shear(b,t,rng);
     else if(k==='grapple')grapple(b,p,t,rng);
     else if(k==='board')board(b,p,t,rng);
     else if(k==='control')control(b,p);

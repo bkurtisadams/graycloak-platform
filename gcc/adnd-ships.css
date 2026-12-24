@@ -20,3 +20,13 @@
 :is(#travel-dock,.gcc-pane) .ship-index .ship-stop select {margin-bottom:6px}
 :is(#travel-dock,.gcc-pane) .ship-index .port-row {display:block;text-align:left;width:100%;border-bottom:1px solid #463822;padding:9px 3px}
 :is(#travel-dock,.gcc-pane) .ship-index .port-row b {color:#f7dba2}
+
+.ship-index .officer {border:1px solid #76593a;border-radius:5px;padding:9px;margin:7px 0;overflow-wrap:anywhere}
+.ship-index .officer summary {font:bold 16px Georgia,serif;color:#f2cb83;cursor:pointer;padding:5px 0}
+.ship-index .officer label:not(.ship-check) {display:block;min-width:0;margin:6px 0}
+.ship-index .officer label[hidden] {display:none!important}
+.ship-index .officer .off-grid {display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.ship-index .officer .scores {grid-template-columns:repeat(3,minmax(0,1fr))}
+.ship-index .officer .ship-check b {margin-left:auto;color:#efd596}
+.ship-index .off-review {white-space:pre-line;background:#332818;border-left:3px solid #cf9e53;padding:9px;color:#f3dfbd;overflow-wrap:anywhere}
+.ship-index [data-error] {color:#ffc29c}

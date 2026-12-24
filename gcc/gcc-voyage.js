@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.34.0 — Voyage V20, owned sloops and sailing watches
+// gcc-voyage.js v0.34.1 — Voyage V20, owned sloops and sailing watches
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.34.0 loaded');
+  LOG('gcc-voyage.js v0.34.1 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -398,7 +398,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.34.0';
+  const VOYAGE_VERSION = '0.34.1';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -833,8 +833,10 @@
     const v = state.voyage, pc = v?.portCall;
     if (!pc || pc.customs.state !== 'due') return;
     const sizeMod = Number(window.GCCVoyageCargo?.markets?.[pc.port]?.sizeMod || 0);
-    const target = Number(v.smuggleSkill || 4) - Math.max(0, sizeMod);
+    const officer=window.GCCOfficers?.duty(v)?.smuggler;
+    const target = (officer?GCCOfficers.score(officer,'smuggling'):Number(v.smuggleSkill || 4)) - Math.max(0, sizeMod);
     const roll = rollD(20);
+    if(officer)v.log.at(-1)?.events.push({type:'officer',text:officer.name+' · Smuggling d20 '+roll+' vs '+target});
     if (roll <= target){
       pc.customs.state = 'waived';
       pushAlert(v, 'smuggle', `Cargo slipped past the ${pc.port} customs house (${roll} ≤ ${target}).`);
@@ -1777,6 +1779,7 @@
     return `
       ${window.GCCFleet?.html() || ''}
       <div id="ve-sailing-options">
+      <div class="ve-help">Manage officers in Ships. Enabled rosters supply proficiency checks. Manual Sailing and Piloting targets are fallbacks.</div>
       <label class="ve-lbl">Captain Name</label>
       <input class="ve-input" id="ve-capt" type="text" value="Captain" maxlength="40">
 
@@ -2047,6 +2050,7 @@
       </div>
       ${ship.setup?.ship==='sloop'?'<div class="prep-step">Sloop · '+GCCSeafaring.sloopWatch(crew).label+' · '+GCCSeafaring.sloopWatch(crew).base+' mi/day before weather and current</div>':''}
       <div class="prep-step ship-stats"><span>Hull <b>${esc(String(a.conditionPct??'—'))}%</b></span><span>Crew <b>${esc(String(crew||'Unspecified'))}</b></span><span>Cargo <b>${hold.loads} / ${hold.capacity} loads</b></span></div>
+      ${ship.roster?.enabled?'<details class="ve-help"><summary>Officer checks · command review</summary><div style="white-space:pre-line">'+esc(GCCOfficers.commandText(ship.roster,ship.setup.ship,crew))+'</div></details>':''}
       ${row(true,'Captain · '+(captain||'Unassigned'),'setup','Ship Settings')}
       <h3>Optional before departure</h3>
       ${row(balance>0,balance?'Treasury funded':'Empty treasury','treasury',balance?'Ship Accounts':'Fund ship')}
@@ -2645,7 +2649,9 @@
     state.voyage = {
       captain: p.querySelector('#ve-capt').value || 'Captain',
       shipId,
+      unservicedMiles:fleet?.unservicedMiles||0,
       shipType: shipTpl.name,
+      ...(fleet?.roster?{roster:structuredClone(fleet.roster)}:{}),
       assetId:asset?.id || '', ventureId:asset?.linkedVentureId || link.ventureId || '',
       hullMax:prior?.hullMax ?? hullMax,
       hullCurrent:prior?.hullCurrent ?? Math.max(1, Math.round(hullMax * (asset?.conditionPct ?? 100) / 100)),
@@ -2799,6 +2805,7 @@
     if(mmo && campaignShip){
       // Only share a compact report. Keep the full archive on this device.
       const ship=GCCFleet.active;
+      ship.unservicedMiles=state.voyage.unservicedMiles||0;
       ship.lastReport={id:record.id,captain:record.captain,start:record.startDate,end:record.endDate,
         route:[record.legs[0]?.from,...record.legs.map(l=>l.to)].filter(Boolean).slice(0,30).join(' → ').slice(0,800),
         port:record.endedAtPort||record.summary.currentPort,days:record.summary.days,
@@ -3116,6 +3123,7 @@
     slot.innerHTML = `
       <div class="ve-portcall">
         <div class="pc-hdr"><span>⚓ Port call — ${esc(pc.port)}</span><span>${pc.final ? 'journey\'s end' : 'stopover'}</span></div>
+        ${v.roster?.enabled?row(!v.unservicedMiles,'Maintenance · '+milesText(v.unservicedMiles)+' mi since service',v.unservicedMiles?'<button class="ve-btn" data-pc="service">Log service</button>':''):''}
         ${row(f.queued, `Harbor fees — entrance ${f.entrance} gp · ${f.moorageNote}${f.pilot ? ` · pilot ${f.pilot} gp` : ''}`,
           f.queued ? `<span style="color:#8b9e7a">queued ${feesTotal} gp</span>` : `<button class="ve-btn" data-pc="fees">Queue ${feesTotal} gp</button>`)}
         ${customsRow}
@@ -3127,7 +3135,11 @@
       </div>`;
     slot.querySelectorAll('[data-pc]').forEach(b => b.addEventListener('click', () => {
       const a = b.dataset.pc;
-      if (a === 'fees') queuePortFees();
+      if(a==='service'){
+        v.unservicedMiles=0;
+        v.log.at(-1)?.events.push({type:'officer',text:'Routine maintenance recorded at '+pc.port+'. Hull repairs are separate.'});
+        saveVoyageState();renderVoyagePane();
+      }else if (a === 'fees') queuePortFees();
       else if (a === 'declare') declareCustoms();
       else if (a === 'smuggle') attemptSmuggle();
       else if (a === 'market') jumpToCard('market');
@@ -3316,7 +3328,7 @@
       if(ship && !await fleet.flush())throw Error('Unsaved. Close the board and check Ship Settings to retry or reload.');
     };
     try{
-      const board=await import('./gcc-naval-board.js?v=9639c88d');
+      const board=await import('./gcc-naval-board.js?v=2793ab26');
       await requireCurrent();
       if(document.getElementById('naval'))return;
       const roster=Array.from(state.panelEl.querySelectorAll('#vs-owners input')).map(input=>({
@@ -3593,7 +3605,7 @@
   // this pane holds completed/discarded voyages only.
   function archiveWatches(record){
     const rows=(record.log||[]).map(day=>{
-      const entries=(day.events||[]).filter(e=>['watch','table','encounter'].includes(e.type));
+      const entries=(day.events||[]).filter(e=>['watch','table','encounter','officer'].includes(e.type));
       return entries.length?`<p><b>Day ${esc(day.day)} · ${esc(day.date)}</b><br>${entries.map(e=>esc(e.text)).join('<br>')}</p>`:'';
     }).join('');
     return rows?`<details class="ve-secondary"><summary>Checks & encounters</summary>${rows}</details>`:'';

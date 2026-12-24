@@ -64,7 +64,7 @@
       const oar=p.oars?sea.shipMilesPerDay(p.vessel,s.water,'oared'):0;
       const base=p.watch?.base??s.base*p.scale;
       const delta=p.watch?s.delta*p.watch.hours/8:s.delta;
-      return {...s,base,delta,oar:p.watch?.oar??(oar||0),end:leg.distance-(leg.path.length-2-k)*span};
+      return {...s,currentMph:s.delta/8,base,delta,oar:p.watch?.oar??(oar||0),end:leg.distance-(leg.path.length-2-k)*span};
     });
     const index=at=>edgeIndex(leg,at);
     function forecast(at=0,condition=1){
