@@ -1120,7 +1120,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-paths-migrate.js?v=1882"></script>
 <script src="gcc-publish.js?v=1884"></script>
 <script src="gcc-pull.js?v=05a71df8"></script>
-<script src="gcc-hex-edit.js?v=b0e992c6"></script>
+<script src="gcc-hex-edit.js?v=cfe98f02"></script>
 <script src="gcc-version.js?v=88cf6f05"></script>
 <script src="gcc-weather.js?v=62f0aaa1"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
@@ -1147,6 +1147,31 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 </style>
 <script src="gcc-voyage-encounters.js?v=6ff0f11b"></script>
 <script src="gcc-seafaring.js?v=48835357"></script>
+<script>
+// Voyage and map travel both read this module during script evaluation.
+// Preserve parser order on retry, before either consumer can start.
+if (!window.GCCSeafaring) {
+  document.write('<script src="gcc-seafaring.js?v=48835357&amp;retry=1"><\/script>');
+}
+</script>
+<script>
+function mapBootFailure(message){
+  const box=document.createElement('dialog');
+  box.id='map-boot-error';
+  box.style.cssText='max-width:min(26rem,85vw);padding:20px;color:#f8ebce;background:#21190f;border:1px solid #b59054;border-radius:8px;font:15px/1.45 system-ui';
+  box.innerHTML='<strong>Greyhawk map could not start</strong><p></p><button type="button" style="padding:8px 14px;background:#e7bb66;border:0;border-radius:4px;cursor:pointer">Reload map</button>';
+  box.querySelector('p').textContent=message;
+  box.querySelector('button').onclick=()=>location.reload();
+  box.oncancel=e=>e.preventDefault();
+  document.body.append(box);
+  box.showModal();
+  console.error('[Greyhawk map]',message);
+  // Keep the rest of this document inert on failure. In particular, the
+  // sidebar and its repeating timers must never run against a partial map.
+  document.write('<template id="disabled-map-scripts">');
+}
+if (!window.GCCSeafaring) mapBootFailure('The sailing rules (gcc-seafaring.js) failed to load twice. Check your connection and reload the map.');
+</script>
 <script src="gcc-ports.js?v=42f6a2eb"></script>
 <script src="gcc-ship-economy.js?v=aea709e7"></script>
 <script src="gcc-campaign-ships.js?v=26c84f84"></script>
@@ -1155,7 +1180,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-voyage-map.js?v=32c81b80"></script>
 <script src="gcc-voyage.js?v=0799f519"></script>
 <script src="gcc-dialog.js?v=d89481ae"></script>
-<script src="gcc-subhex-edit.js?v=a95794ad"></script>
+<script src="gcc-subhex-edit.js?v=46a25736"></script>
 <script src="gcc-subhex-view.js?v=1888"></script>
 <script src="gcc-edge-modes.js?v=0d5f9f65"></script>
 <script src="gcc-edge-scanner.js?v=b0943bb3"></script>
@@ -1515,6 +1540,8 @@ function shipStepAt(route, index, vessel){
 // Region data lives in gcc-regions.js (loaded above). See getRegion() below.
 
 // ── STATE ─────────────────────────────────────────────────────────────────────
+// loadTimeOfDay reads this while initializing state.
+const TIME_SLOTS = ['morning','noon','evening','night','midnight','predawn'];
 const state={
   zoom:.5,panX:0,panY:0,
   dragging:false,didDrag:false,dragStartX:0,dragStartY:0,panStartX:0,panStartY:0,
@@ -2463,7 +2490,6 @@ function revealFogAtParty(col, row){
 // in every terrain type (plain/scrub/forest/desert/marsh and also
 // mountains via the 'morning' slot — hills are the only outlier,
 // using noon and night). Stored under 'gh-time-of-day'.
-const TIME_SLOTS = ['morning','noon','evening','night','midnight','predawn'];
 function loadTimeOfDay(){
   try {
     const raw = localStorage.getItem('gh-time-of-day');
@@ -6411,6 +6437,7 @@ function trekLimit(){
   return ' · '+group.move+'″ set by '+group.who.join(', ');
 }
 function renderTravelPrompt(){
+  if(!window.GHMapCoreReady)return;
   const bar=document.getElementById('trek'),action=document.getElementById('trek-action');
   if(!bar||['active','paused'].includes(state.journey?.status))return;
   const p=travelPrompt();
@@ -8520,6 +8547,10 @@ function init(){
   });
 }
 window.addEventListener('load',init);
+window.GHMapCoreReady=true;
+</script>
+<script>
+if(!window.GHMapCoreReady) mapBootFailure('Map initialization stopped. Reload the map. If this repeats, check the first error in the browser console.');
 </script>
 <script src="gcc-data.js?v=193000"></script>
 <script src="gcc-header.js?v=8669c2de"></script>
@@ -8591,7 +8622,7 @@ window.addEventListener('load',init);
      land; a named feature moves a site only near the site's own hex (gcc-subhex-travel.js v0.3.1). -->
 <!-- v1.37.3 (2026-12-12): a landmark placed or moved in the Map Editor is drawn like any other landmark; the green
      marker shows only while the Map Editor is open (gcc-hex-edit.js v1.8.4 moves its 3-mile pin with it). -->
-<script>window.GCC_VERSION = 'greyhawk-map v1.41.14';</script>
+<script>window.GCC_VERSION = 'greyhawk-map v1.41.16';</script>
 <script src="gcc-version-badge.js?v=681c7e07"></script>
 <style>
 #gcc-active-badge[hidden],#topbar #btn-hex-edit{display:none!important}

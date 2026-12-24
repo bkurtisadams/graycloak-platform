@@ -1,4 +1,4 @@
-// gcc-hex-edit.js v1.8.6 — M1 movable tool palette
+// gcc-hex-edit.js v1.9.0 — M2 map site search and editing safeguards
 // v1.8.5: opening the editor puts back landmarks deleted at 30 miles that the 3-mile map still has as a named feature
 //   (gcc-subhex-edit.js v0.8.0); placing a landmark with no 3-mile pin pins it to the subhex clicked when that subhex has no feature.
 // v1.8.4: moving a landmark to another hex moves its 3-mile pin to the subhex clicked (the old one stayed behind); a New landmark
@@ -436,8 +436,11 @@
       view.appendChild(line);
     }
     const zoom=document.createElement('button');
-    zoom.className='he-btn'; zoom.textContent='Inspect at 3 miles';
-    zoom.onclick=()=>{ centerOnHex(col,row); setBarScale('local'); };
+    zoom.className='he-btn'; zoom.textContent=lm?'Inspect '+lm.name+' at 3 miles':'Inspect at 3 miles';
+    zoom.onclick=()=>{
+      centerOnHex(col,row); setBarScale('local'); syncScale();
+      if(lm && window.GCCSubhexEdit?.active())GCCSubhexEdit.focusSite(defaultPartySub(col,row));
+    };
     view.appendChild(zoom);
     if (lm){
       const edit=document.createElement('button');
@@ -514,6 +517,53 @@
   };
 
   // ── UI: floating panel ────────────────────────────────────────────────────
+  function wireFinder(p){
+    const toggle=p.querySelector('#he-find'), panel=p.querySelector('#he-finder');
+    const input=panel.querySelector('input'), status=panel.querySelector('small'), list=panel.querySelector('.he-results');
+    function close(){
+      panel.hidden=true;
+      toggle.setAttribute('aria-expanded','false');
+    }
+    function search(){
+      const q=input.value.trim();
+      list.replaceChildren();
+      if(!q){status.textContent='Find a world landmark or named local feature.';return;}
+      const matches=GCCSubhexEdit.findSites(q);
+      status.textContent=!matches.length?'No matching sites.':matches.length>30?'First 30 matches. Type more to narrow the list.':'Select a site to inspect it at 3 miles.';
+      for(const c of matches.slice(0,30)){
+        const row=document.createElement('button');
+        row.type='button';
+        row.textContent=c.name;
+        const info=document.createElement('small');
+        info.textContent=[c.kind,c.id,'Q'+c.Q+', R'+c.R].filter(Boolean).join(' · ');
+        row.append(info);
+        row.onclick=()=>{
+          close();
+          if(!subhexOnMap())setBarScale('local');
+          syncScale();
+          chooseTool('inspect');
+          GCCSubhexEdit.focusSite(c);
+        };
+        list.append(row);
+      }
+    }
+    toggle.onclick=()=>{
+      if(!panel.hidden)return close();
+      panel.hidden=false;
+      toggle.setAttribute('aria-expanded','true');
+      search();input.focus();input.select();
+    };
+    input.oninput=search;
+    input.onkeydown=e=>{
+      if(e.key==='Enter'&&!e.isComposing){e.preventDefault();list.firstElementChild?.click();}
+    };
+    panel.querySelector('button').onclick=()=>{close();toggle.focus();};
+    p.addEventListener('click',e=>{if(!panel.contains(e.target)&&e.target!==toggle)close();});
+    document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==toggle)close();},true);
+    window.addEventListener('keydown',e=>{
+      if(!panel.hidden&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close();toggle.focus();}
+    },true);
+  }
   function buildPanel(){
     const p = document.createElement('div');
     p.id = 'hex-edit-panel';
@@ -530,7 +580,12 @@
       <div class="he-scale" id="he-scale">
         <button type="button" data-he-scale="world">World · 30 mi</button>
         <button type="button" data-he-scale="local">Local · 3 mi</button>
+        <button type="button" id="he-find" aria-expanded="false" aria-controls="he-finder">Find site</button>
       </div>
+      <section id="he-finder" hidden>
+        <div><input type="search" placeholder="Site name, e.g. Dyvers" aria-label="Site name"><button type="button" aria-label="Close search">✕</button></div>
+        <small role="status"></small><div class="he-results"></div>
+      </section>
       <div class="he-pane" id="he-pane-unified"></div>
       <div class="he-pane" id="he-pane-inspect"></div>
       <div id="he-detail"></div>
@@ -543,7 +598,7 @@
         <div class="he-srv-line" id="he-srv-line">Checking the server…</div>
         <div class="he-srv-btns">
           <button class="he-btn" id="he-srv-publish" title="Make these edits live on every player's map">Publish</button>
-          <button class="he-btn he-btn-ghost" id="he-srv-discard" title="Throw away the edits made since the last publish">Discard draft</button>
+          <button class="he-btn he-btn-ghost" id="he-srv-discard" title="Throw away the edits made since the last publish">Discard world edits</button>
         </div>
       </div>
     `;
@@ -552,6 +607,7 @@
     buildRail();
     clearSelection();
     p.querySelectorAll('[data-he-scale]').forEach(b=>b.onclick=()=>setBarScale(b.dataset.heScale));
+    wireFinder(p);
     wireServerBar(p);
 
     // Make the panel draggable by its header. makeDraggable is defined as a
@@ -1611,6 +1667,19 @@
       #he-pane-inspect div span { color:#bca681; }
       #he-pane-inspect button { margin-top:10px; width:100%; }
       body.he-editing #hex-svg .he-picked { stroke:#ffe190 !important; stroke-width:2px !important; fill:#dfb054 !important; fill-opacity:.3 !important; }
+      #hex-edit-panel #he-find {flex:0 0 auto;color:#ffda88}
+      #he-finder:not([hidden]) {position:absolute;inset:0;z-index:100;background:#21190f;padding:12px;display:flex;flex-direction:column;gap:8px;font:14px system-ui}
+      #he-finder > div:first-child {display:flex;gap:5px}
+      #he-finder :is(input,button){font:inherit;padding:8px;color:#f4e4b8;background:#342a1c;border:1px solid #846838;border-radius:4px}
+      #he-finder input {min-width:0;flex:1}
+      #he-finder small {display:block;color:#d6be94;font-size:12px}
+      #he-finder .he-results {overflow:auto;overscroll-behavior:contain}
+      #he-finder .he-results button {width:100%;text-align:left;cursor:pointer;margin-bottom:4px;overflow-wrap:anywhere}
+      #he-finder button:is(:focus-visible,:hover){background:#554126}
+      #he-detail .hs-cellcard {font:14px/1.4 system-ui;overflow-wrap:anywhere}
+      #he-detail .hs-cellcard .hs-btn {font:600 13px system-ui;padding:8px}
+      #he-detail .hs-cellcard :is([data-move-site],[data-confirm-move]){color:#241a0a;background:#e4b75f}
+      #he-detail .hs-preview {background:#392d1c;padding:9px;border-left:3px solid #e4b75f;color:#ffe3a8}
       #he-detail:empty { display:none; }
       #hex-edit-panel #he-detail:not(:empty) { overflow:auto; min-height:0; flex:1; }
       #hex-edit-panel #he-detail:not(:empty) ~ .he-sub { display:none; }
@@ -4210,12 +4279,13 @@
       if (!confirm('Publish your edits (' + what.join(', ') + ') to every player\'s map?')) return;
       pubBtn.disabled = true;
       try { const r = await GCCMapLayers.publish(); showToast(r.ok ? 'Map edits published' + (r.subhex ? ' (with subhex)' : '') : r.reason); }
-      catch (e){ console.error(e); showToast('Publish failed — your draft is still saved'); }
+      catch (e){ console.error(e); showToast('Publish failed. Check the draft status and retry.'); }
+      finally {const now=GCCMapLayers.getStatus();pubBtn.disabled=!(now.signedIn && now.isGM && (now.unpublished.length || now.subhexDirty || now.subhexNotSent || now.subhexStale));}
       refreshAfterServer();
     };
     disBtn.onclick = async () => {
-      if (!confirm('Throw away every edit made since the last publish? The published map stays as it is.')) return;
-      await GCCMapLayers.discardDraft(); refreshAfterServer(); showToast('Draft discarded');
+      if (!confirm('Discard unpublished world edits and clear Undo history? Local 3-mile edits will remain. Use Undo first for moves that affect both scales.')) return;
+      await GCCMapLayers.discardDraft(); refreshAfterServer(); showToast('World draft discarded. Local edits retained.');
     };
     window.addEventListener('gcc-map-layers-changed', refreshAfterServer);
   }
