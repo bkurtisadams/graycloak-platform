@@ -585,6 +585,27 @@ service cloud.firestore {
              == request.auth.uid;
       }
 
+      // D10. Published content only. A local GM toggle grants no write access.
+      match /dungeonEditions/{site} {
+        function supported() { return site in ['moathouse','abbey']; }
+        function editor() { return supported() && (isCampaignOwner(campaignId) || isGM()); }
+        function content(rev) {
+          let d = request.resource.data;
+          return editor() && d.keys().hasOnly(['revision','payload','updatedAt'])
+            && d.revision is int && d.revision == rev && d.updatedAt == request.time
+            && d.payload is string && d.payload.size() < 140000;
+        }
+        allow get: if supported() && isPartyViewer(campaignId);
+        allow create: if content(1);
+        allow update: if content(resource.data.revision + 1);
+        match /history/{edition} {
+          allow get: if editor();
+          allow create: if editor() && edition.matches('[1-9][0-9]*')
+            && content(int(edition))
+            && getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/dungeonEditions/$(site)).data == request.resource.data;
+        }
+      }
+
       // AD&D/OSRIC travelling parties (v27). See the helpers above.
       match /parties/{partyId} {
         allow read: if isPartyViewer(campaignId);

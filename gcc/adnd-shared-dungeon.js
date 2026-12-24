@@ -1330,7 +1330,9 @@ async function processOrder(c,ref){
    if(!v||o.revision!==v.revision||p.members[ref.id]!==o.uid)return;
    let s=JSON.parse(v.payload);
    try{
-    act(s,c.map,c.enc,ref.id,o.uid,JSON.parse(o.payload),p.leader);
+    // Orders can arrive before the first listener callback on a reconnect.
+    const pinned=edition(c,s);
+    act(s,pinned.map,pinned.enc,ref.id,o.uid,JSON.parse(o.payload),p.leader);
     s.reply={id:ref.id,token:o.token};
    }catch(e){
     s=JSON.parse(v.payload);s.reply={id:ref.id,token:o.token,error:e.message.slice(0,160)};
@@ -1365,6 +1367,17 @@ async function send(c,order){
   });
  }catch(e){if(c.pending===token)fail(c,e)}
 }
+function edition(c,s){
+ const base=RAW[c.site];
+ if(!s.edition)return {map:base,enc:c.original};
+ const {levels,stairs,groups}=s.edition;
+ // Artwork comes solely from the installed site.
+ const map={...base,stairs,levels:base.levels.map(l=>{
+  const x=levels.find(t=>t.id===l.id);
+  return x?{...l,doors:x.doors,walls:x.walls,lights:x.lights,dark:x.dark}:l;
+ })};
+ return {map,enc:{groups}};
+}
 async function open(){
  if(session)return;
  if(!sites.includes(SC)||!PTY.party||!PTY.pid||PTY.party.members[CUR._id]!==ADNDParty.me())return toast('Open Party at the Moathouse or Abbey with your assigned PC.');
@@ -1374,7 +1387,7 @@ async function open(){
  const ref=party.collection('delves').doc(site);
  const dialog=document.createElement('dialog');
  const c=session={site,id,pid,camp,pc,uid,db,party,ref,orders:ref.collection('orders'),dialog,off:[],busy:new Set(),again:new Set(),rev:0,
-  map:RAW[site],enc:awaitedEnc(site),zoom:1,message:'',key:'gcc-d2-'+JSON.stringify([camp,pid,site,id,uid])};
+  map:RAW[site],enc:awaitedEnc(site),original:awaitedEnc(site),zoom:1,message:'',key:'gcc-d2-'+JSON.stringify([camp,pid,site,id,uid])};
  stopDungeonWalk();path=[];closeWin();
  dialog.id='d2';dialog.oncancel=e=>e.preventDefault();dialog.onkeydown=e=>e.stopPropagation();
  dialog.innerHTML='<div class="d2load">Opening shared dungeon…</div>';
@@ -1383,7 +1396,15 @@ async function open(){
  try{
   if(ptyAmLeader())await db.runTransaction(async tx=>{
    const doc=await tx.get(ref);
-   if(!doc.exists&&current(c))tx.set(ref,pack(create(c.map,c.enc,SCENES[site].start),1));
+   if(!doc.exists&&current(c)){
+    const published=await tx.get(DungeonEditor.reference(db,camp,site));
+    const data=published.exists?published.data():null;
+    const draft=data?DungeonEditor.decode(data.payload,c.map,site):null;
+    const pinned=edition(c,{edition:draft});
+    const state=create(pinned.map,pinned.enc,draft?.start||SCENES[site].start);
+    if(draft){state.edition=draft;state.editionNumber=data.revision}
+    if(current(c))tx.set(ref,pack(state,1));
+   }
   });
   if(!current(c))return;
   host(c);
@@ -1391,7 +1412,7 @@ async function open(){
    if(!current(c)||doc.metadata.hasPendingWrites||doc.metadata.fromCache)return;
    if(!doc.exists){c.message='Waiting for the party leader to open this site.';render(c);return}
    const v=doc.data();if(v.revision<=c.rev)return;
-   c.rev=v.revision;c.state=JSON.parse(v.payload);
+   c.rev=v.revision;c.state=JSON.parse(v.payload);Object.assign(c,edition(c,c.state));
    const h=member(c.state,id),r=c.state.reply;
    if(c.pending)c.message=r?.token!==c.pending?'Party moved first. Please retry.':r.error||'';
    c.pending=null;
@@ -1424,7 +1445,7 @@ function render(c){
  const prev=d.querySelector('.d2view'),scroll=prev&&[prev.scrollLeft,prev.scrollTop];
  const title=SCENES[c.site].name;
  const action=(k,label,id='',off=false)=>btn(k,label,id,!!lock||off);
- let html='<header><b>'+ESC(title)+' · Shared expedition</b><span>'+ESC(s?level(c.map,s).name:'Party')+'</span>'+
+ let html='<header><b>'+ESC(title)+' · Shared expedition'+(s?.editionNumber?' · v'+Number(s.editionNumber):'')+'</b><span>'+ESC(s?level(c.map,s).name:'Party')+'</span>'+
   (h?.active&&!c.blocked?btn('pause',c.paused?'Resume':'Pause view'):btn('close','Close'))+'</header>';
  if(c.paused){d.innerHTML=html+'<p>Your character stays in the expedition. Play continues for everyone. Resume to act or leave.</p>';return}
  if(!s){d.innerHTML=html+'<p>'+ESC(c.message||'Waiting for the leader…')+'</p>';return}
@@ -1682,5 +1703,5 @@ function click(c,e){
  if(k==='magic')return send(c,{kind:'cast',target:id,spell:'magic missile'});
  send(c,{kind:k,target:k==='door'?Number(id):id});
 }
-root.SharedDungeon={open,resume,stop,sites};
+root.SharedDungeon={open,resume,stop,sites,geometry:{paths,barriers,clear,closed,middle,doorKey}};
 })(globalThis);

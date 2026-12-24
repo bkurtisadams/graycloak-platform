@@ -584,7 +584,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103400">
-<script src="adnd-shared-dungeon.js?v=1103400"></script>
+<script src="adnd-shared-dungeon.js?v=1103500"></script>
+<link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103500">
+<script src="adnd-dungeon-editor.js?v=1103500"></script>
 <script src="adnd-party.js?v=192200"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -1058,7 +1060,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.80.0';
+window.GCC_VERSION='adnd-game v0.81.0';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -8367,7 +8369,8 @@ function gmWin(tab){
     foot='<div class="win-f">Resurrection: pick a dead character in the lobby.<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }else if(T==='world'){
     const opts=Object.entries(SCENES).flatMap(([k,s])=>s.levelNames?Object.entries(s.levelNames).map(([l,n])=>[k+'|'+l,s.name+' · '+n]):[[k+'|',s.name]]);
-    body='<div class="cat">TELEPORT</div><div class="row"><span class="nm">Click anywhere on this map to appear there</span><button class="buy" id="gm-tp"'+(CB?' disabled':'')+'>Teleport</button></div>'+
+    body='<div class="cat">SHARED DUNGEONS</div><div class="row"><span class="nm">Moathouse and Abbey · edit, test and publish</span><button class="buy" id="gm-dungeon-editor"'+(CB?' disabled':'')+'>Dungeon editor</button></div>'+
+      '<div class="cat">TELEPORT</div><div class="row"><span class="nm">Click anywhere on this map to appear there</span><button class="buy" id="gm-tp"'+(CB?' disabled':'')+'>Teleport</button></div>'+
       '<div class="row"><span class="nm">Go to</span><select id="gm-scene" class="gm-in" style="width:220px">'+opts.map(([v,n])=>'<option value="'+ESC(v)+'"'+(v===SC+'|'+(LV||'')?' selected':'')+'>'+ESC(n)+'</option>').join('')+'</select><button class="buy" id="gm-jump"'+(CB?' disabled':'')+'>Go</button></div>'+
       '<div class="cat">TIME</div><div class="row"><span class="nm">Move the clock on (no healing)</span><input id="gm-hrs" class="gm-in" type="number" min="1" value="8" style="width:64px"><select id="gm-unit" class="gm-in"><option value="60">hours</option><option value="1440">days</option></select><button class="buy" id="gm-time">Advance</button></div>'+
       lightingTools()+
@@ -8413,6 +8416,7 @@ function gmWin(tab){
     if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
   }
   if(T==='world'){
+    W('gm-dungeon-editor').onclick=()=>DungeonEditor.open();
     bindLighting();
     W('gm-tp').onclick=()=>{if(CB)return;gmTeleport=true;closeWin();$('hint').textContent='GM teleport: click where you want to appear · Esc cancels';toast('Click the map to teleport.');};
     W('gm-jump').onclick=async()=>{if(CB)return;const [sc,lv]=W('gm-scene').value.split('|');closeWin();await gmJump(sc,lv||null);};

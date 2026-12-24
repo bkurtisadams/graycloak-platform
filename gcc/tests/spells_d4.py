@@ -1,4 +1,4 @@
-"""D9 spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D10 editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 """
 
@@ -7,6 +7,7 @@ import os, sys, threading, json, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
+editor = "--editor" in sys.argv
 martial = "--martial" in sys.argv
 sdk = Path(os.environ["D2_SDK"])
 base = "http://127.0.0.1:8061/"
@@ -70,7 +71,9 @@ def profile(uid):
 
 server = ThreadingHTTPServer(("127.0.0.1", 8061), Serve)
 threading.Thread(target=server.serve_forever, daemon=True).start()
-seed("", {"ownerUid": "gm", "name": "Greyhawk", "system": "add1e"})
+seed(
+    "", {"ownerUid": "fresh" if editor else "gm", "name": "Greyhawk", "system": "add1e"}
+)
 seed("/players/fresh", {"charId": "Nera"})
 seed("/players/bob", {"charId": "Bryn"})
 with sync_playwright() as pw:
@@ -163,6 +166,88 @@ with sync_playwright() as pw:
             assert p.evaluate("!CUR.canPrepare")
             print("PASS preparation", pc, choice)
             p.evaluate("async()=>{closeWin();await loadScene('moathouse')}")
+        if editor:
+            f.evaluate("localStorage.setItem(GM_KEY,'1');gmWin('world')")
+            f.click("#gm-dungeon-editor")
+            f.wait_for_selector("#de-floor")
+
+            def command(name):
+                f.click('#d10 [data-cmd="' + name + '"]', timeout=5500)
+
+            def point(x, y):
+                r = f.locator("#d10 canvas").bounding_box()
+                f.mouse.click(
+                    r["x"] + x * r["width"] / 52, r["y"] + y * r["height"] / 42
+                )
+
+            print("editor", f.inner_text("#de-msg"))
+            f.select_option("#de-site", "abbey")
+            f.wait_for_function(
+                "document.querySelector('#de-floor').value==='abbey' && document.querySelector('#d10 canvas').width===1008"
+            )
+            command("check")
+            assert "1 error" in f.inner_text("#de-msg")
+            command("pick-1")
+            command("move")
+            r = f.locator("#d10 canvas").bounding_box()
+            f.mouse.click(
+                r["x"] + 15.5 * r["width"] / 28, r["y"] + 7.5 * r["height"] / 38
+            )
+            command("check")
+            assert "0 errors" in f.inner_text("#de-msg")
+            print("PASS Abbey placement warning and correction")
+            f.select_option("#de-site", "moathouse")
+            f.wait_for_function(
+                "document.querySelector('#de-floor').value==='1st-floor' && document.querySelector('#d10 canvas').width===1872"
+            )
+            command("note")
+            point(18.5, 36.5)
+            f.fill("#d10 textarea", "private note")
+            f.press("#d10 textarea", "Tab")
+            f.select_option("#de-floor", "2nd-floor")
+            command("monster")
+            point(20.5, 20.5)
+            command("undo")
+            command("redo")
+            f.select_option("#de-floor", "1st-floor")
+            command("pick-0")
+            f.fill("[data-field=intro]", "A ripple breaks the surface of the moat.")
+            f.press("[data-field=intro]", "Tab")
+            command("save")
+            command("exit")
+            f.evaluate("gmWin('world')")
+            f.click("#gm-dungeon-editor")
+            f.wait_for_selector("#de-floor")
+            command("pick-0")
+            assert "ripple" in f.input_value("[data-field=intro]")
+            command("test")
+            point(20.5, 36.5)
+            print("walk", f.inner_text("#de-msg"))
+            assert "Moved" in f.inner_text("#de-msg")
+            command("test")
+            command("check")
+            print("validation", f.inner_text("#de-msg"))
+            command("publish")
+            f.wait_for_function(
+                "document.querySelector('#de-msg').innerText.includes('Published v1')"
+            )
+            print("result", f.inner_text("#de-msg"))
+            assert "Published v1" in f.inner_text("#de-msg")
+            f.locator("#d10 summary").click()
+            command("loadVersion")
+            f.wait_for_function(
+                "document.querySelector('#de-msg').innerText.includes('Draft saved')"
+            )
+            print("PASS immutable history reload")
+            command("exit")
+            assert h.evaluate(
+                """async()=>{const ref=db.doc('campaigns/demo/dungeonEditions/moathouse'),x=(await ref.get()).data();
+            if(x.payload.includes('private note'))return false;
+            try{await ref.set({...x,revision:2,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});return false}catch(e){return e.code==='permission-denied'}}"""
+            )
+            print(
+                "PASS editor save, reopen, preview, publish, note privacy and denied player write"
+            )
         for p in [f, h]:
             p.evaluate("window.A=ADNDParty")
         pid = f.evaluate("A.form('demo',CUR._id,{card:ptyCard()})")
@@ -243,6 +328,22 @@ with sync_playwright() as pw:
             )
 
         assert view(f) == view(h)
+        if editor:
+            before = state()
+            assert any(
+                x["floor"] == "2nd-floor" and x["x"] == 20.5 and x["y"] == 20.5
+                for x in before["monsters"]
+            )
+            assert before["editionNumber"] == 1 and any(
+                "ripple" in x for x in before["log"]
+            )
+            f.evaluate(
+                """async()=>{const ref=db.doc('campaigns/demo/dungeonEditions/moathouse'),x=(await ref.get()).data();
+                const next={revision:2,payload:x.payload.replace('ripple','wave'),updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
+                await db.batch().set(ref,next).set(ref.collection('history').doc('2'),next).commit()}"""
+            )
+            assert state() == before
+            print("PASS edition 2 leaves active v1 encounter unchanged")
         print("PASS both boards and logs match at combat start")
 
         used = set()
@@ -472,6 +573,12 @@ with sync_playwright() as pw:
             if state()["battle"]:
                 break
         fight("bandits")
+        if editor:
+            assert (
+                state()["editionNumber"] == 1
+                and "ripple" in state()["edition"]["groups"][0]["intro"]
+            )
+            print("PASS v1 retained after combat and reconnect")
         if martial:
             print("maneuvers", used)
             spent = state()["heroes"][1]["ammoSpent"].get("arrow", 0)
