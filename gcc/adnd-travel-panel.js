@@ -268,6 +268,10 @@
     const warning=actorWarning?'<small role="status">Actor index needs attention. Original records retained. '+ESC(actorWarning)+'</small>':'';
     return warning+GCCCreatureSync.status()+directory.draw(own)+GCCAccess.draw(ESC)+group('others','Other players',rows||'<small>No other players in this party.</small>')+group('resources','Party resources',resources);
   }
+  const voyageInbox=window.GCCVoyageJournal?.mount({
+    tab:nav.querySelector('[data-page="journal"]'),main:body('journal'),refresh:render,
+    notice:text=>map?showToast(text):toast(text)
+  });
   function journal(){
     const c=map?who().find(c=>String(c._id)===active()):CUR;
     const goals=!map&&!window.GCCLocalPilot?.controls&&!CB?townGoals():[];
@@ -277,7 +281,7 @@
         (goal?'<div>'+ESC(townLabel(goal.p))+'</div><button type="button" class="tool" data-town-goal="'+ESC(id)+'">Show on map</button>':'')+'</div>';
     }).join('');
     const tools=(map||window.GCCLocalPilot?.controls)?cmd('history','Journey log')+cmd('wild','Field book & discoveries'):cmd('quests','Quest details')+cmd('journal-log','Full log');
-    return tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
+    return (voyageInbox?.html()||'')+tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
   }
   // The map editor without an active character still needs its toolbar gear.
   if(map)byId('btn-settings')?.remove();
@@ -562,6 +566,7 @@
   nav.oncontextmenu=e=>{if(e.target.dataset.page){e.preventDefault();toggle(e.target.dataset.page)}};
   function sync(){
     GCCAccess.watch(render);
+    voyageInbox?.sync(map||byId('world').classList.contains('on'));
     if(!active()||(!map&&!byId('world').classList.contains('on')))return;
     GCCCreatureSync.tick();
     if(!map)GCCCreatureScenes.refresh();
@@ -740,5 +745,6 @@
     });
     if(typeof GCCAuth!=='undefined')GCCAuth.onAuthChange?.(watchTraveller);
   }
+  if(voyageInbox)GCCLifecycle.manage(()=>{voyageInbox.sync(map||byId('world').classList.contains('on'));return voyageInbox.stop;});
   sync();if(!map&&byId('ct-body'))tracker(true);GCCLifecycle.every(sync,1100);
 })();

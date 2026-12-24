@@ -125,18 +125,25 @@
         root.GCCShipEconomy?.validate(body.asset,body.economy);
         known.set(id,JSON.stringify(body.economy?.purchases||{}));
         delete body.operators;
+        delete body.journalReaders;
+        delete body.pendingJournal;
+        if(info.journalReaders)body.journalReaders=info.journalReaders;
         if(info.operators)body.operators=info.operators;
         return { ...body, revision:info.revision, ownerIds:info.ownerIds };
       }
       throw Error('Incomplete ship record. Reload the ship.');
     }
     async function write(snapshot){
-      const { ownerIds, revision, operators, ...body }=snapshot;
+      const { ownerIds, revision, operators, journalReaders, pendingJournal, ...body }=snapshot;
       const {id,name,type}=body.asset;
       if (type!=='ship' || !name?.trim() || name.length>120 || (body.voyage && body.voyage.assetId!==id))
         throw Error('Invalid ship or voyage identity.');
       if (!Number.isSafeInteger(revision) || revision<0 || !Array.isArray(ownerIds) ||
           ownerIds.length>50 || !ownerIds.every(validId)) throw Error('Invalid revision or owners.');
+      const grants=Object.fromEntries(Object.entries(operators||{}).filter(([,pc])=>ownerIds.includes(pc)));
+      const readers=journalReaders?{...Object.fromEntries(Object.entries(journalReaders).filter(([,pc])=>ownerIds.includes(pc))),...grants}:grants;
+      if(pendingJournal && (pendingJournal.id!==body.lastReport?.id || !validId(pendingJournal.id)))
+        throw Error('Invalid voyage report.');
       const [ship,saved]=refs(id), next=revision+1, payload=JSON.stringify(body);
       if (new TextEncoder().encode(payload).length>900000) throw Error('Ship checkpoint too large. Local recovery copy retained.');
       check();
@@ -149,16 +156,25 @@
         check();
         if (revision===0 ? prior.exists : !prior.exists || prior.data().revision!==revision)
           throw Object.assign(Error(revision ? 'Another session saved this ship. Reload the server copy.' : 'Already registered. Load the existing ship.'),{code:'ship-conflict'});
+        const old=(buying||pendingJournal)?await tx.get(saved):null;
         if(buying){
-          const old=await tx.get(saved);
           const before=old.exists?JSON.parse(old.data().payload).economy?.purchases||{}:{};
           root.GCCShipEconomy.checkSupply(before,purchases,await stock(id,ids,tx));
           check();
         }
-        const grants=Object.fromEntries(Object.entries(operators||{}).filter(([,pc])=>ownerIds.includes(pc)));
+
         if(player && prior.exists && (prior.data().name!==name ||
           JSON.stringify(prior.data().ownerIds)!==JSON.stringify(ownerIds)))throw Error('Only the GM can change ownership.');
-        tx.set(ship,{...(operators?{operators:grants}:{}),...(body.setup?.ship||body.economy?{marketCounts:purchases}:{}),version:1,campaignId:campaign,shipId:id,name,card:card(body),ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});
+        // The report and completed voyage commit together. A second queued
+        // save for the same arrival must never overwrite a published report.
+        if(pendingJournal && (!old.exists||JSON.parse(old.data().payload).lastReport?.id!==pendingJournal.id)){
+          const report=JSON.stringify(pendingJournal);
+          if(new TextEncoder().encode(report).length>850000)throw Error('Voyage report exceeds the journal limit.');
+          tx.set(ship.collection('reports').doc(pendingJournal.id),{
+            revision:next,createdAt:stamp(),recipients:readers,payload:report
+          });
+        }
+        tx.set(ship,{...(journalReaders?{journalReaders:readers}:{}),...(operators?{operators:grants}:{}),...(body.setup?.ship||body.economy?{marketCounts:purchases}:{}),version:1,campaignId:campaign,shipId:id,name,card:card(body),ownerIds:[...new Set(ownerIds)],revision:next,updatedAt:stamp()});
         tx.set(saved,{revision:next,savedBy:uid,payload});
       });
       check();
@@ -340,6 +356,7 @@
         if (option) option.textContent=entry.name+' · r'+revision;
       }
       if (!pending){
+        delete data.pendingJournal;
         storage(recovery(),null);
         root.dispatchEvent(new CustomEvent('gcc:ship-saved'));
       }

@@ -143,3 +143,36 @@ test('mixed server revisions retry without a transaction and reject persistent m
   assert.equal((await store.read('ship1')).revision,2);
   assert.equal(reads,2);
 });
+
+test('a private report commits with the ship, excluding unrelated account grants and checkpoint data',async()=>{
+  const {repo,rows}=fixture(),db=repo();
+  const s={...vessel(),operators:{one:'val'},journalReaders:{two:'kris',three:'outsider'}};
+  s.revision=await db.write(s);
+  const route='Leukish → Dyvers';
+  const report={id:'trip1',ship:'Surprise',route,log:[{date:'7 Wealsun',events:['Arrived']}]};
+  Object.assign(s,{voyage:null,lastReport:{id:report.id,route},pendingJournal:report});
+  s.revision=await db.write(s);
+  const prefix='campaigns/a/ships/ship1',published=rows.get(prefix+'/reports/trip1');
+  assert.deepEqual(published.recipients,{one:'val',two:'kris'});
+  assert.deepEqual(JSON.parse(published.payload),report);
+  assert.equal(published.revision,s.revision);
+  assert.ok(!JSON.stringify(rows.get(prefix)).includes('Leukish'));
+  assert.equal((await db.read('ship1')).pendingJournal,undefined);
+  s.revision=await db.write(s);
+  assert.equal(rows.get(prefix+'/reports/trip1').revision,2);
+  s.pendingJournal={...report,id:'trip2'};
+  s.lastReport={id:'trip2'};
+  await assert.rejects(db.write({...s,revision:1}),{code:'ship-conflict'});
+  assert.equal(rows.has(prefix+'/reports/trip2'),false);
+  s.revision=await db.write(s);
+  assert.ok(rows.has(prefix+'/reports/trip2'));
+  assert.deepEqual(JSON.parse(rows.get(prefix+'/reports/trip1').payload),report);
+});
+test('existing operator-only records publish to the original owner accounts',async()=>{
+  const {repo,rows}=fixture(),db=repo();
+  const s={...vessel(),operators:{a:'kris',b:'val'}};
+  s.revision=await db.write(s);
+  const next={...s,voyage:null,lastReport:{id:'r'},pendingJournal:{id:'r'}};
+  await db.write(next);
+  assert.deepEqual(rows.get('campaigns/a/ships/ship1/reports/r').recipients,s.operators);
+});

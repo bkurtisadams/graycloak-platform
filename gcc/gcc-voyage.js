@@ -1,4 +1,4 @@
-// gcc-voyage.js v0.34.3 — Voyage V20, owned sloops and sailing watches
+// gcc-voyage.js v0.34.4 — Voyage V20, owned sloops and sailing watches
 // Stop at scheduled ports, preserve linked vessels, and pause for table combat.
 // v0.15.0: storm-day pipeline to Seafaring RAW.
 //   - Ship Sailing is its own Setup skill (was the Nav Skill roll).
@@ -278,7 +278,7 @@
 (function(){
   if (typeof window === 'undefined') return;
   const LOG = (...a) => console.log('[voyage]', ...a);
-  LOG('gcc-voyage.js v0.34.3 loaded');
+  LOG('gcc-voyage.js v0.34.4 loaded');
 
   // ── DATA ──────────────────────────────────────────────────────────────────
   const { SHIP_TEMPLATES, CREW_QUALITY_MOD, SHIP_QUALITY, WIND_EXPOSURE,
@@ -398,7 +398,7 @@
   const rollDN = (n,s) => { let t=0; for(let i=0;i<n;i++) t+=rollD(s); return t; };
   const uid = (prefix='id') => `${prefix}_${Math.random().toString(36).slice(2,8)}_${Date.now().toString(36)}`;
 
-  const VOYAGE_VERSION = '0.34.3';
+  const VOYAGE_VERSION = '0.34.4';
   const VOYAGE_STORAGE_KEY = 'gcc.voyage.state.v1';
   // Completed/discarded voyages: summary + condensed log + settlement.
   // Written by archiveVoyage() before state.voyage is nulled or replaced.
@@ -2836,7 +2836,7 @@
     const record=archiveVoyage(state.voyage, 'ended');
     if (!record) return setStatus('Archive failed. Voyage retained.', 'err');
     if(mmo && campaignShip){
-      // Only share a compact report. Keep the full archive on this device.
+      // Share a captain’s log, never the raw checkpoint or encounter state.
       const ship=GCCFleet.active;
       ship.tradeMiles=(ship.tradeMiles||0)+(state.voyage.distanceCovered||0);
       ship.unservicedMiles=state.voyage.unservicedMiles||0;
@@ -2845,6 +2845,10 @@
         port:record.endedAtPort||record.summary.currentPort,days:record.summary.days,
         miles:record.summary.distanceCovered,hull:state.voyage.hullCurrent,maximum:state.voyage.hullMax,
         balance:ship.economy?.treasuryGp??0,posted:record.settlement.posted.length,pending:pending.length};
+      ship.pendingJournal={...ship.lastReport,ship:ship.asset.name,
+        crew:state.voyage.crewAboard??null,lost:!!state.voyage.shipSank,
+        log:record.log.map(d=>({day:d.day,date:d.date,miles:d.miles,weather:d.weather,location:d.location,
+          events:d.events.filter(e=>!['watch','table','officer'].includes(e.type)).map(e=>e.text).filter(Boolean)}))};
       GCCFleet.active.availableAt=mmo.stamp(state.voyage.calendar,state.voyage.minute??480);
       state.panelEl.querySelector('#ve-schedule').checked=false;
       delete GCCFleet.active.setup.scheduled;
@@ -2861,9 +2865,13 @@
     renderRouteOverlay();
     renderVoyagePane();
     renderLog();
+    if(campaignShip && !await GCCFleet.flush()){
+      setStatus('Local archive saved. Private journal delivery failed. Check ship sync and Firestore rules.', 'err');
+      return;
+    }
     setStatus(pending.length
       ? `Voyage ended and archived — ${pending.length} settlement item${pending.length===1?'':'s'} archived unposted.`
-      : 'Voyage ended and archived.');
+      : campaignShip?'Voyage archived. Private captain’s report saved.':'Voyage ended and archived.');
   }
 
   // Divert: end the voyage early at the last visited port instead of the

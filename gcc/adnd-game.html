@@ -6731,6 +6731,12 @@ function openWin(kind,focusQuest=null){
   if(kind==='journal'||kind==='quests'||kind==='journal-log'){const Q=window.ADNDQuests,qt=kind==='quests'||(JW_TAB==='quests'&&kind!=='journal-log');JW_TAB=qt&&Q?'quests':'log';
     const tabs=Q?'<div class="win-tabs"><button data-jt="quests"'+(JW_TAB==='quests'?' class="on"':'')+'>Quests</button><button data-jt="log"'+(JW_TAB==='log'?' class="on"':'')+'>Log</button></div>':'';
     winShell('Journal',JW_TAB==='quests'?'Work '+(c.characterName||'you')+' has taken on':'Everything that has happened to '+(c.characterName||'you'),JW_TAB==='quests'?Q.journalBody():FEED.log.length?FEED.log.slice().reverse().join(''):'<div class="empty">Nothing recorded yet.</div>','',tabs,420);
+    if(window.GCCSidebar&&win.querySelector('.win-tabs')){
+      const voyages=document.createElement('button');
+      voyages.textContent='Voyages';
+      voyages.onclick=()=>{closeWin();GCCSidebar.select('journal');};
+      win.querySelector('.win-tabs').append(voyages);
+    }
     win.querySelectorAll('[data-jt]').forEach(b=>b.onclick=()=>{JW_TAB=b.dataset.jt;openWin(JW_TAB==='quests'?'quests':'journal-log');});
     win.querySelectorAll('[data-qmap]').forEach(b=>b.onclick=()=>openWin('map',b.dataset.qmap));
     win.querySelectorAll('[data-qx]').forEach(b=>b.onclick=()=>{Q.abandon(b.dataset.qx);openWin('quests');});return;}
@@ -8501,9 +8507,10 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-seafaring.js?v=5b33b4f2"></script>
 <script src="gcc-ports.js?v=42f6a2eb"></script>
 <script src="gcc-ship-economy.js?v=aea709e7"></script>
-<script src="gcc-campaign-ships.js?v=2e86cfbc"></script>
-<script src="adnd-ships.js?v=82e948ba"></script>
-<script src="adnd-travel-panel.js?v=d20a5572"></script>
+<script src="gcc-campaign-ships.js?v=1566c138"></script>
+<script src="adnd-ships.js?v=e53a5f66"></script>
+<script src="gcc-voyage-journal.js?v=14c40eb6"></script>
+<script src="adnd-travel-panel.js?v=f5c75dd5"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>

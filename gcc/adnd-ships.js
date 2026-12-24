@@ -131,6 +131,8 @@
       data?.voyage?.recovery?'Survivor report':'View loss & ledger'):
       contact?'Resolve encounter':data?.voyage?'Resume voyage':'Open Voyage';
     const names=s.ownerIds.map(ownerName).join(', ')||'Campaign';
+    const readers=Object.values(data?.journalReaders||data?.operators||{});
+    const missing=s.ownerIds.filter(id=>!readers.includes(id)).map(ownerName);
     show(btn('back','‹ All ships')+'<h3>'+esc(s.name)+'</h3>'+
       '<dl>'+line('Owners',names)+(c?line('Status',c.status)+line('Location',c.port)+
       line('Vessel',vessel(c.vessel)?.name||c.vessel||'Unspecified')+line('Captain',c.captain)+
@@ -146,6 +148,8 @@
       (data?'<dl>'+line('Treasury',books?books.treasuryGp.toLocaleString()+' gp':'Open trade to set up')+
         line('Hold',books?loads+' loads':'—')+line('Ledger',books?books.transactions.length+' entries':'—')+'</dl>'+
         (contact||lost?'':btn('trade','Trade &amp; ledger')):'')+
+      (manager&&missing.length?'<p>Missing journal access for '+esc(missing.join(', '))+'. Link their accounts under Edit ship &amp; owners before completing the voyage.</p>':'')+
+      (manager||(assigned&&s.journalReaders?.[ADNDParty.me()]===assigned)||maySail(s)?btn('reports','Private voyage journal'):'')+
       (data?.lastReport?report(data.lastReport):'')+
       (manager&&!lost&&!contact?btn('officers','Manage officers'):'')+
       (data?.roster?'<details><summary>Officers · '+(data.roster.enabled?'Roster checks':'Manual checks')+'</summary>'+
@@ -175,6 +179,8 @@
     const field=(key,label,def='')=>'<label>'+label+'<input name="'+key+'" maxlength="100" value="'+esc(officers[key]??def)+'"></label>';
     const grants=accounts.map((u,i)=>'<label class="ship-check"><input type="checkbox" name="grant" value="'+i+'" '+
       (data?.operators?.[u.uid]===u.pc?'checked':'')+'><span>'+esc(ownerName(u.pc))+' · '+esc(u.name)+'<br><small style="overflow-wrap:anywhere">'+esc(u.uid)+'</small></span></label>').join('');
+    const readers=accounts.map((u,i)=>'<label class="ship-check"><input type="checkbox" name="reader" value="'+i+'" '+
+      (data?.journalReaders?.[u.uid]===u.pc?'checked':'')+'><span>'+esc(ownerName(u.pc))+' · '+esc(u.name)+'<br><small style="overflow-wrap:anywhere">'+esc(u.uid)+'</small></span></label>').join('');
     const list=ports().map(p=>p.name);
     const port=asset?.location||'Verbobonc';
     if (asset && !restart && !list.includes(port)) list.unshift(port);
@@ -192,7 +198,8 @@
         '<small>Sailors count toward watches. Officers are separate. The sloop needs 10 for day sailing or 20 for day and night.</small></details>')+
       (create||restart||(!data.voyage&&!data.asset.voyageCondition?.shipSank)?'<label>Starting port<select name="port">'+list.map(n=>opt(n,n,n===port)).join('')+'</select></label>':'')+
       (restart?'':'<fieldset><legend>PC owners</legend>'+ (choices||'<small>No campaign PCs found. Add PCs to this campaign, then refresh Ships.</small>')+
-        '<small>Leave blank for campaign ownership.</small></fieldset><fieldset><legend>Operating access</legend><small>Verify the account ID and select the PC above. Grants control of sailing, cargo, treasury and ship records.</small>'+(grants||'<p>No assigned player accounts.</p>')+'</fieldset>')+
+        '<small>Leave blank for campaign ownership.</small></fieldset><fieldset><legend>Operating access</legend><small>Verify the account ID and select the PC above. Grants control of sailing, cargo, treasury and ship records.</small>'+(grants||'<p>No assigned player accounts.</p>')+'</fieldset>'+
+        '<fieldset><legend>Private voyage journal</legend><small>Operators receive reports automatically. Select additional owner accounts here for reports only. New access applies to future voyages.</small>'+(readers||'<p>No assigned player accounts.</p>')+'</fieldset>')+
       (create?'<small>Starts in port with a full hull. Any local voyage, cargo and accounts stay separate.</small>':'')+
       (!restart&&data?.deckHealth?.length&&!data.voyage?.pendingEncounter?
         '<fieldset><legend>Voyage HP</legend><small>Confirm healing here. Lower HP on the character sheet takes precedence.</small>'+
@@ -255,6 +262,9 @@
       if(!selected&&data.setup.ship==='sloop'&&!Number(data.setup.complement))throw Error('Enter the number of sailors aboard.');
       const chosen=f.getAll('grant').map(i=>accounts[Number(i)]);
       if(chosen.some(u=>!ids.includes(u.pc)))throw Error('Select the matching PC owner for each operating account.');
+      const recipients=f.getAll('reader').map(i=>accounts[Number(i)]);
+      if(recipients.some(u=>!ids.includes(u.pc)))throw Error('Select the matching PC owner for each journal account.');
+      data.journalReaders=Object.fromEntries([...recipients,...chosen].map(u=>[u.uid,u.pc]));
       data.operators=Object.fromEntries(chosen.map(u=>[u.uid,u.pc]));
     }
     await commit(data);
@@ -267,7 +277,7 @@
     if(token!==epoch||identity()!==key)return;
     data.revision=revision;
     fleet.syncSheet(data);
-    const s={shipId:data.asset.id,name:data.asset.name,operators:data.operators,ownerIds:data.ownerIds,revision,card:fleet.card(data)};
+    const s={shipId:data.asset.id,name:data.asset.name,operators:data.operators,journalReaders:data.journalReaders,ownerIds:data.ownerIds,revision,card:fleet.card(data)};
     ships=ships.filter(x=>x.shipId!==s.shipId).concat(s);
     sheet(s,data);notice('Saved to campaign.');
   }
@@ -308,6 +318,7 @@
     if(identity()!==key)return refresh();
     const a=b.dataset.shipAction;
     if(a==='refresh'||a==='back')return refresh();
+    if(a==='reports')return root.GCCSidebar?.select('journal');
     if(a==='ports')return portDirectory();
     if(a==='port')return portSheet(b.dataset.port);
     if(a==='view')return run(async token=>{

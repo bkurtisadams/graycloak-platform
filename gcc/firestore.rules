@@ -452,8 +452,9 @@ service cloud.firestore {
         }
         function shipRecord(rev) {
           let s = request.resource.data;
-          return s.keys().hasOnly(['version','campaignId','shipId','name','ownerIds','revision','updatedAt','card','operators','marketCounts'])
+          return s.keys().hasOnly(['version','campaignId','shipId','name','ownerIds','revision','updatedAt','card','operators','journalReaders','marketCounts'])
             && s.get('operators', {}) is map && s.get('operators', {}).size() <= 50
+            && s.get('journalReaders', {}) is map && s.get('journalReaders', {}).size() <= 50
             && s.get('marketCounts', {}) is map
             && (!('card' in s) || (s.card is map
               && s.card.keys().hasOnly(['port','captain','vessel','crew','speed','hull','status'])
@@ -473,6 +474,37 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['revision','card','updatedAt','marketCounts'])))
           && shipRecord(resource.data.revision + 1);
+        // V20.4. A player-editable assignment alone is never sufficient.
+        // Check both the GM grant today and the audience at publication.
+        function journalPC() {
+          let s = get(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)).data;
+          let pc = s.get('journalReaders', s.get('operators', {})).get(request.auth.uid, '');
+          return pc != '' && pc in s.ownerIds
+            && get(/databases/$(database)/documents/campaigns/$(campaignId)/players/$(request.auth.uid)).data.charId == pc
+            ? pc : '';
+        }
+        function publishesReport() {
+          let s = getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)).data;
+          let old = get(/databases/$(database)/documents/campaigns/$(campaignId)/ships/$(shipId)).data;
+          let r = request.resource.data;
+          return s.revision == old.revision + 1 && r.revision == s.revision
+            && r.keys().hasOnly(['revision','createdAt','recipients','payload'])
+            && r.createdAt == request.time && r.payload is string && r.payload.size() <= 850000
+            && r.recipients == s.get('journalReaders', s.get('operators', {}));
+        }
+        match /reports/{reportId} {
+          allow read: if isAuthed() && (managesShips() || (journalPC() != ''
+            && resource.data.recipients[request.auth.uid] == journalPC()));
+          allow create: if isAuthed() && (managesShips() || operatesShip()) && publishesReport();
+        }
+        match /reportReads/{reader} {
+          function ownReads() {
+            return isAuthed() && reader == request.auth.uid && (managesShips() || journalPC() != '');
+          }
+          allow get: if ownReads();
+          allow create, update: if ownReads() && request.resource.data.keys().hasOnly(['seen'])
+            && request.resource.data.seen is list && request.resource.data.seen.size() <= 10000;
+        }
         match /private/{slot} {
           allow get: if isAuthed() && slot == 'current' && (managesShips() || operatesShip());
           allow create, update: if isAuthed() && slot == 'current' && (managesShips() || operatesShip())
