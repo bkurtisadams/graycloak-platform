@@ -242,7 +242,7 @@ with sync_playwright() as pw:
                     key=dist,
                 )
                 move(p, dest["x"], dest["y"])
-                if not state()["battle"]["moved"]:
+                if next(x for x in state()["heroes"] if x["id"] == uid) == a:
                     click(p, "end")
                     settle(p)
             elif dist(t) <= 4.1:

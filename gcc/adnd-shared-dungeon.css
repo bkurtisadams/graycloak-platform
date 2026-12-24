@@ -39,3 +39,10 @@
 #d2 .d6rail span{border-radius:4px;background:#3e3020;color:#f4d6a4;min-height:3em}
 #d2 .d6rail [aria-current],#d2 button:is([data-d2=step],[data-d2=ready]):enabled{background:#ffd180;color:#241609}
 #d2 button:is([data-d2=step],[data-d2=ready]){width:100%;margin:8px 0}
+
+#d2 .d8plan{padding:10px;margin:6px 0;background:#2a2016;border:1px solid #85613d;border-radius:6px}
+#d2 .d8plan select{display:block;width:100%;min-width:0;padding:7px;margin:4px 0;color:#f6e2bf;background:#18140f;border:1px solid #846038;border-radius:4px;font:inherit}
+#d2 .d8plan details{margin:8px 0}
+#d2 .d8plan summary{color:#ffc974;cursor:pointer}
+#d2 .d8plan button,#d2 button[data-d2=execute]{width:100%;margin:3px 0;background:#f4c16a;color:#241609}
+#d2 .d8plan [hidden]{display:none}

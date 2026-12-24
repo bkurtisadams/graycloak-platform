@@ -1,4 +1,4 @@
-"""D7 spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D8 spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 """
 
@@ -7,6 +7,7 @@ import os, sys, threading, json, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
+martial = "--martial" in sys.argv
 sdk = Path(os.environ["D2_SDK"])
 base = "http://127.0.0.1:8061/"
 
@@ -103,6 +104,16 @@ with sync_playwright() as pw:
             p.wait_for_function(
                 "id=>!!window.GraycloakOSRIC3&&!!SPB&&joinedId()===id", arg=pc
             )
+            if martial:
+                p.evaluate(
+                    """async id=>{
+                const bow=id==='Bryn';
+                const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:'Fighter',level:'9',alignment:'Neutral',moveBase:'12"',hpMax:62,hpCurrent:62,str:18,int:12,wis:12,dex:17,con:16,cha:12,ac:5,acBase:5,acDexAdj:0,proficiencies:['Spear','Long Bow'],items:bow?[{name:'Arrows',qty:24,notes:'ammo',_id:'arrows'}]:[],weapons:[{name:bow?'Long Bow':'Spear'}],wealthGP:30};
+                saveChar(c);await enterWorld(id);await loadScene('moathouse')
+                }""",
+                    pc,
+                )
+                continue
             p.evaluate(
                 """async([id,cls])=>{
               const mu=id==='Nera',book=["Tenser's Floating Disc","Magic Missile","Read Magic","Shield","Sleep"];
@@ -169,7 +180,7 @@ with sync_playwright() as pw:
             p.wait_for_function("PTY.party?.roster.length===2")
             p.evaluate("ptyWin()")
             p.locator("#win [data-pty=delve]").first.click()
-            p.wait_for_selector("#d2 [data-d2=prepare]")
+            p.wait_for_selector("#d2 [data-d2=join]")
             print("before join", status(p)[:215])
             click(p, "join")
             p.wait_for_function(
@@ -197,12 +208,13 @@ with sync_playwright() as pw:
 
         move(f, 20.5, 33.5)
         print("move", state()["heroes"][0])
-        h.wait_for_selector("#d2 [data-d2=heal]:disabled")
-        assert "Out of reach" in h.inner_text("#d2 aside")
-        assert h.evaluate(
-            'memList(CUR).find(e=>nkey(e.name)==="cure light wounds").cast===0'
-        )
-        print("PASS distant heal disabled without spending a spell")
+        if not martial:
+            h.wait_for_selector("#d2 [data-d2=heal]:disabled")
+            assert "Out of reach" in h.inner_text("#d2 aside")
+            assert h.evaluate(
+                'memList(CUR).find(e=>nkey(e.name)==="cure light wounds").cast===0'
+            )
+            print("PASS distant heal disabled without spending a spell")
         move(h, 20.5, 34.5)
         if not state()["battle"]:
             move(f, 21.5, 33.5)
@@ -225,6 +237,8 @@ with sync_playwright() as pw:
 
         assert view(f) == view(h)
         print("PASS both boards and logs match at combat start")
+
+        used = set()
 
         def fight(group):
             reloaded = False
@@ -250,13 +264,66 @@ with sync_playwright() as pw:
                 def select(t):
                     p.locator('#d2 aside [data-id="' + t["id"] + '"]').first.click()
 
+                if stage == "declare" and martial:
+                    options = p.locator("#d8choice option").evaluate_all(
+                        "xs=>xs.map(x=>x.value)"
+                    )
+                    choices = (
+                        ["shoot", "wait"]
+                        if p == h
+                        else (
+                            ["set", "heroic", "charge", "melee"]
+                            if group == "bandits"
+                            else ["charge", "heroic", "parry", "melee"]
+                        )
+                    )
+                    key = next(
+                        (
+                            k
+                            for k in choices
+                            if k in options and (k not in used or k == "shoot")
+                        ),
+                        "melee",
+                    )
+                    p.select_option("#d8choice", key)
+                    if key in ["charge", "shoot"]:
+                        if key == "charge":
+                            p.select_option("#d8target", foes[0]["id"])
+                        p.locator("#d8alt summary").click()
+                        p.select_option("#d8when", "blocked")
+                        p.select_option("#d8then", "melee")
+                    click(p, "plan")
+                    settle(p)
+                    if (
+                        state()["battle"].get("phase") == "declare"
+                        and state()["battle"]["queue"][0] == uid
+                    ):
+                        print("unavailable", status(p)[:120])
+                        click(p, "ready")
+                        settle(p)
+                    else:
+                        used.add(key)
+                    continue
+                if stage == "act" and p.locator("[data-d2=execute]:enabled").count():
+                    click(p, "execute")
+                    settle(p)
+                    if (
+                        state()["battle"]
+                        and state()["battle"]["phase"] == "act"
+                        and state()["battle"]["queue"][0] == uid
+                        and state()["battle"]["seg"] == bt["seg"]
+                        and state()["battle"]["round"] == bt["round"]
+                    ):
+                        click(p, "end")
+                        settle(p)
+                    continue
                 if stage == "step":
                     assert p.locator(".d6rail [aria-current]").inner_text().split()[
                         0
                     ] == str(bt["seg"])
                     assert other.locator("[data-d2=step]").is_disabled()
                     if not reloaded and (
-                        bt["round"] == 0 or bt["partyCasts"] or bt["casts"]
+                        martial or bt["round"] == 0 or bt["partyCasts"] or bt["casts"]
                     ):
                         h.reload(wait_until="domcontentloaded")
                         h.wait_for_function(
@@ -356,9 +423,10 @@ with sync_playwright() as pw:
                     elif not bt["moved"] and dist(t) > 4.2:
                         for dx, dy in ((0, 1), (1, 0), (-1, 0), (0, -1), (1, 1)):
                             move(p, t["x"] + dx, t["y"] + dy)
-                            if state()["battle"]["moved"]:
+                            fresh = state()
+                            if next(x for x in fresh["heroes"] if x["id"] == uid) != a:
                                 break
-                        if not state()["battle"]["moved"]:
+                        else:
                             click(p, "guard")
                     else:
                         click(p, "guard")
@@ -367,7 +435,7 @@ with sync_playwright() as pw:
             assert not state()["battle"] and all(
                 m["hp"] == 0 for m in state()["monsters"] if m["group"] == group
             )
-            assert reloaded and view(h) == view(f)
+            assert (reloaded or martial) and view(h) == view(f)
             print(
                 "PASS",
                 group,
@@ -382,6 +450,12 @@ with sync_playwright() as pw:
             if state()["battle"]:
                 break
         fight("bandits")
+        if martial:
+            print("maneuvers", used)
+            spent = state()["heroes"][1]["ammoSpent"].get("arrow", 0)
+            print("arrows",spent,h.evaluate("ammoCount('arrow')"))
+            assert spent and h.evaluate("ammoCount('arrow')") == 24 - spent
+            print("PASS arrow receipts", spent)
         for page, actor in zip((f, h), state()["heroes"]):
             for k, n in actor["spent"].items():
                 assert (
