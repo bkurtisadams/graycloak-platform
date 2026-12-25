@@ -3,13 +3,14 @@
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { arrive, root, cid } from "./support/expedition.mjs";
+import { arrive, root, cid, playBattle } from "./support/expedition.mjs";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || chromium.executablePath(),
 });
 const base = new URL("../../../", import.meta.url);
-const { g, fid } = await arrive({ multi: true, seed: 7 });
+const trip = await arrive({ multi: true, seed: 7 });
+const { g, fid, players, bob, go, walk } = trip;
 const path = root + "/fights/" + fid;
 const header = () => g.read(path);
 const pages = new Map(),
@@ -112,9 +113,49 @@ try {
   await synced(phone);
   assert.equal(header().rev, before + 1);
   assert.deepEqual(header().waitingOn, ["bob"]);
+  const publish = async () => {
+    for (const [uid, p] of pages) await p.evaluate((d) => window.updateDocs(d), records(uid));
+  };
+  const scene = async (name, selector) => {
+    for (const page of pages.values()) {
+      await page
+        .locator('body[data-scene="' + name + '"] ' + selector)
+        .first()
+        .waitFor({ state: "visible" });
+    }
+  };
+  await scene("combat", "#map");
+  try {
+    await playBattle(trip);
+    await publish();
+    await scene("aftermath", "#step");
+    await desktop.locator("#step").click();
+    await scene("delve", "#dvSvg");
+    assert.equal(g.read(root).live, null);
+  } finally {
+    players.forEach((p) => p.api.closeFight());
+  }
+  await go("delveEnd");
+  g.setDice(2);
+  await go("delveDoor", { at: { x: 8, y: 1 }, act: "force" });
+  await walk(1);
+  await go("delveLeave");
+  await publish();
+  await scene("wilderness", "#wHexSvg");
+  await go("move", {
+    path: [
+      { q: 1, r: -1 },
+      { q: 0, r: 0 },
+    ],
+  });
+  await go("enter", { place: "Langstead" });
+  await publish();
+  await scene("settlement", ".vgscene");
+  await phone.reload();
+  await scene("settlement", ".vgscene");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS desktop initiative → offline phone → reconnect → phone submits → desktop sees handoff → reload",
+    "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → aftermath → dungeon → wilderness → town → reload",
   );
 } finally {
   if (errors.length) console.error(errors);

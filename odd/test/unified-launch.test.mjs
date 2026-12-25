@@ -46,11 +46,9 @@ test("signing out stops the watchers and the presence heartbeat, then goes back 
 
 test("the referee and the players get the same stage: the scene, with a player's onboarding cards first", () => {
   const code = body("renderLobbyStage");
-  before(code, "if (PLAYER && renderPlayerOnboarding(el, g, uid))", "lobby.view = defaultScene(uid)", "a player's welcome and first roll come before the scene");
-  assert.match(code, /if \(lobby\.view\) \{ renderWorldStage\(el, g, uid\); return; \}/, "both roles see the scene");
-  assert.match(code, /if \(lobby\.view\?\.dungeon && !PLAYER\)/, "a dungeon draft is the referee's alone");
-  assert.match(body("defaultScene"), /if \(!PLAYER && !mine\.length\) return \{ id: null/, "a referee with no characters of his own opens on the kingdom map");
-  assert.match(body("defaultScene"), /c\.owner === uid/, "a referee's own characters, by owner, not every character he may see");
+  before(code,"resolveGameplay()", "renderPlayerOnboarding(el,g,uid)", "resolve campaign navigation before drawing");
+  before(code,"renderPlayerOnboarding(el,g,uid)", "renderWorldStage(el,g,uid)", "finish onboarding before drawing a location");
+  assert.match(code,/case "editor": renderDungeonStage/);
 });
 
 test("the sidebar is five tabs, Fights folded into the Tracker (approved mockup 18 Nov 2026)", () => {
@@ -62,9 +60,8 @@ test("the sidebar is five tabs, Fights folded into the Tracker (approved mockup 
 });
 
 test("a character underground is shown the level, and the party at the ruin can go down (pass 18)", () => {
-  assert.match(body("renderLobbyStage"), /if \(lobby\.view\?\.delve\) \{ renderDelveStage\(el, g, uid\); return; \}/);
-  assert.match(body("openWorld"), /if \(c\?\.under\) \{ openDelve\(c\.under\.lid, id\); return; \}/);
-  assert.match(body("defaultScene"), /if \(pick\?\.under\)/);
+  assert.match(body("renderLobbyStage"), /case "delve": renderDelveStage/);
+  assert.doesNotMatch(body("renderDelveStage"), /openWorld\(here/,"drawing a level cannot recursively switch scenes");
   assert.match(body("partyBarHtml"), /id="pbEnter"/);
   assert.match(body("sceneAt"), /kind: "dungeon"[\s\S]*kind: "village"/, "a hex's scene: an open dungeon level, or a settlement");
   // v1.572.00: the village's markup lives in village-ui.mjs; the referee looking in leaves by the map's button, a party by the dock's

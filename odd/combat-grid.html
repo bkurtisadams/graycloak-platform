@@ -1236,6 +1236,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
       <label for="seed">Seed</label>
       <input id="seed" type="number" value="1974" style="width:6em">
       <button id="start" class="primary">Start fight</button>
+      <button id="returnToScene" type="button" hidden>Back to exploration</button>
     </div>
     <div class="bar" id="onlineBar">
       <label for="playMode">Play</label>
@@ -1297,7 +1298,8 @@ import {
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1000.12";
-import { connectOnline } from "./online.mjs?v=1.1000.15";
+import { connectOnline } from "./online.mjs";
+import { gameplay } from "./gameplay.mjs?v=1.1038.03";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
@@ -1907,7 +1909,8 @@ function adoptView(v) {
 const wideTable=window.matchMedia("(min-width:1001px)");
 const TABLE = new URLSearchParams(location.search).has("c");
 if (TABLE) { document.body.classList.add("table"); const ph = document.querySelector("#log .empty"); if (ph) ph.textContent = "Nothing said yet."; } else document.title = "OD&D combat tester"; // a player's table has no Setup: setTableRole hides it once the role is known
-const table = { cid: new URLSearchParams(location.search).get("c") ?? "", chars: [], folders: [], adSearch: "", adSort: (() => { try { return localStorage.getItem("odd.adSort") || "name"; } catch { return "name"; } })(), adClosed: (() => { try { return new Set(JSON.parse(localStorage.getItem("odd.adClosed") || "[]")); } catch { return new Set(); } })(), game: null, presence: {}, fights: null, menuFor: null, setup: false, lobbyChat: null, here: null };
+const play = gameplay(()=>sessionStorage);
+const table = { get setup(){return play.setup;}, set setup(value){play.setup=value;}, cid: new URLSearchParams(location.search).get("c") ?? "", chars: [], folders: [], adSearch: "", adSort: (() => { try { return localStorage.getItem("odd.adSort") || "name"; } catch { return "name"; } })(), adClosed: (() => { try { return new Set(JSON.parse(localStorage.getItem("odd.adClosed") || "[]")); } catch { return new Set(); } })(), game: null, presence: {}, fights: null, menuFor: null, setup: false, lobbyChat: null, here: null };
 const isRefOf = (g, uid) => !!g && !!uid && (g.refereeUid === uid || (g.referees ?? []).includes(uid));
 const ONLINE_MS = 3 * 60 * 1000;
 const seenAgo = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 2880 ? "yesterday" : `${Math.round(m / 1440)} days ago`; };
@@ -2029,12 +2032,20 @@ function stopTable() {
 }
 /** Promoted or demoted while the page is open: the role, its watchers, the fights list, the chat and any open fight all switch in place. */
 function changeTableRole(player) {
-  const api = online.api, fid = api?.fight?.fid ?? null;
+  const api = online.api, fid = table.game?.live?.fid ?? null;
+  play.scope(table.cid,meUid(),player);
+  // Never reuse a referee's maps or outstanding reads under a new role.
+  clearTimeout(partiesTimer); clearTimeout(delveTimer);
+  Object.assign(world,{loaded:false,full:false,hexes:{},known:null,places:{},parties:[],dungeons:{},vb:null,error:"",msg:""});
+  Object.assign(dungeon,{lid:null,level:null,loaded:false,editing:false});
+  Object.assign(delve,{lid:null,view:null,request:delve.request+1,vb:null,userVb:false});
+  lobby.editing=null; lobby.afterFid=null;
+  if(api.fight)api.closeFight();
   setTableRole(player);
   table.chars = []; table.charsLoaded = false; table.fights = null;
   startTableWatchers();
   stopLobbyChat();
-  if (fid) { api.closeFight(); $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true; openOnline(table.cid, fid); }
+  if (fid) { $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true; openOnline(table.cid, fid); }
   loadTableFights();
 }
 async function loadTableFights() { try { table.fights = await online.api.listFightsOf(table.cid, PLAYER); } catch { table.fights = []; } if (sbTab === "tracker") renderTracker(); renderLobbyStage(); }
@@ -2231,6 +2242,7 @@ function leaveFight() {
   $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true;
   refreshOpenSheet(); loadTableFights();
   if (lobby.view?.delve) loadDelve(true);
+  else if (world.loaded) loadWorld(true);
 }
 /** Keep a referee who watched a completed delve fight on its exploration level. */
 function refereeDelveReturn(player, header, fight, scene, figures) {
@@ -2285,12 +2297,45 @@ function renderPresence() {
 }
 /** The stage between fights: who's here and what's next (and, for the referee, a way into Setup). */
 /* ---------- pass 5: the stage between fights is the player's page (approved mockups 21 Oct 2026) ---------- */
-const lobby = { welcome: new URLSearchParams(location.search).has("welcome"), busy: false, error: "", editing: null, rolling: false, colour: null };
+// Existing controls edit scene-local fields (door, zoom, trade selection).
+// The navigation controller alone owns the active scene and preferred actor.
+const lobby = {
+  get view(){return play.view;}, set view(value){play.select(value);},
+  get lastChar(){return play.preferred;}, set lastChar(id){play.prefer(id);},
+  welcome: new URLSearchParams(location.search).has("welcome"), busy: false, error: "", editing: null, rolling: false, colour: null };
 const clsAbbr = (c) => (rs.CLASS_LABEL[c.cls] ?? "").split(/[\s-]+/).map((w) => w[0]).join("");
 const myChars = (uid) => table.chars.filter((c) => rs.levelOf(c, uid) >= rs.OWNERSHIP.OWNER);
+function resolveGameplay() {
+  const uid=meUid(), fight=online.api?.fight;
+  const own=fight && online.viewed ? myFigs().filter(f=>f.charId) : [];
+  const active=own.find(f=>f.id===state.selected) ?? own.find(f=>f.charId===lobby.view?.id) ?? own[0];
+  const previous=play.current;
+  const scene=play.resolve({
+    cid:table.cid,uid,player:PLAYER,loaded:table.charsLoaded,chars:table.chars,
+    mine:myChars(uid),assigned:table.game?.people?.[uid]?.character,
+    live:fight?.fid ?? table.game?.live?.fid,welcome:lobby.welcome,editing:lobby.editing,
+    home:world.home,combatActor:active?.charId,over:!!fight && online.viewed && state.phase==="over"
+  });
+  document.body.dataset.scene=scene.mode;
+  if (previous?.screen==="delve" && scene.screen!=="delve") {
+    clearTimeout(delveTimer);
+    ++delve.request;
+    delve.view=null;
+    delve.error=delve.msg="";
+  }
+  if (scene.screen==="wilderness" && previous && !previous.fightId &&
+      (previous.actorId!==scene.actorId || previous.screen!=="wilderness")) world.vb=null;
+  if(scene.screen==="delve" && delve.lid!==scene.level){
+    clearTimeout(delveTimer);
+    Object.assign(delve,{lid:scene.level,view:null,vb:null,userVb:false,error:"",msg:"",request:delve.request+1});
+  }
+  return scene;
+}
 function renderLobbyStage() {
   const el = $("#lobbyStage"); if (!el) return;
-  const g = table.game, show = TABLE && !!g && !online.api?.fight && !table.setup;
+  const g = table.game, scene=TABLE && g ? resolveGameplay() : null;
+  const show=!!scene && !scene.fightId && scene.screen!=="setup";
+  $("#returnToScene").hidden=scene?.screen!=="setup";
   el.hidden = !show; document.body.classList.toggle("lobby", show);
   if(show) document.body.classList.remove("od-battle","od-loss","od-escaped");
   showAftermath(show);
@@ -2299,12 +2344,16 @@ function renderLobbyStage() {
   renderKeyDialog();
   if (!show) { if (TABLE && online.api?.fight) setCrumb(["The Westmark", (table.fights ?? []).find((f) => f.fid === online.api.fight.fid)?.title || "the fight"]); return; }
   const uid = meUid();
-  if (PLAYER && renderPlayerOnboarding(el, g, uid)) { setCrumb(["The Westmark"]); return; } // the welcome card, the first roll, a draft being finished: cards before the scene
-  if (PLAYER && lobby.view?.id && charOf(lobby.view.id)?.doing==="dead") lobby.view=null;
-  if (!lobby.view) lobby.view = defaultScene(uid);
-  if (lobby.view?.delve) { renderDelveStage(el, g, uid); return; }
-  if (lobby.view?.dungeon && !PLAYER) { renderDungeonStage(el, g, uid); return; }
-  if (lobby.view) { renderWorldStage(el, g, uid); return; }
+  if (PLAYER && ["welcome","loading","creation"].includes(scene.screen) && renderPlayerOnboarding(el,g,uid)) {
+    setCrumb(["The Westmark"]); return;
+  }
+  switch(scene.screen){
+    case "loading": el.textContent="Loading characters…"; return;
+    case "delve": renderDelveStage(el,g,uid); return;
+    case "editor": renderDungeonStage(el,g,uid); return;
+    case "settlement":
+    case "wilderness": renderWorldStage(el,g,uid); return;
+  }
   renderBoard(el, g, uid, !PLAYER); // no scene to show (a player with nothing on the map): the board
 }
 /** A referee can finish adjudicating the fight, then roll for their own fallen character. */
@@ -2330,14 +2379,6 @@ function renderRefereeReplacement(show) {
   };
 }
 /** The scene the stage opens on: the referee's kingdom map; a player's selected (or first) character's scene. */
-function defaultScene(uid) {
-  if (!PLAYER && !table.charsLoaded) return null; // the referee's own characters decide his first scene: wait for the roster
-  const mine = (PLAYER ? myChars(uid) : table.chars.filter((c) => c.owner === uid)).filter((c) => c.status === "ready" && c.doing !== "dead");
-  if (!PLAYER && !mine.length) return { id: null, at: null, dest: null, who: null }; // a referee with characters of his own opens on them, as a player does (6 Dec 2026)
-  const pick = mine.find((c) => c.id === lobby.lastChar) ?? mine[0];
-  if (pick?.under) { if (delve.lid !== pick.under.lid) Object.assign(delve, { lid: pick.under.lid, view: null, vb: null, userVb: false }); return { delve: pick.under.lid, id: pick.id }; }
-  return pick ? { id: pick.id, at: null, dest: null, who: null } : null;
-}
 /** The breadcrumb in the header. */
 function setCrumb(parts) {
   const el = $("#crumb"); if (!el) return;
@@ -2355,7 +2396,7 @@ const DAY_MS = 86400000;
 const campDay = (g = table.game) => (g?.clock ? g.clock.day + Math.max(0, Math.floor((Date.now() - g.clock.at) / DAY_MS)) : g?.day ?? 1);
 const charDay = (c) => (c.day == null ? campDay() : !c.under && (c.doing === "road" || c.doing === "encounter") ? c.day : Math.max(c.day, campDay()));
 function playedChar() {
-  const inFight = online.api?.fight && state.phase !== "setup" ? myFigs().find((f) => f.charId)?.charId : null;
+  const inFight = online.api?.fight && state.phase !== "setup" ? play.current?.actorId : null;
   const id = inFight ?? lobby.view?.id ?? (PLAYER ? lobby.lastChar : null), pc = id ? charOf(id) : null;
   return pc && pc.status === "ready" ? pc : null;
 }
@@ -2539,7 +2580,7 @@ function openFightForEncounter(ch) {
   if (m && e.underground) count = Math.max(0, Math.min(60, Math.trunc(Number(e.number)) || 0)); // underground the number is set on the meeting already
   else if (m) { const n = prompt(`How many ${kind} come to the fight? Book II says ${m.reference?.numberAppearing ?? "?"}; the dice said ${e.number ?? "?"}.`, String(Math.min(e.number ?? 6, 20))); if (n == null) return; count = Math.max(0, Math.min(60, Math.trunc(Number(n)) || 0)); }
   else if (!e.band) alert(`${kind} isn't in the monster list yet: the party is set up on side A, add side B yourself.`);
-  lobby.view = null; table.setup = true;
+  table.setup = true;
   $("#layout").value = "open"; $("#layout").dispatchEvent(new Event("change"));
   resetFight(); state.figures = []; state.nextId = 1; state.outdoors = !e.underground; // Book III's 90-foot pursuit leash is the underworld's
   for (const c of party) { const f = rs.toFigure(c, { id: state.nextId++, side: "A" }); if (c.owner && !isRefOf(table.game, c.owner)) f.playerUid = c.owner; state.figures.push(f); }
@@ -2599,9 +2640,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1000.15";
+const BUILD = "v1.1038.03";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1000.15";
+const SERVER_NEEDED = "v1.1038.03";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -2616,10 +2657,13 @@ function renderVersion() {
 }
 renderVersion();
 async function loadWorld(force = false) {
-  if (world.loading || (world.loaded && !force)) return;
+  if (world.loading) { if(force) world.reloadPending=true; return; }
+  if (world.loaded && !force) return;
+  const role=PLAYER;
   world.loading = true; renderLobbyStage();
   const r = await online.api.world("map", table.cid);
   world.loading = false;
+  if(world.reloadPending || role!==PLAYER){world.reloadPending=false;return loadWorld(true);}
   if (r.ok) { world.loaded = true; world.hexes = r.hexes ?? {}; world.known = r.known ?? null; world.places = r.places ?? {}; world.home = r.home ?? "Langstead"; world.full = !!r.full; world.laidOut = r.laidOut !== false; world.rumours = r.rumours ?? {}; world.loyalty = r.loyalty ?? null; world.defaults = r.defaults ?? {}; world.dungeons = r.dungeons ?? {}; world.parties = r.parties ?? []; world.server = r.server ?? null; world.error = ""; }
   else world.error = r.error ?? "Couldn't load the map.";
   renderVersion();
@@ -2627,12 +2671,9 @@ async function loadWorld(force = false) {
   if (sbTab === "party") renderRoster();
 }
 function openWorld(id, place = null) {
-  const c = id ? charOf(id) : null;
-  if (c?.under) { openDelve(c.under.lid, id); return; } // he is underground: his scene is the level
-  if (id) lobby.lastChar = id;
   lobby.view = { id, place, at: null, dest: null, who: null }; // village or road: decided from the character each time it draws; a place with no character is the referee looking in
   lobby.error = ""; world.msg = "";
-  if (!world.loaded) loadWorld(); else renderLobbyStage();
+  renderLobbyStage();
 }
 async function worldOp(op, data) {
   world.busy = true; world.error = ""; renderLobbyStage();
@@ -2647,14 +2688,13 @@ async function worldOp(op, data) {
 const hexKeyOf = (c) => { const h = c.hex ?? world.places[world.home]; return h ? wl.key(h.q, h.r) : null; };
 function renderWorldStage(el, g, uid) {
   const v = lobby.view, c = v.id ? charOf(v.id) : null;
-  if (v.id && !c) { lobby.view = null; renderLobbyStage(); return; }
-  if (c?.under) { openDelve(c.under.lid, c.id); return; }
   if (!world.loaded) { el.innerHTML = `<div class="lcard"><h2>${esc(g.name ?? "The game")}</h2><div class="note">${world.error ? esc(world.error) : "Unrolling the map\u2026"}</div></div>`; if (!world.loading && !world.error) loadWorld(); return; }
-  // a character in town is shown the village; one on the road, the hex map; the referee, the hex map
-  v.kind = (c && c.doing === "town" && world.places[c.where ?? world.home]) || (!c && v.place && world.places[v.place]) ? "village" : "hex";
-  const placeName = v.kind === "village" ? (c ? (c.where ?? world.home) : v.place) : null;
+  const placeName=play.current.place;
+  if(placeName && !world.places[placeName]) {
+    el.textContent="Settlement unavailable. Check the map in Scenes."; return;
+  }
   setCrumb(online.api?.fight ? null : v.kind === "village" ? ["The Westmark", placeName, ...(v.at === "inn" ? [world.places[placeName]?.inn ?? "the inn"] : v.at === "market" ? ["the market"] : [])] : world.full && world.asPlayers ? ["The Westmark", "as the players see it"] : c ? ["The Westmark", `${hexNo(hexKeyOf(c) ?? "0,0")} \u00b7 ${c.name}`] : ["The Westmark"]);
-  if (v.kind === "hex") { renderHexScene(el, c, uid); return; }
+  if (play.current.screen === "wilderness") { renderHexScene(el, c, uid); return; }
   renderVillageScene(el, c, uid, placeName, g);
 }
 /** A city or village: just its map, filling the stage like Foundry's canvas; the party strip along the bottom; a place's card floats over the map only when its pin is clicked. */
@@ -2722,9 +2762,10 @@ function villageLookHtml(placeName, place, here, uid) {
 /** Out of the settlement: the viewer's own characters there leave together as one party, onto the kingdom map. */
 async function leaveScene(c, uid) {
   if (!c) { openWorld(null); return; }
+  const stillHere=play.guard();
   const place = c.where ?? world.home; // his party goes with him, and nobody else (v1.571.00): others join in the Actors tab first
   const r = await worldOp("enter", { id: c.id, place: "road" });
-  if (r.ok) { world.vb = null; world.msg = `Out of ${place}. Drag the party\u2019s token to a lit hex to travel.`; lobby.view = { id: c.id, at: null, dest: null, who: null }; refreshParties(); renderLobbyStage(); }
+  if (r.ok && stillHere()) { world.vb = null; world.msg = `Out of ${place}. Drag the party\u2019s token to a lit hex to travel.`; lobby.view = { id: c.id, at: null, dest: null, who: null }; refreshParties(); renderLobbyStage(); }
 }
 function bindVillage(el, c, uid) {
   $("#wLeaveScene")?.addEventListener("click", () => leaveScene(c, uid));
@@ -2744,7 +2785,7 @@ function bindVillage(el, c, uid) {
         const pin = villageSpots(place).find(([, sp]) => Math.hypot(sp.x - q.x, sp.y - q.y) < sp.r + 14)?.[0] ?? null;
         const ch = charOf(id); if (ch) ch.spot = { x: Math.round(q.x), y: Math.round(q.y) };
         online.api.world("spot", table.cid, { id, x: q.x, y: q.y });
-        lobby.lastChar = id; lobby.view = { id, at: null, door: pin, dest: null, who: null }; renderLobbyStage(); // dropped at a door: its card comes up
+        lobby.view = { id, at: null, door: pin, dest: null, who: null }; renderLobbyStage(); // dropped at a door: its card comes up
       };
       window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
     });
@@ -2814,7 +2855,7 @@ function bindVillage(el, c, uid) {
   el.querySelectorAll("[data-rt-release]").forEach((b) => b.addEventListener("click", async () => {
     const who = charOf(b.dataset.rtRelease); if (!who || !confirm(`Release ${who.name} from service? He leaves the party and is the referee’s again.`)) return;
     const r = await worldOp("release", { id: who.id });
-    if (r.ok) { if (PLAYER) table.chars = table.chars.filter((x) => x.id !== who.id); if (lobby.view.id === who.id) lobby.view.id = who.retainer?.of ?? lobby.view.id; world.msg = `${who.name} is released.`; await loadWorld(true); }
+    if (r.ok) { if (PLAYER) table.chars = table.chars.filter((x) => x.id !== who.id); if (lobby.view?.id === who.id) lobby.view = {id:who.retainer?.of ?? null}; world.msg = `${who.name} is released.`; await loadWorld(true); }
   }));
   // men-at-arms (v1.574.00): the notices, hiring those who answered, letting men go
   el.querySelectorAll("[data-ma-type]").forEach((b) => b.addEventListener("change", () => { const skip = new Set(lobby.view.noticeSkip ?? []); if (b.checked) skip.delete(b.dataset.maType); else skip.add(b.dataset.maType); lobby.view.noticeSkip = [...skip]; renderLobbyStage(); }));
@@ -2837,7 +2878,7 @@ function bindVillage(el, c, uid) {
   }));
   el.querySelectorAll("[data-w-sell]").forEach((b) => b.addEventListener("click", () => worldOp("shop", { id: c.id, sell: Number(b.dataset.wSell) })));
   // the trade panel: another pack, and giving to the character named in the "to" box
-  el.querySelectorAll("[data-tr-who]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.trWho === c.id) return; lobby.lastChar = b.dataset.trWho; lobby.view = { ...lobby.view, id: b.dataset.trWho, giveTo: null, restDays: null, heirEdit: false, hireN: null, offerGp: null }; world.msg = ""; world.error = ""; renderLobbyStage(); }));
+  el.querySelectorAll("[data-tr-who]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.trWho === c.id) return; lobby.view = { ...lobby.view, id: b.dataset.trWho, giveTo: null, restDays: null, heirEdit: false, hireN: null, offerGp: null }; world.msg = ""; world.error = ""; renderLobbyStage(); }));
   $("#trTo")?.addEventListener("change", (ev) => { lobby.view.giveTo = ev.target.value; renderLobbyStage(); });
   const gave = (r) => { if (r.ok && r.other) { const i = table.chars.findIndex((x) => x.id === r.other.id); if (i >= 0) table.chars[i] = r.other; world.msg = `${c.name} gave ${charOf(r.other.id)?.name ?? "him"} ${r.gave}.`; renderLobbyStage(); } };
   const toId = () => $("#trTo")?.value;
@@ -2939,13 +2980,20 @@ function sceneAt(place, party) {
 async function enterSceneHere(sp) {
   const h = world.hexes[wl.key(sp.hex.q, sp.hex.r)], into = h?.place ? sceneAt(h.place) : null, mine = sp.members.find((m) => m.mine)?.id ?? sp.id;
   if (!into || world.busy) return;
+  const stillHere=play.guard();
+  const selected=sp.members.find(m=>m.id===lobby.view?.id && (!PLAYER || m.mine))?.id ?? mine;
   if (into.kind === "dungeon") {
     const r = await worldOp("delveEnter", { lid: into.lid, id: sp.id });
-    if (r.ok) { Object.assign(delve, { lid: into.lid, view: r.delve, vb: null, userVb: false, error: "", msg: "Down the stairs. The air is cold." }); lobby.view = { delve: into.lid, id: mine }; refreshParties(); renderLobbyStage(); }
+    if (r.ok && stillHere()) {
+      // A callable can finish before the roster listener. Keep the actor
+      // selected and let the authoritative roster take the party downstairs.
+      lobby.view={id:selected};
+      refreshParties(); renderLobbyStage();
+    }
     return;
   }
   const r = await worldOp("enter", { id: sp.id, place: into.place });
-  if (r.ok) { lobby.view = { id: mine, at: null, dest: null, who: null }; renderLobbyStage(); }
+  if (r.ok && stillHere()) { lobby.view = { id: selected, at: null, dest: null, who: null }; renderLobbyStage(); }
 }
 /** The party walks a path the reach gave: the server counts the day's factors and rolls what the road brings. */
 async function walkParty(sp, want) {
@@ -2960,7 +3008,8 @@ let partiesTimer = null;
 function refreshParties() {
   if (!world.loaded || !online.api?.world) return;
   clearTimeout(partiesTimer);
-  partiesTimer = setTimeout(async () => { const r = await online.api.world("parties", table.cid); if (r.ok) { world.parties = r.parties ?? []; refreshOpenSheet(); if (lobby.view && !lobby.view.dungeon && !online.api?.fight) renderLobbyStage(); if (sbTab === "party") renderRoster(); } }, 400);
+  const role=PLAYER;
+  partiesTimer = setTimeout(async () => { const r = await online.api.world("parties", table.cid); if (r.ok && role===PLAYER) { world.parties = r.parties ?? []; refreshOpenSheet(); if (lobby.view && !lobby.view.dungeon && !online.api?.fight) renderLobbyStage(); if (sbTab === "party") renderRoster(); } }, 400);
 }
 /** Where the selected party can still get to today, by what this viewer knows of the map (an unknown hex is guessed clear). */
 function reachOf(sp) {
@@ -3165,7 +3214,7 @@ function bindHexMap(el, c, uid) {
           if (!drag) return;
           hexDragAt = Date.now(); world.pop = null;
           const to = document.elementFromPoint(u.clientX, u.clientY)?.dataset?.wHex ?? null, hit = to ? reach.hexes[to] : null, openId = openOf(pt);
-          if (openId) { lobby.view.id = openId; lobby.lastChar = openId; }
+          if (openId) { lobby.view = {...lobby.view,id:openId}; }
           if (hit) await walkParty(pt, hit.path); else { if (to && to !== k) world.msg = "Too far for what is left of the day: drop the party on a lit hex."; renderLobbyStage(); }
         };
         window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
@@ -3335,16 +3384,20 @@ function openDungeon(lid) {
 async function loadDungeon() {
   if (dungeon.loading) return;
   dungeon.loading = true; renderLobbyStage();
-  const r = await online.api.world("dungeon", table.cid, { lid: dungeon.lid });
+  const lid=dungeon.lid;
+  const r = await online.api.world("dungeon", table.cid, { lid });
   dungeon.loading = false;
+  if(lid!==dungeon.lid) { if(lobby.view?.dungeon) loadDungeon(); return; }
   if (r.ok) { dungeon.level = r.level; dungeon.loaded = true; dungeon.error = ""; if (!r.level) dungeon.gen ??= DG_GEN(); }
   else dungeon.error = r.error ?? "Couldn't load the level.";
   renderLobbyStage();
 }
 async function dungeonOp(op, data = {}) {
   dungeon.busy = true; dungeon.error = ""; renderLobbyStage();
-  const r = await online.api.world(op, table.cid, { lid: dungeon.lid, ...data });
+  const lid=dungeon.lid;
+  const r = await online.api.world(op, table.cid, { lid, ...data });
   dungeon.busy = false;
+  if(lid!==dungeon.lid) return r;
   if (r.ok) { const fresh = !dungeon.level && r.level; dungeon.level = r.level; if (fresh || op === "dungeonMake") dungeon.vb = null; if (dungeon.sel && !r.level?.rooms.some((x) => x.id === dungeon.sel)) dungeon.sel = null; if (world.dungeons?.[dungeon.lid]) Object.assign(world.dungeons[dungeon.lid], { status: r.level?.status ?? null, rooms: r.level?.rooms.length ?? 0 }); }
   else dungeon.error = r.error ?? "That didn't work.";
   renderLobbyStage();
@@ -3353,11 +3406,10 @@ async function dungeonOp(op, data = {}) {
 /* ---------- pass 18 (approved mockup, Nov 2026): exploring a level. The players' scene; the referee walks a party in it too ---------- */
 const delve = { request:0, lid: null, view: null, loading: false, busy: false, error: "", msg: "", vb: null, fitFor: "", userVb: false };
 function openDelve(lid, id = null) {
-  if (id) lobby.lastChar = id;
   lobby.view = { delve: lid, id }; lobby.error = "";
-  if (delve.lid !== lid) Object.assign(delve, { lid, view: null, vb: null, userVb: false });
   Object.assign(delve, { error: "", msg: "" });
-  loadDelve();
+  renderLobbyStage();
+  if (play.current?.screen==="delve" && delve.view) loadDelve(true);
 }
 async function loadDelve(quiet = false) {
   if (delve.loading || !delve.lid) return;
@@ -3368,7 +3420,10 @@ async function loadDelve(quiet = false) {
   catch { r={ok:false,error:"Couldn’t refresh the map. Check your connection and reload."}; }
   finally { delve.loading=false; }
   if (delve.lid !== lid) return loadDelve(quiet);
-  if (request!==delve.request) return;
+  if (request!==delve.request) {
+    if (!delve.busy && !delve.view && play.current?.screen==="delve") loadDelve(true);
+    return;
+  }
   if (r.ok) { delve.view = r.delve; delve.error = ""; refreshOpenSheet(); } else delve.error = r.error ?? "Couldn't load the level.";
   renderLobbyStage();
 }
@@ -3382,6 +3437,7 @@ function refreshDelve() {
 }
 async function delveOp(op, data = {}) {
   if (delve.busy) return {ok:false,error:"An action is already pending."};
+  const stillHere=play.guard();
   const lid=delve.lid, pt=delve.view?.parties?.find(p=>p.id===data.id || p.members.some(m=>m.id===data.id)) ?? delvePartyFor(delve.view);
   const guard=pt && ["delveMove","delveDoor","delveSearch","delveRest","delveEnd","delveMarch","delveLead","delveTake","delveLeave"].includes(op);
   delve.busy=true; delve.request++; clearTimeout(delveTimer); delve.error=delve.msg=""; renderLobbyStage();
@@ -3389,7 +3445,10 @@ async function delveOp(op, data = {}) {
   try { r=await online.api.world(op,table.cid,{lid,...data,...(guard?{expected:snapshot(pt)}:{})}); }
   catch { r={ok:false,error:"Connection lost. Check the party position before trying again."}; }
   finally { delve.busy=false; delve.request++; }
-  if (lid!==delve.lid) return r;
+  if (lid!==delve.lid || !stillHere()) {
+    if(play.current?.screen==="delve") loadDelve(true);
+    return r;
+  }
   if (r.ok) {
     if (r.delve) delve.view=r.delve;
     const moved=r.moved!=null ? "Moved "+r.moved+" ft." : "";
@@ -3404,7 +3463,8 @@ async function delveOp(op, data = {}) {
 /** The party this viewer is looking at: the one his character is in, else one he walks, else the first. */
 function delvePartyFor(V) {
   const id = lobby.view?.id, ps = V?.parties ?? [];
-  return ps.find((pt) => pt.members.some((m) => m.id === id)) ?? ps.find((pt) => pt.walks && pt.members.some((m) => m.mine)) ?? ps.find((pt) => pt.members.some((m) => m.mine)) ?? ps[0] ?? null;
+  if (id) return ps.find(pt=>pt.members.some(m=>m.id===id)) ?? null;
+  return ps.find((pt) => pt.walks && pt.members.some((m) => m.mine)) ?? ps.find((pt) => pt.members.some((m) => m.mine)) ?? ps[0] ?? null;
 }
 /** The squares the party can still walk to this turn, over what is known. */
 function delveReach(V, sp) {
@@ -3454,7 +3514,6 @@ function renderDelveStage(el, g, uid) {
   const V = masked ? { ...V0, cells: dl.maskedCells({ cells: V0.cells }, V0.seen, new Set((V0.found ?? []).map((c) => dl.key(c.x, c.y)))), stairs: (V0.stairs ?? []).filter(lit), sprung: (V0.sprung ?? []).filter(lit) } : V0;
   setCrumb(["The Westmark", info.place, `Level ${info.level}`]);
   const here = lobby.view.id ? charOf(lobby.view.id) : null;
-  if (here && !here.under && !delve.busy) { openWorld(here.id); return; } // he has climbed out
   if (!V || !V.cells) { el.innerHTML = `<div class="lcard world dungeon"><div class="dg-stage dark"><div class="dg-over"><div class="dg-top">${delve.error ? `<span class="dv-toast bad">${esc(delve.error)}</span>` : V ? `<span class="dg-pill">None of your characters is on this level.</span>` : `<span class="dg-pill">Lighting the lamps\u2026</span>`}</div></div></div></div>`; if (!V && !delve.loading && !delve.error) loadDelve(); return; }
   const sp = delvePartyFor(V), busy = delve.busy ? "disabled" : "";
   const detailed=wideTable.matches;
@@ -3550,7 +3609,7 @@ function bindDelve(el, V, sp, reach) {
     if (!pc || delve.busy) return;
     const pt=V.parties.find(x=>x.id===pc.dataset.dvParty);
     if (!pt) return;
-    if (pt.id!==sp?.id) {lobby.view.id=pt.members[0].id;delve.msg="";renderLobbyStage();}
+    if (pt.id!==sp?.id) {lobby.view={delve:V.lid,id:(pt.members.find(m=>m.mine)??pt.members[0]).id};delve.msg="";renderLobbyStage();}
     else {
       dlg.kind="marching-party";
       openDialog("Marching order",`<ol>${pt.members.map(m=>`<li>${esc(m.name)}${m.id===pt.leader?" · Leader":""}</li>`).join("")}</ol>`);
@@ -3565,13 +3624,14 @@ function bindDelve(el, V, sp, reach) {
   const acts = {
     search: () => delveOp("delveSearch", { id: sp.id }), rest: () => delveOp("delveRest", { id: sp.id }),
     end: async () => { const r = await delveOp("delveEnd", { id: sp.id }); if (r.ok && !r.wandering && !delve.msg) { delve.msg = "The turn passes quietly."; renderLobbyStage(); } },
-    leave: async () => { const r = await delveOp("delveLeave", { id: sp.id }); if (r.ok) {
-      // The roster listener may arrive after the world map response.
-      for (const m of sp.members) {
-        const local=charOf(m.id);
-        if (local?.under?.lid===V.lid) Object.assign(local,{under:null,doing:"road",haul:[]});
-      }
-      const id = sp.members.find((m) => m.mine)?.id ?? null; lobby.view = { id, place: null, at: null, dest: null, who: null }; world.msg = `Out of ${V.name}. ${r.text ?? ""}`; loadWorld(true); } },
+    leave: async () => {
+      const stillHere=play.guard();
+      const r=await delveOp("delveLeave",{id:sp.id});
+      if (!r.ok) return;
+      // The roster, not a guessed local character update, switches levels.
+      if (stillHere()) world.msg="Out of "+V.name+". "+(r.text??"");
+      await loadWorld(true);
+    },
     evade: async () => { const r = await delveOp("delveEvade", { id: sp.id }); if (r.ok) { delve.msg = r.outcome === "escaped" ? ["The party got away.", ...(r.log ?? []), "The next rest takes two turns."].join(" ") : `Caught. ${(r.log ?? []).join(" ")}`; renderLobbyStage(); } },
     parley: () => delveOp("delveParley", { id: sp.id }), stand: () => delveOp("delveStand", { id: sp.id }),
     adjust: () => delveOp("delveAdjust", { id: sp.id, number: Number($("#dvNum")?.value ?? 1) }),
@@ -3892,8 +3952,11 @@ async function createOnline() {
   const players = Object.fromEntries(state.figures.filter((f) => f.playerEmail && !f.playerUid).map((f) => [f.id, f.playerEmail]));
   renderOnlineNote("Opening the fight on the server\u2026");
   const res = await api.createFight({ cid, fid, title: $("#ftitle").value.trim() || `${LAYOUT_NAME[$("#layout").value]}, ${state.figures.length} figures`, rules: fightStore.RULES_VERSION, fight: fightStore.toStored(state), control, players });
+  if(TABLE && (PLAYER || (table.game?.live && table.game.live.fid!==fid))) return;
   if (!res.ok) { resetFight(); $("#onlineNote").textContent = `The fight didn't open: ${res.error ?? res.code}`; openDrawer("setup"); return; }
-  openOnline(cid, fid); refreshRefFights();
+  // The campaign listener opens the committed fight once for every table member.
+  if (!TABLE) openOnline(cid, fid);
+  refreshRefFights();
   const named = Object.keys(players).length;
   online.notice = named && !Array.isArray(res.players) ? "WARNING: the server didn't add any players, so it is out of date. Run odd\\functions\\deploy.bat and start the fight again." : named ? `${res.players.length} player${res.players.length === 1 ? "" : "s"} added to the fight.` : "";
   renderOnlineNote();
@@ -6081,7 +6144,7 @@ async function charOp(id, op, data = {}, st = charSheet) {
   else if (r.deleted) { table.chars = table.chars.filter((c) => c.id !== r.deleted); if (charSheet.id === r.deleted) { charSheet.id = null; $("#sheetWin").hidden = true; } if (lobby.editing === r.deleted) lobby.editing = null; }
   if (r.ok && (r.deleted || (op === "notes" && noteDrafts.get(id) === data.notes))) noteDrafts.delete(id);
   if (r.ok && (op === "finish" || r.deleted)) draftNames.delete(id);
-  if (r.ok && op === "finish") { lobby.afterFid=null; if (st === charSheet) charSheet.tab = "sheet"; if (lobby.editing === id) lobby.editing = null; }
+  if (r.ok && op === "finish") { if(PLAYER && lobby.editing===id) lobby.view={id}; lobby.afterFid=null; if (st === charSheet) charSheet.tab = "sheet"; if (lobby.editing === id) lobby.editing = null; }
   redrawChars();
   return r;
 }
@@ -6277,7 +6340,19 @@ function openDrawer(tab) {
 }
 document.querySelectorAll(".tabs [data-tab]").forEach((t) => t.addEventListener("click", () => openDrawer(t.dataset.tab)));
 $("#closeDrawer").addEventListener("click", () => { $("#drawer").hidden = true; });
-$("#openSetup").addEventListener("click", () => openDrawer("setup"));
+$("#openSetup").addEventListener("click", () => {
+  if(TABLE && !PLAYER && !online.api?.fight && !table.game?.live){
+    table.setup=true;
+    renderLobbyStage();
+  }
+  openDrawer("setup");
+});
+$("#returnToScene").addEventListener("click",()=>{
+  if(!table.setup || PLAYER || online.api?.fight || table.game?.live || state.phase!=="setup")return;
+  table.setup=false;
+  $("#drawer").hidden=true;
+  renderLobbyStage();
+});
 $("#bannerLog").addEventListener("click", (e) => { e.preventDefault(); showTab("chat"); setLogOpen(true); const log = $("#log"); log.scrollTop = log.scrollHeight; });
 
 /* ---------- log and chat panel (open by default, beside the map) ---------- */
@@ -6504,6 +6579,7 @@ const serviceState = (pc, f) => tk.serviceState(state, pc, f);function openServi
 }
 
 function render() {
+  if (TABLE && table.game && online.api?.fight && online.viewed) resolveGameplay();
   renderAftermath();
   renderWhoPlays();
   renderOnlineTable();

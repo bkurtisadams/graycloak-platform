@@ -46,7 +46,10 @@ workflow contains the Linux commands.
   Two independent Chromium contexts use the real combat page, one at phone
   dimensions with touch enabled. The phone disconnects while the desktop
   chooses movement order, then reconnects, submits and reloads. The server
-  must be waiting only for the desktop player.
+  must be waiting only for the desktop player. The service driver then
+  plays out the battle. The desktop clicks the settlement control. Both
+  pages must show the dungeon, wilderness and village as the party travels
+  home. Reloading the phone must restore the village.
 
 ## Interpreting failures
 

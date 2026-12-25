@@ -1,63 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { campaign, cid, lid, root, arrive, ok } from "./support/expedition.mjs";
+import { campaign, cid, lid, root, arrive, ok, playBattle } from "./support/expedition.mjs";
 
 async function expedition(t, { multi, seed, defeat = false }) {
   const { g, bob, players, ch, go, world, walk, fid } = await arrive({ multi, seed, defeat });
   t.after(() => players.forEach((p) => p.api.closeFight()));
-  for (const p of players) p.connect(fid);
-  const sync = () => players.forEach((p) => p.flush());
-  const send = async (p, action) => {
-    await ok(p.uid + " " + JSON.stringify(action), p.send(action));
-    sync();
-  };
   const before = players.map(ch);
-  let interrupted = false;
-  for (let i = 0; i < 80 && bob.header.phase !== "over"; i++) {
-    const h = bob.header,
-      p = players.find((p) => h.waitingOn.includes(p.uid));
-    assert.ok(p, JSON.stringify([h.step, h.waitingOn, h.aftermath]));
-    const v = p.view;
-    if (h.step === "elect") {
-      await send(p, { type: "elect", side: v.init.winner, choice: "move" });
-      continue;
-    }
-    const ids = v.mine.filter((id) => v.needIds.includes(id) && !v.readyIds.includes(id));
-    assert.ok(ids.length);
-    for (const id of ids) {
-      const actor = p.view.figures.find((f) => f.id === id);
-      const distance = (f) => Math.hypot(actor.x - f.x, actor.y - f.y);
-      const enemy = p.view.figures
-        .filter((f) => f.side === "B" && f.placed && f.hpFrac > 0)
-        .sort((a, b) => distance(a) - distance(b))[0];
-      if (!enemy) continue;
-      if (h.step === "orders") await send(p, { type: "orders", id, target: enemy.id });
-      else if (distance(enemy) > 1.5)
-        await send(p, { type: "close-on", id, targetId: enemy.id, charge: false });
-    }
-    if (multi && !interrupted) {
-      const other = players.find((x) => x !== p);
-      const rev = p.view.rev;
-      // Commit Ready but lose its HTTP response. The other player's older
-      // view should be rejected, not silently rebased onto this command.
-      p.loseReply();
-      assert.equal((await p.send({ type: "ready", ids })).code, "functions/unavailable");
-      assert.equal(p.last.ok, true);
-      assert.equal(p.api.fight.ready, false);
-      assert.equal((await other.send({ type: "ready", ids: other.view.mine })).code, "stale");
-      assert.equal(other.api.fight.ready, false);
-      p.api.reconnectFight();
-      sync();
-      for (const client of players) {
-        assert.equal(client.api.fight.rev, rev + 1);
-        assert.equal(client.api.fight.ready, true);
-        assert.equal(new Set(client.log).size, client.log.length);
-      }
-      interrupted = true;
-    } else await send(p, { type: "ready", ids });
-  }
-  assert.equal(bob.header.phase, "over");
-  assert.equal(interrupted, multi);
+  await playBattle({ players, bob, fid, interrupt: multi });
   assert.equal(bob.header.winner, defeat ? "B" : "A");
   const settlements = await Promise.all(players.map((p) => p.send({ type: "settle" })));
   assert.deepEqual(settlements.map((r) => (r.ok ? "ok" : r.code)).sort(), multi ? ["ok", "settled"] : ["ok"]);
