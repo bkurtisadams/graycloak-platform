@@ -19,6 +19,7 @@
 // builds the deployable folder graycloak-adnd\odd-functions ("odd" codebase).
 // ---------------------------------------------------------------------------
 
+import { runWithHistory } from "./history-query.mjs";
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { initializeApp } from 'firebase-admin/app';
@@ -38,21 +39,10 @@ initializeApp();
 const db = getFirestore();
 
 const store = {
-  run: (fn) => db.runTransaction((t) => fn({
+  run: (fn) => runWithHistory(db,FieldPath.documentId(),(t,fightPage) => fn({
     get: async (path) => { const snap = await t.get(db.doc(path)); return snap.exists ? snap.data() : null; },
     set: (path, data) => { t.set(db.doc(path), data); },
-    // Only single-field indexes. Document ID breaks ties between simultaneous fights.
-    fightPage: async (path,field,cursor,size) => {
-      let query=db.collection(path).orderBy(field,"desc").orderBy(FieldPath.documentId(),"desc");
-      if(cursor?.id) query=query.startAfter(cursor.time,cursor.id);
-      else if(cursor) {
-        query=query.startAt(cursor.time);
-        if(cursor.skip) query=query.offset(cursor.skip);
-      }
-      const snap=await t.get(query.select("players","createdAt","archivedAt","title","phase","round",
-        "waitingOn","settled.result","settled.awards","settled.day","settled.at","settled.note").limit(size));
-      return snap.docs.map(d=>({...d.data(),fid:d.id}));
-    },
+    fightPage,
     list: async (path) => (await t.get(db.collection(path))).docs.map((d) => d.data())
   })),
   // A fight and everything under it (state, views, feeds, actions).

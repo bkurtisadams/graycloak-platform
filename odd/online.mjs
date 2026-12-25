@@ -68,11 +68,12 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
     catch (error) { return { ok: false, code: error?.code ?? 'error', error: error?.message ?? String(error) }; }
   };
 
-  async function recent(cid) {
-    const result=await call(gameCall,{cid,op:"history"});
+  async function recentPage(cid,cursor=null) {
+    const result=await call(gameCall,{cid,op:"history",cursor});
     if(!result.ok) throw new Error(result.error||"Could not load recent fights.");
-    return result.rows;
+    return result;
   }
+  const recent=async cid=>(await recentPage(cid)).rows;
   function closeFight() {
     open?.channel.close();
     open = null;
@@ -120,6 +121,7 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
       return map[e?.code] ?? e?.message ?? 'Something went wrong. Please try again.';
     },
     createFight: (data) => call(createCall, data),
+    recentPage,
     listFights: recent,
     listAllFights: recent,
     listFightsOf: recent,

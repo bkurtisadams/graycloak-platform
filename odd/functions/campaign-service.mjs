@@ -88,15 +88,43 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
           return {ok:true};
         }
         const archived=data.archived===true, cursor=data.cursor;
-        if (cursor!=null && (!Number.isSafeInteger(cursor.time) ||
-            (referee ? typeof cursor.id!=="string" || !ID.test(cursor.id) :
-              cursor.id!=null || !Number.isInteger(cursor.skip) || cursor.skip<0 || cursor.skip>1000)))
+        const byId=typeof cursor?.id==="string" && ID.test(cursor.id);
+        const legacy=!referee && cursor?.id==null && Number.isInteger(cursor?.skip) &&
+          cursor.skip>=0 && cursor.skip<=1000;
+        if (cursor!=null && (!Number.isSafeInteger(cursor.time) || (!byId && !legacy) ||
+            (cursor.archived!=null && cursor.archived!==archived)))
           return refuse("bad-request","Invalid battle cursor.");
         const field=archived?"archivedAt":"createdAt", size=20;
-        const batch=await tx.fightPage(p.campaign+"/fights",field,cursor,size+1);
-        const page=batch.slice(0,size), last=page.at(-1);
-        const rows=page.filter(h=>(h.archivedAt!=null)===archived &&
-          (referee || h.players?.includes(uid))).map(h=>{
+        const participant=referee?null:uid;
+        const visible=h=>(h.archivedAt!=null)===archived &&
+          (referee || (Array.isArray(h.players) && h.players.includes(uid)));
+        const page=[];
+        let after=cursor, next=null, skipped=cursor?.skip??0;
+        // Continue past archived headers, but bound work even for old campaigns
+        // with long archive runs. A continuation never names another party.
+        for(let batchNo=0;batchNo<5;batchNo++) {
+          const batch=await tx.fightPage(p.campaign+"/fights",field,after,size+1,participant);
+          let consumed=0;
+          for(const h of batch.slice(0,size)) {
+            consumed++;
+            if(visible(h)) page.push(h);
+            if(page.length===size) break;
+          }
+          if(batch.length===consumed) {next=null;break;}
+          const last=batch[consumed-1];
+          if(referee || last.players?.includes(uid)) {
+            next={time:last[field],id:last.fid,archived};
+          } else {
+            const time=batch[consumed][field];
+            const ties=batch.slice(0,consumed).filter(h=>h[field]===time).length;
+            skipped=(after?.time===time?skipped:0)+ties;
+            next={time,skip:skipped,archived};
+          }
+          if(page.length===size) break;
+          // Internal cursor can use any header. Only next leaves the server.
+          after={time:last[field],id:last.fid};
+        }
+        const rows=page.map(h=>{
           const s=h.settled;
           return {fid:h.fid,title:h.title||h.fid,createdAt:h.createdAt??0,phase:h.phase??"setup",
             round:h.round??0,waitingOn:h.waitingOn??[],archivedAt:h.archivedAt??null,
@@ -104,14 +132,6 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
               awards:(s.awards??[]).map(a=>({name:a.name??"Unknown",hp:a.hp??0,maxHp:a.maxHp??0,
                 dead:!!a.dead,xp:a.xp??0,lost:a.lost??0,level:a.level??null}))}};
         });
-        // Never disclose a nonparticipant's fight ID through a pagination token.
-        // Start at the next timestamp. Skip only ties consumed at that timestamp.
-        let next=null;
-        if (batch.length>size) {
-          const time=batch[size][field];
-          next=referee?{time:last[field],id:last.fid}:
-            {time,skip:(cursor?.time===time?cursor.skip:0)+page.filter(h=>h[field]===time).length};
-        }
         return {ok:true,rows,next,referee};
       }
       const gcc = await tx.get(p.gcc);

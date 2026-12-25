@@ -126,6 +126,12 @@ try {
         if(f.charId===bob.id) f.escapeDistraction="treasure";
       }
     }
+    // An older personal report must survive a full page of unrelated fights.
+    const created=header().createdAt;
+    for(let i=1;i<=24;i++) {
+      saved.docs.push([root+"/fights/other"+i,{createdAt:created+i,players:["other"],title:"Private fight"}]);
+      saved.docs.push([root+"/fights/report"+i,{createdAt:created-i,players:["bob","ann"],title:"Old expedition "+i,phase:"over",settled:{result:"Victory"}}]);
+    }
     g=campaign({saved});
     await Promise.all([...pages].map(([id,p])=>p.evaluate(d=>window.updateDocs(d),records(id))));
     for(const page of [desktop,phone]){
@@ -145,6 +151,14 @@ try {
       assert.equal(await history.locator("summary:visible").count(),0);
       await history.locator("input").fill("Brom");
       assert.equal(await history.locator("summary:visible").count(),1);
+      assert.equal(await history.locator("summary").count(),20);
+      await history.locator("input").fill("Old expedition 24");
+      await history.locator("[data-more]").click();
+      await history.locator("summary:visible").first().waitFor();
+      assert.equal(await history.locator("summary").count(),25);
+      assert.equal(await history.locator("summary:visible").count(),1);
+      assert.ok(await history.locator("[data-more]").isHidden());
+      assert.doesNotMatch(await history.textContent(),/Private fight/);
       await history.locator("[data-close]").click();
     }
     assert.equal(g.read(root).live,null);

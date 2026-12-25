@@ -11,7 +11,11 @@ export function openHistory({request,esc,changed,resume,live}) {
   const find=s=>box.querySelector(s), list=find(".bh-list"), status=find("p"), more=find("[data-more]");
   let archived=false, cursor=null, generation=0, busy=false, loading=false;
   const date=n=>new Date(n).toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"});
-  const search=find("input");
+  const search=find("input"), seen=new Set();
+  const ask=async(op,data)=>{
+    try {return await request(op,data);}
+    catch {return {ok:false,error:"Connection lost. Please retry."};}
+  };
   function filter() {
     const term=search.value.trim().toLowerCase();
     let count=0;
@@ -20,7 +24,7 @@ export function openHistory({request,esc,changed,resume,live}) {
       if(!item.hidden) count++;
     }
     if(list.childElementCount)status.textContent=term ?
-      count+" of "+list.childElementCount+" loaded battles match." : "Select a battle for its report.";
+      count+" of "+list.childElementCount+" loaded battles match."+(cursor?" Load older to search further.":"") : list.childElementCount+" loaded · Select a battle for its report.";
   }
   search.oninput=filter;
   function row(f,referee) {
@@ -45,7 +49,7 @@ export function openHistory({request,esc,changed,resume,live}) {
       busy=true;
       const button=e.currentTarget;
       button.disabled=true;
-      const r=await request("archiveFight",{fid:f.fid,archived:!archived});
+      const r=await ask("archiveFight",{fid:f.fid,archived:!archived});
       busy=false;
       if (!r.ok) {button.disabled=false;status.textContent=r.error||"Could not update battle.";return;}
       changed();
@@ -56,23 +60,25 @@ export function openHistory({request,esc,changed,resume,live}) {
     list.append(details);
   }
   async function load(reset) {
-    if (busy) return;
+    if (busy || (loading && !reset)) return;
     loading=true;
     const id=++generation;
-    if(reset){cursor=null;search.value="";list.replaceChildren();}
+    if(reset){cursor=null;search.value="";list.replaceChildren();seen.clear();}
     for(const b of box.querySelectorAll("[data-mode]"))
       b.setAttribute("aria-pressed",String((b.dataset.mode==="archive")===archived));
     status.textContent="Loading battles…"; more.hidden=true;
-    const r=await request("history",{archived,cursor});
+    const r=await ask("history",{archived,cursor});
     if(!box.open || id!==generation)return;
     loading=false;
     more.hidden=false;
     if(!r.ok){status.textContent=r.error||"Could not load history.";more.textContent="Retry";return;}
-    for(const f of r.rows) row(f,r.referee);
+    for(const f of r.rows) if(!seen.has(f.fid)) {
+      seen.add(f.fid); row(f,r.referee);
+    }
     cursor=r.next;
     more.hidden=!cursor;more.textContent="Load older";
     status.textContent=list.childElementCount ? "Select a battle for its report." :
-      cursor?"No matching battles in this group. Load older battles.":archived?"No archived battles.":"No recent battles.";
+      cursor?"More records to check. Load older battles.":archived?"No archived battles.":"No recent battles.";
     filter();
   }
   more.onclick=()=>load(false);

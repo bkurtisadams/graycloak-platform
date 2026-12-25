@@ -54,9 +54,9 @@ export function campaign({ seed = 7, saved } = {}) {
             assert.equal(writes.size, 0);
             return read(path);
           },
-          fightPage: async (path,field,cursor,size) => list(path)
-            .map(k=>({...read(k),fid:k.split("/").at(-1)})).filter(h=>h[field]!=null)
-            .sort((a,b)=>b[field]-a[field]||b.fid.localeCompare(a.fid))
+          fightPage: async (path,field,cursor,size,uid) => list(path)
+            .map(k=>({...read(k),fid:k.split("/").at(-1)})).filter(h=>h[field]!=null && (!uid || h.players?.includes(uid)))
+            .sort((a,b)=>b[field]-a[field]||(a.fid<b.fid?1:-1))
             .filter(h=>!cursor || h[field]<cursor.time || h[field]===cursor.time && (!cursor.id || h.fid<cursor.id)).slice(cursor?.skip??0,(cursor?.skip??0)+size),
           list: async (path) => {
             assert.equal(writes.size, 0);

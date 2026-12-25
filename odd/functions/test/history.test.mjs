@@ -31,7 +31,7 @@ test("history uses bounded pages, resolves equal times and shows legacy awards w
   assert.deepEqual(ids.slice(0,3),["b44","b43","b42"]);
   const p=await history("bob",{referee:true});
   assert.equal(p.referee,false);
-  assert.equal(p.rows.length,10);
+  assert.equal(p.rows.length,20);
   assert.ok(p.rows.every(r=>Number(r.fid.slice(1))%2===1));
   assert.equal(p.rows[0].settled.awards[0].name,"Elar");
   assert.doesNotMatch(JSON.stringify(p),/secret|hidden/);
@@ -64,10 +64,59 @@ test("player cursors keep other fight IDs private and cover tied timestamps",asy
   let cursor=null;
   do {
     const page=await history("ann",{cursor});
-    assert.equal(page.next?.id,undefined);
+    if(page.next)assert.equal(page.next.id,page.rows.at(-1).fid);
     ids.push(...page.rows.map(h=>h.fid));
     cursor=page.next;
   } while(cursor);
   assert.equal(ids.length,23);
   assert.equal(new Set(ids).size,23);
+});
+
+function historyOf(headers) {
+  const docs=[[root,{members:["bob","ann"],refereeUid:"gm"}],
+    ...headers.map((h,i)=>[root+"/fights/"+(h.id??"f"+i),{phase:"over",createdAt:i+1,players:["bob"],...h}])];
+  const game=campaign({saved:{docs}});
+  const read=(uid,data={})=>game.request(uid,"oddCampaign",{cid,op:"history",...data});
+  return {game,read};
+}
+
+test("O15 the first personal page finds a fight behind twenty unrelated battles",async()=>{
+  const {game,read}=historyOf([{title:"Ogres"},...Array.from({length:20},()=>({players:["ann"]}))]);
+  const result=await read("bob",{uid:"ann",referee:true});
+  assert.deepEqual(result.rows.map(r=>r.title),["Ogres"]);
+  assert.equal(result.next,null);
+  const recent=await game.client("bob").api.recentPage(cid);
+  assert.deepEqual(recent.rows,result.rows);
+});
+
+test("O15 pages fill through archives and skip records without leaking unrelated battles",async()=>{
+  const {read}=historyOf(Array.from({length:82},(_,i)=>i>=41?{archivedAt:100+i}:{}));
+  const first=await read("bob");
+  assert.equal(first.rows.length,20);
+  assert.equal(first.rows[0].fid,"f40");
+  assert.equal((await read("bob",{cursor:first.next,archived:true})).code,"bad-request");
+  const archived=await read("bob",{archived:true});
+  assert.equal(archived.rows.length,20);
+  assert.equal(archived.rows[0].fid,"f81");
+  assert.equal((await read("bob",{cursor:{id:"bad/path",time:1}})).code,"bad-request");
+});
+
+test("O15 tied timestamps survive deleting the last visible row between pages",async()=>{
+  const {game,read}=historyOf(Array.from({length:46},()=>({createdAt:100})));
+  const first=await read("bob");
+  const saved=game.save();
+  saved.docs=saved.docs.filter(([path])=>path!==root+"/fights/"+first.next.id);
+  const g=campaign({saved});
+  const older=await g.client("bob").api.recentPage(cid,first.next);
+  assert.equal(older.rows.length,20);
+  assert.equal(new Set([...first.rows,...older.rows].map(r=>r.fid)).size,40);
+});
+
+test("O15 exhausted scan budget provides a continuation even for an empty page",async()=>{
+  const {read}=historyOf([{},...Array.from({length:110},()=>({archivedAt:200}))]);
+  const first=await read("bob");
+  assert.equal(first.rows.length,0);
+  assert.ok(first.next);
+  const next=await read("bob",{cursor:first.next});
+  assert.deepEqual(next.rows.map(h=>h.fid),["f0"]);
 });

@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.14.1">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.14.1">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.14.1">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.14.1">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.15">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.15">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.15">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.15">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.14.1">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.15">
 </head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -204,27 +204,27 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.14.1";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.14.1";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.14.1";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.14.1";
+import { esc } from "./ui-text.mjs?v=1.1038.15";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.15";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.15";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.15";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.09";
-import {openHistory} from "./battle-history.mjs?v=1.1038.11";
+import {openHistory} from "./battle-history.mjs?v=1.1038.15";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.14.1";
-import { compareBuild } from "./build-version.mjs?v=1.1038.14.1";
-import { roadControls, roadBlocked, delveHint } from "./player-controls.mjs?v=1.1038.14.1";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.15";
+import { compareBuild } from "./build-version.mjs?v=1.1038.15";
+import { roadControls, roadBlocked, delveHint } from "./player-controls.mjs?v=1.1038.15";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
 import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.10";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.14.1";
+import * as vg from "./village-ui.mjs?v=1.1038.15";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -965,7 +965,7 @@ function changeTableRole(player) {
   if(api.fight)api.closeFight();
   setTableRole(player);
   $("#battleHistory")?.close();
-  table.chars = []; table.charsLoaded = false; table.fights = null;
+  table.chars = []; table.charsLoaded = false; table.fights = null; table.fightNext=null; table.fightError=false;
   startTableWatchers();
   stopLobbyChat();
   if (fid) { $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true; openOnline(table.cid, fid); }
@@ -974,10 +974,12 @@ function changeTableRole(player) {
 let fightRequest=0;
 async function loadTableFights() {
   const request=++fightRequest, cid=table.cid, uid=meUid();
-  let list;
-  try {list=await online.api.listFightsOf(cid,PLAYER);} catch {list=[];}
+  let page;
+  try {page=await online.api.recentPage(cid);} catch {page=null;}
   if(request!==fightRequest || uid!==meUid() || cid!==table.cid)return;
-  table.fights=list;
+  table.fightError=!page;
+  table.fights=page?.rows??[];
+  table.fightNext=page?.next??null;
   if(sbTab==="tracker") renderTracker();
   renderLobbyStage();
 }
@@ -1554,9 +1556,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.14.1";
+const BUILD = "v1.1038.15";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.14.1";
+const SERVER_NEEDED = "v1.1038.15";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2819,7 +2821,8 @@ function renderTrackerHead() {
   const live = g.live?.fid ?? null, list = table.fights, sel = $("#tkFight");
   const label = (x) => `${x.title || x.fid}${x.fid === live ? " · live" : x.settled ? " · settled" : x.phase === "over" ? " · over" : x.phase === "fight" ? ` · round ${x.round ?? 0}` : ""}`;
   const rows = (list ?? []).slice(0, 20);
-  const opts = (list === null ? `<option value="">loading…</option>` : live ? "" : `<option value="">${rows.length ? "No fight open" : PLAYER ? "No fights you were in yet" : "No fights yet"}</option>`)
+  $("#tkHistory").textContent=table.fightNext?"More history":"History";
+  const opts = (list === null ? `<option value="">loading…</option>` : live ? "" : `<option value="">${table.fightError ? "History unavailable · Open History to retry" : rows.length ? "No fight open" : table.fightNext ? "See History for older battles" : "No recent fights"}</option>`)
     + (live && !rows.some((x) => x.fid === live) ? `<option value="${esc(live)}" selected>The fight · live</option>` : "")
     + rows.map((x) => `<option value="${esc(x.fid)}" ${x.fid === live ? "selected" : x.settled ? "disabled" : ""} title="${x.createdAt ? esc(new Date(x.createdAt).toLocaleDateString()) : ""}">${esc(label(x))}</option>`).join("");
   if (document.activeElement !== sel) sel.innerHTML = opts;
@@ -3668,28 +3671,47 @@ function playerSignedIn() {
   if (u && q.get("cid") && q.get("fid") && !online.api.fight) { $("#pCid").value = q.get("cid"); openOnline(q.get("cid"), q.get("fid")); $("#drawer").hidden = true; }
   else if (u) findFights();
 }
-async function findFights() {
+function olderButton(box,cursor,load) {
+  if(!cursor)return;
+  const b=document.createElement("button");
+  b.type="button";b.textContent="Load older";
+  b.onclick=async()=>{b.disabled=true;try {await load();} finally {b.disabled=false;}};
+  box.append(b);
+}
+let playerListRead=0, refereeListRead=0;
+async function findFights(cursor=null,previous=[]) {
+  if(!Array.isArray(previous))previous=[];
+  if(cursor instanceof Event)cursor=null;
   const api = online.api, cid = $("#pCid").value.trim(); if (!api?.user || !cid) return;
   $("#pNote").textContent = "Looking\u2026";
   try {
-    const list = await api.listFights(cid);
-    $("#pFights").innerHTML = `<h3 style="margin:8px 0 4px">Your fights in campaign <i>${esc(cid)}</i></h3>` + (list.length ? fightListHtml(list, { me: api.user.uid }) : `<p class="empty" style="margin:0 0 8px">No fights yet.</p>`);
+    const ticket=++playerListRead, uid=api.user.uid;
+    const page=await api.recentPage(cid,cursor);
+    if(ticket!==playerListRead || uid!==api.user?.uid || cid!==$("#pCid").value.trim())return;
+    const list=[...previous,...page.rows];
+    $("#pFights").innerHTML = `<h3 style="margin:8px 0 4px">Your fights in campaign <i>${esc(cid)}</i></h3>` + (list.length ? fightListHtml(list, { me: api.user.uid }) : `<p class="empty" style="margin:0 0 8px">${page.next?"Older battles available.":"No recent fights."}</p>`);
     $("#pNote").textContent = "";
+    olderButton($("#pFights"),page.next,()=>findFights(page.next,list));
     $("#pFights").querySelectorAll("[data-ofight]").forEach((b) => (b.onclick = () => { openOnline(cid, b.dataset.ofight); $("#drawer").hidden = true; }));
   } catch (e) { $("#pNote").textContent = `Couldn't list fights: ${e.message}`; }
 }
 /** The referee's page: every fight in the campaign, to open or delete. */
-async function refreshRefFights() {
+async function refreshRefFights(cursor=null,previous=[]) {
+  if(cursor instanceof Event)cursor=null;
   const box = $("#refFights"), api = online.api;
   if (!box) return;
   box.hidden = PLAYER || !online.on || !api?.user;
   if (box.hidden) return;
   const cid = $("#cid").value.trim(); if (!cid) { box.hidden = true; return; }
-  let list = [];
-  try { list = await api.listAllFights(cid); }
+  const ticket=++refereeListRead, uid=api.user.uid;
+  let page;
+  try { page = await api.recentPage(cid,cursor); }
   catch (e) { box.innerHTML = `<p class="note">Couldn't list fights in ${esc(cid)}: ${esc(e.message)}</p>`; return; }
-  box.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0;flex:1">Fights in campaign <i>${esc(cid)}</i></h3><button type="button" id="refFightsReload">Refresh</button></div>` + (list.length ? fightListHtml(list, { me: "referee", deletable: true }) : `<p class="empty" style="margin:6px 0">No fights yet.</p>`);
-  $("#refFightsReload").onclick = refreshRefFights;
+  if(ticket!==refereeListRead || uid!==api.user?.uid || PLAYER || cid!==$("#cid").value.trim()) return;
+  const list=[...previous,...page.rows];
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0;flex:1">Fights in campaign <i>${esc(cid)}</i></h3><button type="button" id="refFightsReload">Refresh</button></div>` + (list.length ? fightListHtml(list, { me: "referee", deletable: true }) : `<p class="empty" style="margin:6px 0">${page.next?"Older battles available.":"No recent fights."}</p>`);
+  olderButton(box,page.next,()=>refreshRefFights(page.next,list));
+  $("#refFightsReload").onclick = ()=>refreshRefFights();
   box.querySelectorAll("[data-ofight]").forEach((b) => (b.onclick = () => { $("#fid").value = b.dataset.ofight; openOnline(cid, b.dataset.ofight); $("#drawer").hidden = true; }));
   box.querySelectorAll("[data-dfight]").forEach((b) => (b.onclick = async () => {
     const f = list.find((x) => x.fid === b.dataset.dfight);
