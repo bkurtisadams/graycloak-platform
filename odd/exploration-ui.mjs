@@ -68,6 +68,12 @@ export function bindWalk(el,v,p,reach,ui,move) {
     home:()=>Math.min(16,Math.max(7,stage.clientWidth/(stage.clientWidth>560?105:42)))*CELL,
     min:4*CELL,max:Math.max(v.width,v.height,16)*CELL*2,
     buttons:{in:button("in"),out:button("out"),party:button("party"),fit:button("all")}});
+  controls.querySelector("[data-stairs]")?.addEventListener("click",()=>{
+    if (ui.busy) return;
+    clear();
+    const plan=stairsRoute(v,p);
+    message(plan.message,plan.to?show(plan.to):null);
+  });
   svg.onpointermove=e=>{
     if (pending || e.pointerType!=="mouse") return;
     const c=cellAt(svg,e), hit=!e.target.closest("[data-gate]") && lit.get(dl.key(c.x,c.y));
@@ -101,4 +107,49 @@ export function bindWalk(el,v,p,reach,ui,move) {
     if (touch) message(r.cost+" ft · "+r.left+" ft left",r);
     else move(r);
   });
+}
+
+// Doors count toward distance, but a walk must stop on the approach square.
+export function stairsRoute(v,p) {
+  const [level,seen,found]=boardFor(v);
+  const plan={...level,cells:level.cells.map(row=>row.replace(/[+o]/g,"."))};
+  const paths=(v.stairs??[]).filter(s=>s.dir==="up" && dl.isSeen(seen,s.x,s.y))
+    .map(s=>dl.pathTo(plan,seen,found,p.at,s)).filter(Boolean).sort((a,b)=>a.length-b.length);
+  if (!paths.length) return {message:"No mapped route to stairs up."};
+  const path=paths[0];
+  if (!path.length) return {message:"You are on the stairs. Open Stairs up to leave."};
+  const door=path.findIndex(c=>dl.DOOR.has(dl.cellAt(level,c.x,c.y)));
+  const steps=Math.min(door<0?path.length:door,Math.floor(p.left/dl.SQUARE_FEET));
+  const distance=path.length*dl.SQUARE_FEET+" ft to stairs";
+  if (!p.walks || p.restDue || p.left<10) return {message:distance+" · "+guidance(p)};
+  if (!steps) return {message:distance+" · Open the door to the "+dl.sideOf(p.at,path[0])+" first."};
+  return {to:path[steps-1],message:distance+" · Walk "+steps*dl.SQUARE_FEET+" ft"+
+    (steps===door?" to the door":steps<path.length?" this turn":"")};
+}
+
+export function lightStatus(p) {
+  const lights=p.members.map(m=>m.pack?.light?.remaining??0);
+  const turns=Math.max(...lights,0);
+  return turns ? (turns===1?"Last turn of light":"Light · "+turns+" turns") : "No tracked light";
+}
+
+export function packPanel(p,esc) {
+  const active=p.members.some(m=>m.pack?.light);
+  return '<dialog class="delve-pack" aria-label="Expedition supplies"><form method="dialog"><button>Done</button></form>'+
+    '<h3>Expedition supplies</h3><b>'+lightStatus(p)+'</b>'+
+    '<p>Light is optional. Each completed turn burns one turn of fuel, including searches and rests. Leaving ends the light.</p>'+
+    p.members.map(m=>{
+      const b=m.pack;
+      if (!b) return "";
+      const light=b.light?' · '+esc(b.light.source)+' · '+b.light.remaining+' turns left':'';
+      const button=(source,label)=>'<button data-bearer="'+esc(m.id)+'" data-fuel="'+source+'">'+label+'</button>';
+      const actions=!active && m.mine ?
+        (b.torches?button("torch","Use 1 torch · 6 turns"):"")+
+        (b.lanterns && b.oil?button("lantern","Use 1 oil · 24 turns"):""):"";
+      return '<section><b>'+esc(m.name)+'</b> · '+m.move+'″'+(m.move===p.rate?' · sets pace':'')+light+
+        '<div>'+b.load+' coins of weight · '+(b.over?'Overloaded':b.headroom+' more before slowing')+'</div>'+
+        '<div>Torches '+b.torches+' · Lanterns '+b.lanterns+' · Oil '+b.oil+'</div>'+
+        '<div>Spikes '+b.spikes+' · Rope '+b.rope*50+' ft · Rations '+b.food+' wk</div>'+
+        (b.launcher?'<div>'+esc(b.launcher)+' · '+b.ammo+' shots</div>':'')+actions+'</section>';
+    }).join("")+'<p>Search, rest and end turn each trigger a wandering check (1 in 6). Rations are shown for planning.</p></dialog>';
 }

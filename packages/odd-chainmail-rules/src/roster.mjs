@@ -271,9 +271,10 @@ export function toFigure(ch, { id, side = "A", name } = {}) {
     if (isLauncher(e)) { for (let n = equipped ? 1 : 0; n < it.qty; n++) items.push({ kind: "gear", name: e.name, unidName: e.name, identified: true, weight: e.system.weight ?? 0 }); continue; }
     if (e.system?.ammoType === "arrow") { arrows += (it.units ?? e.system.qty) * it.qty; continue; }
     if (e.system?.ammoType === "bolt") { bolts += (it.units ?? e.system.qty) * it.qty; continue; }
-    if(it.key==="spikes"){
-      const units=it.units??12;
-      for(let n=0;n<it.qty;n++)items.push({kind:"gear",name:e.name,unidName:e.name,identified:true,units,weight:Math.ceil(30*units/12)});
+    if(it.key==="spikes" || it.key==="torches"){
+      const size=it.key==="torches"?6:12;
+      const units=it.units??size;
+      for(let n=0;n<it.qty;n++)items.push({kind:"gear",name:e.name,unidName:e.name,identified:true,units,weight:Math.ceil(30*units/size)});
       continue;
     }
     items.push({ kind: "gear", name: it.qty > 1 ? `${e.name} \u00d7${it.qty}` : e.name, unidName: e.name, identified: true, weight: (e.system?.weight ?? 0) * it.qty });

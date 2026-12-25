@@ -54,7 +54,7 @@ export function battlePack(rules,ch,f,fid) {
     if (it.identified!==false && ["weapon","gear","armor"].includes(it.kind)) {
       const name = it.name?.replace(/ ×\d+$/,"");
       const key = it.weaponId ?? armour[name] ?? rs.SHOP.find(e=>norm(e.name)===norm(name))?.key;
-      if (add(key,Number(it.name?.match(/ ×(\d+)$/)?.[1] ?? 1),key==="spikes" && it.units<12?it.units:null)) return;
+      if (add(key,Number(it.name?.match(/ ×(\d+)$/)?.[1] ?? 1),(key==="spikes" || key==="torches") && it.units<(key==="spikes"?12:6)?it.units:null)) return;
     }
     const id = "battle-"+fid+"-"+f.id+"-"+index;
     if (it.identified===false) {

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {boardFor,routeOn,guidance} from "../exploration-ui.mjs";
+import {boardFor,routeOn,guidance,stairsRoute} from "../exploration-ui.mjs";
 import {packingPreview} from "../treasure-ui.mjs";
 
 test("route costs count known squares and stop at unseen sections and doors",()=>{
@@ -26,4 +26,15 @@ test("coin fit reserves whole items, respects carrier selection and takes gold f
   assert.deepEqual(packingPreview(pool,"a",[{weight:2025}],{gp:10,sp:50}),{gp:10,sp:25,room:35});
   assert.equal(packingPreview(pool,"",[{weight:2800,name:"Statue"}],coins).blocked,"Statue");
   assert.equal(packingPreview(pool,"",[{weight:1000},{weight:2700}],coins).room,1150);
+});
+
+test("stairs preview stays on known floor and stops before doors and turn limits",()=>{
+  const p={at:{x:1,y:1},walks:true,feet:100,left:100};
+  const plan=(row,changes={})=>stairsRoute({cells:["#######",row,"#######"],stairs:[{x:5,y:1,dir:"up"}]},{...p,...changes});
+  assert.deepEqual(plan("#..+..#").to,{x:2,y:1});
+  assert.deepEqual(plan("#.....#",{left:25}).to,{x:3,y:1});
+  assert.equal(plan("#.. ..#").to,undefined);
+  assert.equal(plan("#..s..#").to,undefined);
+  assert.equal(plan("#.....#",{restDue:true}).to,undefined);
+  assert.match(plan("#.+...#").message,/east/);
 });

@@ -193,7 +193,7 @@ export async function ok(label, request) {
   assert.equal(result.ok, true, label + ": " + (result.error ?? result.code));
   return result;
 }
-export async function arrive({ multi, seed, defeat = false }) {
+export async function arrive({ multi, seed, defeat = false, torches = false }) {
   const g = campaign({ seed }),
     ref = g.client("ref"),
     bob = g.client("bob"),
@@ -211,6 +211,7 @@ export async function arrive({ multi, seed, defeat = false }) {
     for (const [op, args] of [
       ["basics", { name: p === bob ? "Brom" : "Ada" }],
       ["buy", { key: "sword" }],
+      ...(torches ? [["buy",{key:"torches"}]] : []),
       ["finish", {}],
     ])
       await ok(op, p.api.character(op, cid, { id: p.id, ...args }));

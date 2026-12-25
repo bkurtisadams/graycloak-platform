@@ -23,7 +23,7 @@ import { restoreDefenders } from "./aftermath.mjs";
 //   delveEvade | delveParley | delveStand {lid, id}   the party's answer to a meeting
 // Only the referee: delveAdjust {lid, id, number}; delveResolve {lid, id, cleared?}.
 // Rulings (Kurt, Nov 2026): rate × 20 feet a turn at the slowest member's rate, doubled in flight; the game maps for
-// the players; light is left out of this pass; the leader's player walks the party and the referee may.
+// the players; light is tracked voluntarily; the leader's player walks the party and the referee may.
 // Pass 19 (Kurt: always, and the referee can step in): a meeting that comes to blows is opened by the game itself as
 // the campaign's live fight, on that part of the level (delve.fightSetup), the monsters run by the game. A stand,
 // a flight that is caught, and a hostile reaction all open it. A monster with no record (the tables' classed men,
@@ -78,7 +78,26 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     const put = (id, ch) => { const next = clean({ ...ch, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((c) => c.id === id); if (i >= 0) all[i] = next; };
     const save = () => tx.set(delvePath(cid, lid), clean({ ...doc, found: [...found], updatedAt: now() }));
     const rateOf = (pt) => D.partyRate(pt.members.map((m) => roster.sheetFor(m).move ?? 12));
-    const setParty = (pt, st, extra = () => ({})) => { for (const m of pt.members) put(m.id, { ...m, under: { ...st, lid }, ...extra(m) }); };
+    // Fuel belongs to its bearer. Regrouping and changing leaders never copy it.
+    const setParty = (pt, st, extra = () => ({})) => {
+      const elapsed = st.turn - stateOf(pt).turn;
+      for (const m of pt.members) {
+        const next = { ...m, under: { ...st, lid }, ...extra(m) };
+        if (elapsed > 0 && m.delveLight) {
+          const remaining = m.delveLight.remaining - elapsed;
+          next.delveLight = remaining > 0 ? {...m.delveLight,remaining} : null;
+        }
+        put(m.id,next);
+      }
+    };
+    const supplies = m => {
+      const sheet = roster.sheetFor(m);
+      const count = (key,size=1) => m.items.reduce((n,i)=>n+(i.key===key?i.qty*(i.units??size):0),0);
+      return {move:sheet.move,pack:{load:sheet.load,headroom:sheet.enc.headroom,over:sheet.enc.over,light:m.delveLight??null,
+        torches:count("torches",6),oil:count("oil"),lanterns:count("lantern"),
+        spikes:count("spikes",12),rope:count("rope"),food:count("rations")+count("ironration"),
+        ammo:sheet.arrows,launcher:sheet.missile}};
+    };
     // Kurt (25 Nov 2026), by Book III's "what portion of a turn": a try at forcing a door, or listening at one, is a quarter turn
     const quarterOf = (turnFeet) => Math.max(D.SQUARE_FEET, Math.ceil(turnFeet / 4));
     const say = (text, readers = null, kind = "event", extra = {}) => log(tx, p, camp, text, readers, { kind, ...extra });
@@ -125,7 +144,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
           doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
           meeting: enc ? (within ? enc : { kind: enc.kind }) : null, ...(ref ? { checks: st.checks } : {}),
           trail: (st.trail ?? []).slice(-6), leader: pt.leader.id,
-          members: marching(pt.members).map((m, i) => ({ id: m.id, name: m.name ?? "", rank: Math.floor(i / ABREAST), owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, mine: ref || owns(m, uid), ...(within ? {move:roster.sheetFor(m).move} : {}), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
+          members: marching(pt.members).map((m, i) => ({ id: m.id, name: m.name ?? "", rank: Math.floor(i / ABREAST), owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, mine: ref || owns(m, uid), ...(within ? supplies(m) : {}), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
       });
       const shown = (c) => ref || D.isSeen(doc.seen, c.x, c.y);
       return clean({ lid, name: L.name, level: L.level, status: L.status, width: L.width, height: L.height, full: ref,
@@ -163,7 +182,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       // on going down, and the one week covers every descent until the character next rests in town.
       const d0 = camp.day ?? 1, fresh = pt.members.filter((m) => !m.expedition), dayAfter = (m) => (m.day ?? d0) + (m.expedition ? 0 : U_WEEK);
       const told = fresh.length ? ` The expedition takes a week${fresh.length < pt.members.length ? ` (${names(fresh)})` : ""}: it is day ${Math.max(...pt.members.map(dayAfter))}.` : "";
-      for (const m of pt.members) put(m.id, { ...m, restDays: 0, under: st, doing: "dungeon", where: L.name, encounter: null, day: dayAfter(m), expedition: true });
+      for (const m of pt.members) put(m.id, { ...m, delveLight:null, restDays: 0, under: st, doing: "dungeon", where: L.name, encounter: null, day: dayAfter(m), expedition: true });
       save(); say(`${names(pt.members)} went down the stairs into ${L.name}.${told}`, null, "travel", { arrive: L.name, owners: owners(pt.members) });
       return done();
     }
@@ -196,12 +215,37 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
 
     // New pages include what the caller saw. Reject stale commands within
     // the same transaction, even when two tabs both believed they could act.
-    if (walks && data.expected) {
+    if ((walks || op==="delveLight") && data.expected) {
       const a=data.expected, order=marching(pt.members).map(m=>m.id);
       if (pt.id!==a.id || pt.leader.id!==a.leader || at.x!==a.x || at.y!==a.y || st.turn!==a.turn ||
           st.spent!==a.spent || feet!==a.feet || !Array.isArray(a.order) ||
           order.length!==a.order.length || order.some((id,i)=>a.order[i]!==id))
         return refuse("stale","Party position, order or turn changed. Check the updated map.");
+    }
+    if (op==="delveLight") {
+      const bearer = byId(ids[0]);
+      if (!ref && !owns(bearer,uid)) return refuse("forbidden","Choose your own character.");
+      if (!data.expected || enc || pt.members.some(m=>m.delveLight))
+        return refuse("stale","Check the party and its current light first.");
+      const pack = supplies(bearer).pack;
+      const torch = data.source==="torch";
+      if (!torch && (data.source!=="lantern" || !pack.lanterns))
+        return refuse("bad-request","A lantern and oil must be in the same pack.");
+      const key = torch ? "torches" : "oil";
+      const items = bearer.items.slice();
+      const i = items.findIndex(it=>it.key===key && it.units>0);
+      const index = i>=0 ? i : items.findIndex(it=>it.key===key && it.units==null);
+      if (index<0) return refuse("bad-request",torch?"No torches left.":"No oil left.");
+      const [it] = items.splice(index,1);
+      if (it.qty>1) items.push({...it,qty:it.qty-1});
+      const units = (it.units??(torch?6:1))-1;
+      if (units>0) items.push({...it,qty:1,units});
+      const remaining = torch?6:24;
+      // Notify every owner through their own character subscription.
+      setParty(pt,st,m=>m.id===bearer.id?{items,delveLight:{source:data.source,remaining}}:{});
+      const text = bearer.name+" lights a "+data.source+" for "+remaining+" turns.";
+      say(text,owners(pt.members),"travel");
+      return done({text});
     }
     if (enc && (op==="delveMarch" || op==="delveLead")) return refuse("bad-request","Answer the encounter first.");
     if (op === "delveMarch") {
@@ -417,7 +461,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       const awards = [];
       for (const m of pt.members) {
         const day = Math.max(m.day ?? 1,camp.day ?? 1);
-        const next = {...m,under:null,doing:"road",where:info.place,day};
+        const next = {...m,under:null,delveLight:null,doing:"road",where:info.place,day};
         if (bags.length) {
           const coins = {...m.coins}, valuables = [...(m.valuables ?? [])];
           for (const b of m.haul ?? []) {

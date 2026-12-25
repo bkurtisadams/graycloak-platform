@@ -9,7 +9,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || chromium.executablePath(),
 });
 const base = new URL("../../../", import.meta.url);
-const trip = await arrive({ multi: true, seed: 7 });
+const trip = await arrive({ multi: true, seed: 7, torches: true });
 const { g, fid, players, bob, go, walk } = trip;
 const path = root + "/fights/" + fid;
 const header = () => g.read(path);
@@ -39,7 +39,7 @@ async function player(uid, width, height) {
   page.on("pageerror", (e) => errors.push(e.stack));
   await page.exposeFunction("callService", async (name, data) => {
     const result = await g.request(uid, name, data);
-    if (name==="oddWorld" && ["parley","move","enter","camp","rest"].includes(data.op) && result.ok) {
+    if (name==="oddWorld" && ["delveLight","parley","move","enter","camp","rest"].includes(data.op) && result.ok) {
       for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
     }
     if (name === "oddAction") {
@@ -238,6 +238,18 @@ try {
     await desktop.locator("#step").click();
     await scene("delve", "#dvSvg");
     await camera("#dvSvg", "[data-view=all]", "[data-view=party]", "[data-view=in]");
+    for (const page of [desktop,phone]) {
+      await page.locator(".pack-open").click();
+      assert.match(await page.locator(".delve-pack").innerText(),/Torches.*Lanterns.*Oil/);
+      await page.locator(".delve-pack form button").click();
+      await page.locator("[data-stairs]").click();
+      assert.match(await page.locator(".walk-prompt").innerText(),/stairs/i);
+      await page.locator("[data-cancel]").click();
+    }
+    await phone.locator(".pack-open").click();
+    await phone.locator("[data-fuel=torch]").click();
+    for (const page of [phone,desktop]) await page.locator(".pack-open").filter({hasText:"6 turns"}).waitFor({timeout:5000});
+    assert.equal(trip.ch(players[1]).items.find(i=>i.key==="torches").units,5);
     assert.equal(g.read(root).live, null);
     assert.equal(await desktop.locator("[data-dv=end]").count(), 1);
     assert.equal(await desktop.locator("[data-dv=search], [data-dv=rest]").count(), 0);

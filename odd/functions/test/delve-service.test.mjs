@@ -736,3 +736,43 @@ test("O8: the pursuit leash is over 90 feet, and a pursuer can catch before a co
   assert.equal(caught.caught,true);
   assert.deepEqual(caught.end,path[0]);
 });
+
+import {snapshot} from "../../exploration-ui.mjs";
+import {battlePack} from "../aftermath.mjs";
+
+test("torch bundles retain weight and units through combat, expire and cannot be double spent",async()=>{
+  const g=await game(), id=await g.make("bob","Brom",{items:[{key:"torches",qty:2}]});
+  const before=(await down(g,id)).delve.parties[0];
+  const req={op:"delveLight",id,source:"torch",expected:snapshot(before)};
+  const lit=await g.call("bob",req);
+  assert.ok(lit.ok,lit.error);
+  const pack=lit.delve.parties[0].members[0].pack;
+  assert.equal(pack.torches,11);
+  assert.equal(pack.load,before.members[0].pack.load-5);
+  assert.equal((await g.call("bob",req)).code,"stale");
+  const ch=g.ch(id), fig=rules.roster.toFigure(ch,{id:1});
+  const recovered=battlePack(rules,ch,{...fig,invSet:true},"f1");
+  assert.equal(recovered.items.filter(i=>i.key==="torches").reduce((s,i)=>s+i.qty*(i.units??6),0),11);
+  for(const op of ["delveSearch","delveEnd","delveRest","delveEnd","delveEnd","delveEnd"]){
+    const r=await g.call("bob",{op,id});
+    assert.ok(r.ok,r.error);
+  }
+  assert.equal(g.ch(id).delveLight,null);
+  assert.equal((await g.call("bob",req)).code,"stale");
+  assert.deepEqual(g.ch(id).items,ch.items);
+});
+
+test("a follower controls their lantern, oil requires a lantern, surfacing ends the light",async()=>{
+  const g=await game(), id=await g.make("bob","Brom",{items:[{key:"oil",qty:1}]});
+  const other=await g.make("ann","Ada",{items:[{key:"lantern",qty:1},{key:"oil",qty:2}]});
+  const pt=(await down(g,id,other)).delve.parties[0];
+  const req={op:"delveLight",source:"lantern",expected:snapshot(pt)};
+  assert.equal((await g.call("bob",{...req,id})).code,"bad-request");
+  assert.equal((await g.call("bob",{...req,id:other})).code,"forbidden");
+  const r=await g.call("ann",{...req,id:other});
+  assert.ok(r.ok,r.error);
+  assert.equal(g.ch(other).delveLight.remaining,24);
+  assert.equal(g.ch(other).items.find(i=>i.key==="oil").qty,1);
+  assert.ok((await g.call("bob",{op:"delveLeave",id})).ok);
+  assert.equal(g.ch(other).delveLight,null);
+});
