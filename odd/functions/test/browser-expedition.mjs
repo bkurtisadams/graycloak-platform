@@ -3,14 +3,15 @@
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { arrive, root, cid, playBattle } from "./support/expedition.mjs";
+import { campaign, arrive, root, cid, playBattle } from "./support/expedition.mjs";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || chromium.executablePath(),
 });
 const base = new URL("../../../", import.meta.url);
 const trip = await arrive({ multi: true, seed: 7, torches: true });
-const { g, fid, players, bob, go, walk } = trip;
+let g=trip.g;
+const { fid, players, bob, go, walk } = trip;
 const path = root + "/fights/" + fid;
 const header = () => g.read(path);
 let holdReply, accepted;
@@ -43,7 +44,7 @@ async function player(uid, width, height) {
       for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
     }
     if (name === "oddAction") {
-      assert.ok(result.ok, result.error);
+      assert.ok(result.ok || (data.action?.type==="settle" && result.code==="settled"), result.error);
       if (holdReply) {
         accepted();
         await holdReply;
@@ -98,6 +99,29 @@ async function synced(page) {
 try {
   const desktop = await player("bob", 1366, 768),
     phone = await player("ann", 390, 844);
+  if (process.env.TEST_ESCAPE) {
+    // Publish the same completed revision to both clients. Neither clicks Back.
+    const saved=g.save();
+    for (const [key,v] of saved.docs) {
+      if (key!==path && key!==path+"/server/state" && !key.startsWith(path+"/views/")) continue;
+      Object.assign(v,{rev:header().rev+1,phase:"over",winner:"escape"});
+      for(const f of v.figures??[]) if(f.charId) {
+        Object.assign(f,{status:"withdrew",escapeAt:{x:7,y:1}});
+        if(f.charId===bob.id) f.escapeDistraction="treasure";
+      }
+    }
+    g=campaign({saved});
+    await Promise.all([...pages].map(([id,p])=>p.evaluate(d=>window.updateDocs(d),records(id))));
+    for(const page of [desktop,phone]){
+      await page.locator('#dvSvg').waitFor({timeout:6000});
+      assert.match(await page.locator("#afterBattle").innerText(),/Successful escape.*1 gp.*2 turns/s);
+      await page.locator("#afterBattle [data-report]").click();
+      assert.match(await page.locator("#dlgBody").innerText(),/1 gp/);
+    }
+    assert.equal(g.read(root).live,null);
+    assert.deepEqual(errors,[]);
+    console.log("PASS automatic escape return and report on desktop and phone");
+  } else {
   const initial = header().rev;
   await phone.context().setOffline(true);
   await phone.locator("#connectionNotice").waitFor({ state: "visible" });
@@ -352,6 +376,7 @@ try {
   console.log(
     "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → automatic round → aftermath → dungeon and wilderness cameras → party follow → town → reload → negotiated passage",
   );
+  }
 } finally {
   if (errors.length) console.error(errors);
   await browser.close();

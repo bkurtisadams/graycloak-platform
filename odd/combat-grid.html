@@ -1367,7 +1367,7 @@ import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.05";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.10";
 import * as rui from "./roster-ui.mjs";
 import * as vg from "./village-ui.mjs?v=1.1038.09";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
@@ -2209,11 +2209,14 @@ function showAftermath(show) {
   const {recent,living,carriers,active,casualties,alerts}=battleSummary(mine,lobby.afterFid,lobby.view?.id);
   const dead=mine.filter(c=>c.doing==="dead");
   if (!recent.length && (!dead.length || living.length || (!PLAYER && !dead.some(c=>c.owner===uid && c.heir?.name && !c.inheritedBy)))) return;
-  const battle=recent[0]?.lastBattle;
+  const battle=active?.lastBattle ?? recent[0]?.lastBattle;
+  const escaped=!!battle?.escapeAt;
+  const note=escaped ? (battle.escapeNote || "Next rest takes 2 turns")+" · "+battle.hp+"/"+battle.maxHp+" HP" : "";
   const title=battle?.title?.split(" · ")[0];
-  const result=battle?.result ?? "Choose a successor";
+  const result=escaped ? (casualties?"Escape with casualties":"Successful escape") : battle?.result ?? "Choose a successor";
   const alert=alerts.slice(0,2).join(" · ")+(alerts.length>2?" · +"+(alerts.length-2):"");
-  box.innerHTML=`<div class="battle-line"><strong>${esc(result)}${title?" · "+esc(title):""}</strong>
+  box.innerHTML=`<div class="battle-line"><strong style="${escaped && !casualties?"color:#146647":""}">${esc(result)}${title?" · "+esc(title):""}</strong>
+    ${note?`<span role="status">${esc(note)}</span>`:""}
     ${alert?`<span class="battle-alert">${esc(alert)}</span>`:""}</div>
     ${battle?'<button data-report>Battle report</button>':""}
     ${active && casualties?'<button data-gear>Recover gear</button>':""}
@@ -2227,6 +2230,7 @@ function showAftermath(show) {
     if ("report" in d) {
       dlg.kind="battle-report";
       openDialog("Battle report",`<div class="battle-report"><strong>${esc(result)}</strong> · ${esc(battle.title || "")}
+        ${note?`<p>${esc(note)}</p>`:""}
         <table><thead><tr><th>Character</th><th>HP after fight</th><th>XP</th></tr></thead><tbody>
         ${recent.map(c=>{
           const x=c.lastBattle;
@@ -2712,9 +2716,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.09";
+const BUILD = "v1.1038.10";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.09";
+const SERVER_NEEDED = "v1.1038.10";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -4120,6 +4124,7 @@ async function openOnline(cid, fid) {
       if (online.viewed) renderPhaseSubmit();
       if (value==="ready" && !connection.tableLost) {
         renderOnlineNote(); renderAftermath(); electByPref(); driveAuto(); renderAutoButtons();
+        queueMicrotask(()=>returnAfterEscape(fid));
       }
     },
     onChat: (e) => chatLine(e),
@@ -5488,6 +5493,16 @@ function afterFightLabel() {
   if (!needsReplacement()) return backLabel();
   if (myChars(meUid()).some(c=>c.heir?.name && !c.inheritedBy)) return "Choose successor";
   return myChars(meUid()).some((c) => c.status === "draft") ? "Finish replacement" : "Roll a replacement";
+}
+// Wait for a confirmed view and the response to the last fight command.
+const escapeReturns=new Set();
+function returnAfterEscape(fid) {
+  const fight=online.api?.fight;
+  if (!fight?.ready || fight.fid!==fid || table.game?.live?.fid!==fid ||
+      !dungeonFight() || !autoOver() || state.winner!=="escape" || online.header?.settled ||
+      escapeReturns.has(fight.cid+"/"+fid)) return;
+  escapeReturns.add(fight.cid+"/"+fid);
+  void backToScene();
 }
 async function backToScene() {
   const btn = $("#step"); btn.disabled = true;
@@ -6885,7 +6900,7 @@ function render() {
   }
   const partyWin = TABLE && online.header?.auto && state.phase==="over" && state.winner==="A";
   $("#stepText").classList.toggle("victory",!!partyWin);
-  $("#stepText").innerHTML = escaped?"<b>Retreat · Return to exploration to settle the fight.</b>":partyWin ? `<b>${online.header.disposition==="leave" ? "Defenders left in place" : online.header.disposition==="bind" ? "Prisoners bound" : "Party victory"} · ${state.round} rounds</b>` : TABLE && online.header?.auto && state.phase==="over" && state.winner==="B" ? "<b>Party defeated</b>" : state.phase === "over"
+  $("#stepText").innerHTML = escaped?"<b>Escaped · If the board stays open, select Back to the dungeon.</b>":partyWin ? `<b>${online.header.disposition==="leave" ? "Defenders left in place" : online.header.disposition==="bind" ? "Prisoners bound" : "Party victory"} · ${state.round} rounds</b>` : TABLE && online.header?.auto && state.phase==="over" && state.winner==="B" ? "<b>Party defeated</b>" : state.phase === "over"
     ? `<b>${state.winner === "none" ? "Both sides are down." : `Side ${state.winner} wins after ${state.round} round${state.round === 1 ? "" : "s"}.`}</b>`
     : !fight ? "Setup: click a figure, then click any open floor cell to place it."
     : state.step === "init" ? `Round ${state.round + 1}: roll initiative.`

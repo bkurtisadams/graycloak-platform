@@ -530,3 +530,37 @@ test("wounded wanderers return on their square with the survivor count and actua
   const foes=g.store.docs.get(fightPaths("c1",again.fid).state).figures.filter(f=>f.side==="B");
   assert.equal(foes.length,2);assert.equal(foes[0].hp,1);assert.equal(foes[0].maxHp,6);
 });
+
+test("Elar drops one gp, returns to the stairs and leaves the wandering ogre behind",async()=>{
+  const g=await game(), id=await g.make("bob","Elar");
+  await down(g,id);
+  await g.call("bob",{op:"delveMove",id,to:{x:4,y:1}});
+  const ch=g.ch(id), gold=ch.coins.gp, turn=ch.under.turn;
+  ch.delveLight={source:"torch",remaining:3};
+  ch.encounter={underground:true,lid:"fosscraig-1",kind:"Ogres",monsterKey:"ogre",type:"wandering",number:1,feet:20};
+  const r=await g.call("bob",{op:"delveStand",id});
+  const p=fightPaths("c1",r.fid), state=rules.fightStore.fromStored(g.store.docs.get(p.state));
+  Object.assign(state,{step:"move-A",phase:"fight",round:1,firstSide:"A"});
+  const pc=state.figures.find(f=>f.charId===id);
+  const result=rules.fightRunner.apply(state,{type:"retreat",mode:"run",id:pc.id,ids:[pc.id],drop:"treasure"},()=>.055);
+  assert.ok(result.ok,result.error);
+  assert.equal(state.winner,"escape");
+  assert.deepEqual(pc.escapeAt,{x:1,y:1});
+  g.store.docs.set(p.state,rules.fightStore.toStored(state));
+  const settle=()=>g.fights.act({uid:"bob",data:{cid:"c1",fid:r.fid,rev:g.store.docs.get(p.fight).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  const saved=await settle();
+  assert.ok(saved.ok,saved.error);
+  assert.equal((await settle()).code,"settled");
+  const after=g.ch(id);
+  assert.equal(after.coins.gp,gold-1);
+  assert.equal(after.delveLight.remaining,2);
+  assert.equal(after.under.turn,turn+1);
+  assert.deepEqual(after.under.trail,[[1,1]]);
+  assert.equal(after.encounter,null);
+  assert.match(after.lastBattle.escapeNote,/1 gp.*2 turns/);
+  const doc=g.store.docs.get(delvePath("c1","fosscraig-1"));
+  assert.equal(doc.roam["4,1"].number,1);
+  const view=await g.call("bob",{op:"delve"});
+  assert.equal(view.delve.parties[0].stairs,"up");
+  assert.equal(view.delve.parties[0].restTurns,2);
+});

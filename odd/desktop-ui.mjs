@@ -57,7 +57,7 @@ function entryMarkup(info,rows) {
   let title="",body=esc(info.body),symbol="steps",tone="",side="",details="";
   if(info.fight) {
     const f=info.fight;
-    title=esc(f.result+" · "+f.title); symbol="fight";tone=f.result==="Victory"?"won":"danger";
+    title=esc(f.result+" · "+f.title); symbol="fight";tone=["Victory","Successful escape"].includes(f.result)?"won":"danger";
     side=f.round+" round"+(f.round==="1"?"":"s");
     const living=f.people.filter(p=>p.hp), dead=f.people.filter(p=>!p.hp);
     body=(living.length?`<table><thead><tr><th>Survivors</th><th>HP</th><th>XP</th></tr></thead><tbody>${living.map(p=>`<tr><td>${actor(p.name)}</td><td>${p.hp}</td><td>${p.xp?"+"+p.xp:"—"}</td></tr>`).join("")}</tbody></table>`:"")+

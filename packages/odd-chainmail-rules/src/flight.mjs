@@ -100,7 +100,11 @@ export function preview(s,group){
   const first=t.route[index];
   if(enemies.some(m=>occupied(m,first))) return {...info,reason:"Enemies block the rally point."};
   info.start=first;
+  // Do not circle back into the encounter on a doubled-back trail.
+  const visited=new Set([key(first),...group.map(f=>key(square(f)))]);
   for(const p of t.route.slice(index+1,index+1+4*rate)){
+    if(visited.has(key(p))){info.reason="The trail doubles back here.";break;}
+    visited.add(key(p));
     const d=doorAt(t,p);
     if(d && !d.open || !d && ["+","o"].includes(p.kind)){
       info.reason="Closed door on the trail. Force it on the map.";break;
@@ -138,7 +142,10 @@ function run(s,group,actor,kind,events,rng){
     if(!distracted && dist>90){escape(s,group,events,"Out of pursuit range.",p);return;}
     heading=dir;prev=p;
   }
-  if(distracted){escape(s,group,events,"Distraction worked.",prev);return;}
+  if(distracted){
+    actor.escapeDistraction=kind;
+    escape(s,group,events,"Distraction worked.",prev);return;
+  }
   // A failed breakout costs this move. No new battlefield or fresh HP.
   for(const f of group){
     lock(s,f);f.flightRound=s.round;f.withdrawing=false;f.target=null;f.action="hold";

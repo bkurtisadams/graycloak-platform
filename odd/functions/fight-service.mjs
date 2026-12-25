@@ -318,6 +318,10 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const gpOf = (coins) => rules.coinsToGp(coins ?? {});
     const treasureValue = Math.max(0, chars.reduce((s, { f, ch }) => s + gpOf(f.remains?.coins ?? f.inv?.coins ?? ch.coins) - gpOf(ch.coins), 0));
     const survivors = chars.filter(({f})=>!down(f));
+    const successfulEscape = lid && state.winner==="escape" && survivors.some(({f})=>f.escapeAt);
+    const distraction = survivors.find(({f})=>f.escapeAt && f.escapeDistraction);
+    const cost = {treasure:"1 gp",food:"one ration pack",oil:"one flask of oil"}[distraction?.f.escapeDistraction];
+    const explanation = cost ? distraction.ch.name+" distracted the pursuers with "+cost : "";
     const escaped = survivors.length && survivors.every(({f})=>["fled","withdrew"].includes(f.status));
     const surrendered = survivors.length && survivors.every(({f})=>f.status==="surrendered");
     const result = !survivors.length && chars.length ? "Party lost" : escaped ? "Retreat" :
@@ -365,6 +369,10 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
           turn:(u.turn??1)+1,sinceRest:(u.sinceRest??0)+1,fled:true,rested:0,viaDoor:false,
           forced:null,forcers:[],listened:[]};
         lastBattle.escapeAt={x,y};
+        lastBattle.escapeNote=[explanation,"Next rest takes 2 turns"].filter(Boolean).join(" · ");
+        // Escaping consumes a dungeon turn just like a search or flight before combat.
+        if (ch.delveLight) next.delveLight=ch.delveLight.remaining>1
+          ? {...ch.delveLight,remaining:ch.delveLight.remaining-1} : null;
       }
       tx.set(`oddCampaigns/${cid}/characters/${f.charId}`, clean(next));
       out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, lost, ...(advance || lost ? { level } : {}) });
@@ -375,7 +383,9 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const members = (camp?.members ?? []).filter((u) => !isReferee(camp, u));
     const at = now(), id = `${String(at).padStart(14, "0")}-fight-${Math.floor(Math.random() * 1e6)}`;
     // a fight with no roster characters in it changed nobody: only the referee's chat hears of it
-    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${result} · round ${state.round ?? 0}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
+    const headline=successfulEscape ? (chars.length===survivors.length?"Successful escape":"Escape with casualties") : result;
+    const escapeInfo=successfulEscape ? " · "+[explanation,"Next rest takes 2 turns"].filter(Boolean).join(", ") : "";
+    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${headline} · round ${state.round ?? 0}${escapeInfo}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
     for (const r of ["referee", ...(lines.length ? members : [])]) tx.set(`oddCampaigns/${cid}/chat/${r}/entries/${id}`, entry);
     // Close only this fight in the same transaction as its rewards.
     if (camp?.live?.fid === fid) tx.set(p.campaign, clean({ ...camp, live: null }));

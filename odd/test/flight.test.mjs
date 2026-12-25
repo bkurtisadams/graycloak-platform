@@ -102,3 +102,13 @@ test("a known route can leave the tactical board and a corner ends pursuit",()=>
  const r=act(s);assert.ok(r.events.some(e=>e.text?.includes("Corner")));
  assert.deepEqual(s.figures[0].escapeAt,{x:10,y:12});
 });
+
+test("a distracted ogre cannot be left on the escaping party by retracing a loop",()=>{
+ const s=fixture();
+ s.figures[1].monsterKey="ogre";
+ const [start,prev]=s.terrain.route;
+ s.terrain.route=[start,prev,start];
+ assert.deepEqual(flight.preview(s,[s.figures[0]]).route,[prev]);
+ assert.ok(act(s,{...retreat,drop:"treasure"},.055).ok);
+ assert.deepEqual(s.figures[0].escapeAt,{x:19,y:11});
+});
