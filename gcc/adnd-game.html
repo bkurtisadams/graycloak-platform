@@ -578,7 +578,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=917cc309"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-combat-save.js?v=198000"></script>
+<script src="adnd-combat-save.js?v=1103706"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=196400"></script>
@@ -1070,7 +1070,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 // v0.2.2: Wielding panel and weapon picker on the action bar (choice saved as wieldIdx); clicked foe becomes the target;
 //         target frame names your weapon, range and arrows; bigger click area for small foes.
 // v0.2.1: trader and druid pins moved inside their buildings; doors found for diagonal and L-shaped buildings.
-window.GCC_VERSION='adnd-game v0.83.5';
+window.GCC_VERSION='adnd-game v0.83.6';
 GCC.init&&GCC.init();
 const CHARS_KEY=(GCC.KEYS&&GCC.KEYS.add1eChars)||'gcc-add1e-chars',ACTIVE_KEY='gcc-active-char';
 const MAP_HEX='N4-96';
@@ -4549,7 +4549,8 @@ function allyHeroic(a){
 function allyMac2(a){
   if(!CB||!allyUp(a)||a.struckRound!==CB.round||a.heroicRound===CB.round||hWeapon(a).ranged||casting(a))return;
   const ok=f=>fighting(f)&&canReach(a,f)&&!CB.noAtk.has(fk(a)+'>'+fk(f)),inR=CB.foes.filter(ok);if(!inR.length)return;
-  const t=ok(a.lastStruck)?a.lastStruck:nearestOf(a,inR);sys('Segment '+CB.seg+': '+ESC(aFirst(a))+'’s next attack.');allyStrike(a,t,{noHaste:true});saveRet();
+  const prior=CB.lastStruck?.get(a);
+  const t=inR.includes(prior)?prior:nearestOf(a,inR);sys('Segment '+CB.seg+': '+ESC(aFirst(a))+'’s next attack.');allyStrike(a,t,{noHaste:true});saveRet();
 }
 function allyArrive(a,done){
   const c=CB.aCharge&&CB.aCharge.get(a);if(CB.aCharge)CB.aCharge.delete(a);if(!c||!allyUp(a)){done();return;}
@@ -4726,7 +4727,7 @@ function pcFlee(dest){
 function retryReward(resume){
   const fight=CB;
   winShell('Experience pending','The reward could not be saved.',
-    'Check available storage. Retry to finish this encounter.',
+    'Keep this tab open. Retry to finish the encounter once the save issue is resolved.',
     '<div class="win-f"><button class="buy" id="retry-xp">Retry reward</button></div>','',380);
   $('retry-xp').onclick=()=>{closeWin();if(CB===fight)resume();};
   return true;
@@ -5102,6 +5103,7 @@ let RET=null,TRAIL=[];
 function loadRet(){
   RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};RET.mounts=RET.mounts||[];mountsFromGear();HOLD_REF.clear();ensureAbil();
   RET.line=false;
+  for(const m of RET.members)delete m.lastStruck; // Old roster saves may embed a stale foe.
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
   holdSweep();
 }
@@ -5395,7 +5397,8 @@ function allyStrike1(a,f,o){
   }
   const gate=allyToHit(a,f,st,w,o),{need,mod,mods}=gate,r=d(20),hit=attackHits(gate,r,r+mod),roll='d20 '+r+mods.map(([n,l])=>sgn(n)+' '+l).join('')+', needs '+rollRequirement(gate);
   if(!o.ranged){faceTo(a,f);faceTo(f,a,true);}
-  if(!o.ranged&&CB){a.struckRound=CB.round;a.lastStruck=f;}
+  // A foe can point back to its attacker. Only combat checkpoints can store that graph.
+  if(!o.ranged&&CB){a.struckRound=CB.round;(CB.lastStruck??=new Map()).set(a,f);}
   if(!hit)CombatFeedback.solo(f,0);
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=Math.max(1,base*(o.set?2:1)*factor+gate.profile.damage+mb);CombatFeedback.solo(f,n);f.hp-=n;if(a.ch)naturalWeaponHit(a.ch,w,f,r);const slain=f.hp<=0;

@@ -7,7 +7,7 @@ const CombatSave=(()=>{
   // Only overlay encounter state. Keep current inventory, assignment and sheet edits.
   const fields=new Set(('x y hp ko dead out routing deserting downAt bound carried fallen '+
     'lastCharge fleeing guard aim parry prone fx effects target did facing attackRound macStruck '+
-    'heroicDone heroicRound lastStruck struckRound recoverUntil restStreak sur surprise noAtk moved retreat morale').split(' '));
+    'heroicDone heroicRound struckRound recoverUntil restStreak sur surprise noAtk moved retreat morale').split(' '));
   function anchors(){
     const names=new Map(),objects=new Map();
     function add(k,o){if(o&&typeof o==='object'){names.set(o,k);objects.set(k,o)}}
@@ -110,6 +110,8 @@ const CombatSave=(()=>{
       if(!s.allies.every(([a])=>party().includes(a)))throw Error('Company changed');
       routes(b);
       for(const [a,state,hp] of s.allies){
+        // Pre-D12.5.1 checkpoints kept the target on the retainer.
+        if(b.foes.includes(state.lastStruck))(b.lastStruck??=new Map()).set(a,state.lastStruck);
         for(const [k,v] of Object.entries(state))if(fields.has(k))a[k]=v;
         if(a.ch&&hp!=null)a.ch.hpCurrent=hp;
       }
