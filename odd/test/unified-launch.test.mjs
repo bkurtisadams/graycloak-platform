@@ -504,12 +504,23 @@ test("first-roll errors offer a retry and block extra clicks while busy", () => 
   let button, attempts = 0;
   const lobby = {error:"Connection interrupted"};
   const el = {querySelector:()=>({append:b=>button=b})};
-  const render = new Function("lobby","table","myChars","document","esc","rollAnother",
+  const render = new Function("connection","lobby","table","myChars","document","esc","rollAnother",
     body("renderPlayerOnboarding")+"\nreturn renderPlayerOnboarding;")(
-    lobby,{charsLoaded:true},()=>[],{createElement:()=>({})},String,()=>{ attempts++; lobby.busy=true; });
+    {},lobby,{charsLoaded:true},()=>[],{createElement:()=>({})},String,()=>{ attempts++; lobby.busy=true; });
   render(el,{}, "pc");
   assert.equal(attempts,0);
   button.onclick();
   button.onclick();
   assert.equal(attempts,1);
+});
+
+test("restoring a smaller combat board blocks the unused canvas margins",()=>{
+  const state={group:new Set()};
+  const code=body("adoptView").split("/* ---------- the table")[0];
+  const adopt=new Function("state","W","H","$","PLAYER",code+"\nreturn adoptView;")(state,54,30,()=>null,false);
+  adopt({width:30,height:10,walls:Array(10).fill(".".repeat(30)),figures:[]});
+  assert.equal(state.walls[9][29],false);
+  assert.equal(state.walls[9][30],true);
+  assert.equal(state.walls[29][53],true);
+  assert.equal(state.width,30);
 });

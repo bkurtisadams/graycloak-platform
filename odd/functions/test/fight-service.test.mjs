@@ -286,3 +286,14 @@ test("pass 3: an OD&D campaign is a GCC campaign - only its owner opens fights, 
   assert.equal(store.docs.get(p.campaign).name, "Castle Blackrock");
   assert.equal(st.people["uid-bob"].name, "Bob the Bold", "the player's name comes from the GCC roster");
 });
+
+test("an old connection cannot change or settle another campaign fight after switching",async()=>{
+  const {store,svc,p}=await opened();
+  store.docs.set(p.campaign,{...store.docs.get(p.campaign),live:{fid:"next"}});
+  for (const type of ["undo","settle","ready"]) {
+    const result=await svc.act({uid:"ref",data:{cid:"camp1",fid:"f1",rev:1,rules:fightStore.RULES_VERSION,action:{type}}});
+    assert.equal(result.code,"closed");
+  }
+  assert.equal(store.docs.get(p.campaign).live.fid,"next");
+  assert.equal(header(store,p).settled,undefined);
+});

@@ -403,6 +403,8 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
           tx.set(p.campaign, clean({ ...camp, live: null }));
         return refuse("settled","This fight has already been settled.");
       }
+      if (camp?.live?.fid && camp.live.fid !== fid)
+        return refuse("closed", "Another fight is live. Return to the campaign.");
       if (action.type === "undo") return who.referee ? undo(tx, p, uid, camp, header) : refuse("forbidden", "only the referee undoes");
       if (action.type === "settle") return who.referee || (header.auto && state.phase === "over") ? settle(tx, p, cid, uid, camp, header, state, fid) : refuse("forbidden", header.auto ? "the fight isn't over yet" : "only the referee settles a fight");
       const r = applyFight(state, who, action, header);

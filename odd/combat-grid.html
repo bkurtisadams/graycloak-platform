@@ -1113,6 +1113,9 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
 </head>
 <body>
+<div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
+  <span></span> <button type="button">Reconnect</button>
+</div>
 <header class="top">
   <h1>OD&amp;D combat tester</h1><span class="ver" id="ver"></span>
   <span class="crumb" id="crumb" hidden></span><span class="daychip" id="dayChip" hidden></span><button type="button" class="atlasbtn" id="atlasBtn" hidden title="The maps of the world and of the Westmark">Atlas</button><span class="sub" id="subline">40' room with corridors · seed 1974</span>
@@ -1294,7 +1297,7 @@ import {
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1000.12";
-import { connectOnline } from "./online.mjs";
+import { connectOnline } from "./online.mjs?v=1.1000.15";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
@@ -1818,6 +1821,7 @@ async function goOnline() {
 /** Send an action to the server. The answer's events arrive through the feed; a refusal shows here. */
 function phaseUpdatePending() {
   const sync = online.phaseSync;
+  if (online.api?.fight?.ready === false) return true;
   return !!sync && (sync.pending > 0 || sync.rev > (state.rev ?? 0));
 }
 /** Keep End Turn unavailable until our queued actions are reflected in the fight view. */
@@ -1838,7 +1842,8 @@ function sendOnline(action) {
   const api = online.api;
   if (!api?.fight) return { ok: false, error: "No online fight is open." };
   renderOnlineNote("Sending\u2026");
-  sendTracked(action, api).then((res) => { renderOnlineNote(); if (!res.ok) sendRefused(res, null); });
+  const session = online.phaseSync;
+  sendTracked(action, api).then((res) => { if (session !== online.phaseSync) return; renderOnlineNote(); if (!res.ok) sendRefused(res, null); });
   return { ok: true, pending: true, events: [] };
 }
 /** A refusal that came from the server's own rules, as against a call that never got an answer (v1.582.00). */
@@ -1853,9 +1858,18 @@ async function doAll(items, { auto = null } = {}) {
   const say = (it) => { if (it.note) logAppend(`<div class="card note">${esc(it.note)}</div>`); };
   if (!(online.on && state.phase !== "setup")) { for (const it of items) { const r = runAction(it.action); if (!r.ok) { if (it.soft) continue; return r; } say(it); } render(); return { ok: true }; }
   const api = online.api; if (!api?.fight) return { ok: false, error: "No online fight is open." };
+  const session = online.phaseSync;
+  let expected = api.fight.rev;
   for (const it of items) {
+    if (session !== online.phaseSync || api.fight?.rev !== expected) {
+      const changed = {ok:false,code:"changed",error:"The board changed. Review the remaining orders."};
+      if (session === online.phaseSync) sendRefused(changed,auto);
+      return changed;
+    }
     renderOnlineNote("Sending\u2026");
     const res = await sendTracked(it.action, api);
+    if (session !== online.phaseSync || !api.fight) return {ok:false,code:"closed"};
+    if (res.ok) expected = res.rev;
     renderOnlineNote();
     if (!res.ok) {
       if (it.soft && res.code === "refused") { logAppend(`<div class="card note">${esc(res.error ?? "He stays where he is.")}</div>`); continue; } // he can't get there this round: he stays, the rest go on
@@ -1871,7 +1885,10 @@ function adoptView(v) {
   for (const [k, val] of Object.entries(v)) if (!skip.has(k)) state[k] = val;
   $("#flightPanel")?.close();
   state.terrain=v.terrain??null;
-  state.walls = (v.walls ?? []).map((row) => [...row].map((c) => c === "#"));
+  // The canvas also draws the margins outside smaller saved battlefields.
+  // Keep those cells blocked when restoring the server view.
+  state.walls = Array.from({length:Math.max(H,v.height ?? 0)},(_,y) =>
+    Array.from({length:Math.max(W,v.width ?? 0)},(_,x) => (v.walls?.[y]?.[x] ?? "#") === "#"));
   state.contacts = new Map(Object.entries(v.contacts ?? {}));
   state.encounter = new Map(Object.entries(v.encounter ?? {}));
   for (const k of ["moraleChecked", "fearChecked", "lairNoted"]) state[k] = new Set(v[k] ?? []);
@@ -1896,12 +1913,70 @@ const ONLINE_MS = 3 * 60 * 1000;
 const seenAgo = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : m < 2880 ? "yesterday" : `${Math.round(m / 1440)} days ago`; };
 const gameUrl = () => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}?c=${encodeURIComponent(table.cid)}`;
 const joinUrl = () => `${gameUrl()}&k=${encodeURIComponent(table.game?.joinCode ?? "")}`;
+// Keep the current scene visible during a network interruption.
+const connection = { tableLost:false, fight:"closed", retry:null, delay:1000, message:"" };
+function showConnection() {
+  const box = $("#connectionNotice"), lost = connection.tableLost || ["offline","disconnected"].includes(connection.fight);
+  box.hidden = !lost;
+  if (!lost) return;
+  box.querySelector("span").textContent = !navigator.onLine ? "Offline. Waiting for a connection." :
+    connection.message || "Reconnecting. Check the board before giving another order.";
+  box.querySelector("button").disabled = !navigator.onLine;
+}
+function recoverConnection() {
+  clearTimeout(connection.retry);
+  if (!online.api?.user || !navigator.onLine) return;
+  connection.message="";
+  if (TABLE && !table.started) { startTable(); return; }
+  if (TABLE) {
+    connection.tableLost=true;
+    online.api.pauseCampaign(true);
+    startTableWatchers();
+  } else online.api.reconnectFight();
+  showConnection();
+}
+function tableProblem(message) {
+  connection.message=message;
+  connection.tableLost=true;
+  online.api?.pauseCampaign(true);
+  showConnection();
+  clearTimeout(connection.retry);
+  connection.retry=setTimeout(recoverConnection,connection.delay);
+  connection.delay=Math.min(30000,connection.delay*2);
+}
+function tableConnection(ok) {
+  if (!ok) {
+    if (!connection.tableLost) online.api?.pauseCampaign(true);
+    connection.tableLost=true;
+  } else if (connection.tableLost) {
+    online.api.pauseCampaign(false);
+    connection.tableLost=false;
+    connection.message="";
+    connection.delay=1000;
+    if (online.api?.fight) online.api.reconnectFight();
+    else { loadWorld(true); refreshDelve(); }
+    table.hereFn?.();
+  }
+  showConnection();
+}
+$("#connectionNotice button").onclick=recoverConnection;
+window.addEventListener("offline",()=>{
+  if (!online.on) return;
+  if (TABLE) { connection.tableLost=true; online.api?.pauseCampaign(true); }
+  else online.api?.pauseFight();
+  showConnection();
+});
+window.addEventListener("online",()=>{ if (online.on) recoverConnection(); });
+window.addEventListener("pageshow",e=>{ if(e.persisted && online.on) recoverConnection(); });
+document.addEventListener("visibilitychange",()=>{
+  if (!document.hidden && online.on && (connection.tableLost || ["offline","disconnected"].includes(connection.fight))) recoverConnection();
+});
 function startTable() {
   const api = online.api, uid = api?.user?.uid; if (!TABLE || !uid || table.started) return;
   table.started = true;
   $("#cid").value = table.cid;
   api.game("open", table.cid).then((r) => {
-    if (!r.ok) { table.started = false; logAppend(`<div class="card note"><span class="bad">${esc(r.error ?? "Not in this game.")}</span> <a href="index.html?c=${encodeURIComponent(table.cid)}">Join it here.</a></div>`); return; }
+    if (!r.ok) { table.started = false; if (noAnswer(r)) tableProblem("Cannot reach the campaign. Retrying…"); logAppend(`<div class="card note"><span class="bad">${esc(r.error ?? "Not in this game.")}</span> <a href="index.html?c=${encodeURIComponent(table.cid)}">Join it here.</a></div>`); return; }
     table.game = { ...r.game };
     setTableRole(!isRefOf(r.game, uid)); // the game record says who you are, not the link
     startTableWatchers();
@@ -1925,10 +2000,10 @@ function startTableWatchers() {
   stopTableWatchers();
   const api = online.api; if (!api) return;
   table.unsubs = [
-    api.watchGame(table.cid, (g) => { if (g) { table.game = { ...(table.game ?? {}), ...g }; applyGame(); } }),
+    api.watchGame(table.cid, (g) => { if (g) { table.game = { ...(table.game ?? {}), ...g }; applyGame(); } else tableProblem("Campaign unavailable."); }, tableProblem, ok=>tableConnection(ok && !!table.game)),
     api.watchPresence(table.cid, (p) => { table.presence = p; renderPresence(); renderGamePlayers(); }),
     api.watchFolders(table.cid, (list) => { table.folders = list; if (sbTab === "party") renderRoster(); }),
-    api.watchCharacters(table.cid, (list) => { const previous = table.chars; table.chars = list; table.charsLoaded = true; refreshParties(); if (!followRefereeCharacter(previous, list)) refreshDelve(); renderPlayersList(); renderLobbyStage(); if (sbTab === "party") renderRoster(); if (sbTab === "settings") renderGameSettings(); renderProfile(); renderGamePlayers(); if (charSheet.id) renderCharSheet(); openLinked(); if (!PLAYER && state.phase === "setup") render(); }, undefined, { all: !PLAYER })
+    api.watchCharacters(table.cid, (list) => { const previous = table.chars; table.chars = list; table.charsLoaded = true; refreshParties(); if (!followRefereeCharacter(previous, list)) refreshDelve(); renderPlayersList(); renderLobbyStage(); if (sbTab === "party") renderRoster(); if (sbTab === "settings") renderGameSettings(); renderProfile(); renderGamePlayers(); if (charSheet.id) renderCharSheet(); openLinked(); if (!PLAYER && state.phase === "setup") render(); }, tableProblem, { all: !PLAYER })
   ].filter((u) => typeof u === "function");
 }
 /** Follow the referee's own character from the kingdom overview when their party goes below. */
@@ -1945,6 +2020,8 @@ function followRefereeCharacter(previous, list) {
 function stopTableWatchers() { for (const u of table.unsubs ?? []) u(); table.unsubs = []; }
 /** Leaving the table (sign-out): every listener and the presence heartbeat go with it. */
 function stopTable() {
+  clearTimeout(connection.retry);
+  online.api?.closeFight();
   stopTableWatchers(); stopLobbyChat();
   if (table.here) clearInterval(table.here); table.here = null;
   if (table.hereFn) document.removeEventListener("visibilitychange", table.hereFn); table.hereFn = null;
@@ -2141,6 +2218,7 @@ function leaveFight() {
   $("#roundNote").hidden = $("#mercy").hidden = true;
   const returnTo = returnScene(online.api.fight.fid,myFigs()) ?? refereeDelveReturn(PLAYER, online.header, state, lobby.view, myFigs());
   online.api.closeFight();
+  online.phaseSync=null;
   if (trackerFloating()) setTrackerFloating(false, false);
   if (returnTo) {
     if (phoneTracker()) phonePane(false);
@@ -2396,6 +2474,7 @@ function renderPlayerOnboarding(el, g, uid) {
   if (!table.charsLoaded) { el.innerHTML = `<div class="lcard"><h2>${esc(g.name ?? "The game")}</h2><div class="note">Loading your characters\u2026</div></div>`; return true; }
   const mine = myChars(uid), finished = mine.filter((c) => c.status !== "draft"), drafts = mine.filter((c) => c.status === "draft");
   if (!finished.length && !drafts.length) {
+    if (connection.tableLost) { el.textContent="Waiting for the campaign…"; return true; }
     el.innerHTML = `<div class="lcard"><h2>${esc(g.name ?? "The game")}</h2><div class="note">${lobby.error ? esc(lobby.error) : "Rolling your first character\u2026"}</div></div>`;
     if (lobby.error && !lobby.busy) {
       const retry = document.createElement("button");
@@ -2520,9 +2599,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1000.14";
+const BUILD = "v1.1000.15";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1000.14";
+const SERVER_NEEDED = "v1.1000.15";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -3762,7 +3841,17 @@ async function openOnline(cid, fid) {
   if (!PLAYER) { $("#playerLink").value = `${location.origin}${location.pathname}?player&cid=${encodeURIComponent(cid)}&fid=${encodeURIComponent(fid)}`; $("#playerLinkBox").hidden = false; }
   api.openFight({
     cid, fid, viewer,
-    onHeader: (h) => { online.header = h; renderOnlineNote(); renderStrip(); renderAftermath(); },
+    onHeader: (h) => { online.header = h; },
+    onStatus: value => {
+      connection.fight=value;
+      if (value==="offline" || value==="disconnected") stopAuto("Disconnected. Check the board before continuing.");
+      showConnection();
+      if (value==="closed") return;
+      if (online.viewed) renderPhaseSubmit();
+      if (value==="ready" && !connection.tableLost) {
+        renderOnlineNote(); renderAftermath(); electByPref(); driveAuto(); renderAutoButtons();
+      }
+    },
     onChat: (e) => chatLine(e),
     onView: (v) => {
       const previous = byId(state.selected);
@@ -3789,7 +3878,7 @@ async function openOnline(cid, fid) {
       // the player's page always shows one of his own characters in the bar, unless he clicked another figure
       if (PLAYER && (state.selected == null || !byId(state.selected))) { const assigned = table.game?.people?.[online.api?.user?.uid]?.character; const own = (assigned && state.figures.find((f) => f.mine && f.charId === assigned && present(f))) ?? state.figures.find((f) => f.mine && f.placed && present(f)) ?? state.figures.find((f) => f.mine); if (own) state.selected = own.id; }
       if (state.step !== online.lastStep) { online.lastStep = state.step; afterStepChange(); } else render();
-      renderOnlineNote(); electByPref(); driveAuto(); renderAutoButtons();
+      renderOnlineNote(); renderAutoButtons();
     },
     onEntry: (e) => { if (online.viewed) entry(e); else online.early.push(e); },
     onError: (m) => { $("#onlineNote").textContent = `Online: ${m}`; if (PLAYER) $("#pNote").textContent = m; }
@@ -3978,6 +4067,7 @@ function autoRefused(key, res, why) {
 const mayCallHere = () => mayElectHere() && (PLAYER || refPlaysUid(rd.callerOf(state, state.init.winner)));
 /** The standing election (a setting): always first or always last, sent once a round when the call is this page's. */
 function electByPref() {
+  if (online.api?.fight?.ready === false || connection.tableLost) return;
   if (!online.on || online.auto || !mayCallHere()) return;
   const unable = !state.figures.some(f=>f.side===state.init.winner && active(f) && f.placed);
   if (!state.figures.some(f=>f.placed && active(f))) return;
@@ -3987,6 +4077,7 @@ function electByPref() {
 }
 /** One step of the round for this page's figures: the election (asked, unless the setting answers it), then Ready on each step, once per step. */
 function driveAuto() {
+  if (online.api?.fight?.ready === false || connection.tableLost) return;
   const a = online.auto; if (!a) return;
   if (!online.on || state.phase !== "fight") { stopAuto(); return; }
   if (online.header?.aftermath) { stopAuto("All remaining enemies are helpless. Choose how to proceed."); return; }
@@ -4263,7 +4354,7 @@ function renderPhaseSubmit() {
   const warn = confirmation.childElementCount > 0;
   const left = plan.left > 1 ? " · " + plan.left + " of yours left" : "";
   const mobile=phoneTracker() ? phonePrompt(plan,isOrders()) : null;
-  const label = pending ? "Saving action…" : mobile ? mobile.label : plan.label + left;
+  const label = pending ? (connection.fight==="saving" ? "Saving action…" : "Updating battlefield…") : mobile ? mobile.label : plan.label + left;
   const decision = selected && !plan.select ? decisionFor(selected) : null;
   const hint = warn ? "Review this order below before committing." :
     mobile && plan.select ? mobile.count :
