@@ -124,13 +124,80 @@ try {
         .waitFor({ state: "visible" });
     }
   };
+  const cdp = await phone.context().newCDPSession(phone);
+  const pinch = async (selector) => {
+    const map = phone.locator(selector);
+    const box = await map.evaluate(node => node.getBoundingClientRect().toJSON());
+    const x = box.x + box.width * 0.5,
+      y = box.y + box.height * 0.57;
+    const width = () => map.evaluate((node) => node.viewBox.baseVal.width);
+    const start = await width();
+    const touch = (type, d) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: d
+          ? [
+              { x: x - d, y, id: 1 },
+              { x: x + d, y, id: 2 },
+            ]
+          : [],
+      });
+    await touch("touchStart", 34);
+    await touch("touchMove", 48);
+    await touch("touchMove", 68);
+    await touch("touchEnd", 0);
+    assert.ok((await width()) < start, "pinch zooms " + selector);
+  };
+  const camera = async (selector, fit, party, zoom) => {
+    const map = desktop.locator(selector);
+    const view = () =>
+      map.evaluate((node) => {
+        const { x, width } = node.viewBox.baseVal;
+        return { center: x + width / 2, width };
+      });
+    await desktop.locator(party).click();
+    // The initial post-combat snapshot can replace the entire SVG.
+    // Start dragging only after the same board survives consecutive frames.
+    await desktop.waitForFunction((selector) => {
+      const board = document.querySelector(selector);
+      const stable = board && board === window.lastBoard && board.clientWidth > 0;
+      window.lastBoard = board;
+      return stable;
+    }, selector);
+    const initial = await view();
+    const b = await map.evaluate(node => node.getBoundingClientRect().toJSON());
+    const x = b.x + b.width * 0.37,
+      y = b.y + b.height * 0.54;
+    await desktop.mouse.move(x, y);
+    await desktop.mouse.down();
+    await desktop.mouse.move(x + 48, y, { steps: 4 });
+    await desktop.mouse.up();
+    const pan = await view();
+    assert.ok(pan.center < initial.center, "pan " + selector);
+    await desktop.locator(zoom).click();
+    const closer = await view();
+    assert.ok(closer.width < pan.width);
+    assert.ok(Math.abs(closer.center - pan.center) < 0.01);
+    await desktop.locator(fit).click();
+    assert.equal(await desktop.locator(fit).getAttribute("aria-pressed"), "true");
+    await map.press("Home");
+    assert.equal(await desktop.locator(party).getAttribute("aria-pressed"), "true");
+    await pinch(selector);
+    await phone.locator(party).click();
+  };
   await scene("combat", "#map");
+  await phone.locator("#zOut").click();
+  await phone.locator("#zOut").click();
+  await pinch("#map");
+  await phone.locator("#fit").click();
+  assert.equal(header().rev, before + 1);
   try {
     await playBattle(trip);
     await publish();
     await scene("aftermath", "#step");
     await desktop.locator("#step").click();
     await scene("delve", "#dvSvg");
+    await camera("#dvSvg", "[data-view=all]", "[data-view=party]", "[data-view=in]");
     assert.equal(g.read(root).live, null);
     assert.equal(await desktop.locator("[data-dv=end]").count(), 1);
     assert.equal(await desktop.locator("[data-dv=search], [data-dv=rest]").count(), 0);
@@ -146,30 +213,52 @@ try {
   await go("delveLeave");
   await publish();
   await scene("wilderness", "#wHexSvg");
-  await desktop.waitForFunction(() => document.querySelector(".ps-dock")?.getBoundingClientRect().bottom <= innerHeight, null, { timeout: 3000 });
+  await desktop.waitForFunction(
+    () => document.querySelector(".ps-dock")?.getBoundingClientRect().bottom <= innerHeight,
+    null,
+    { timeout: 3000 },
+  );
+  await camera("#wHexSvg", "#wFit", "#wCenter", "#wIn");
   assert.equal(await phone.locator("#pbEnter, #pbCamp").count(), 0);
   assert.match(await phone.locator(".pb-day").innerText(), /follow automatically/);
   assert.match(await desktop.locator(".pb-day").innerText(), /week/);
   assert.match(await desktop.locator("#pbCamp").innerText(), /2 encounter checks/);
   await go("move", {
-    path: [
-      { q: 1, r: -1 },
-      { q: 0, r: 0 },
-    ],
+    path: [{ q: 1, r: -1 }],
   });
+  await publish();
+  await phone.waitForFunction(
+    () => {
+      const b = document.querySelector("#wHexSvg")?.viewBox.baseVal;
+      const token = document.querySelector(".w-pt.on");
+      return (
+        b &&
+        token?.dataset.hexk === "1,-1" &&
+        Math.abs(b.x + b.width / 2 - Number(token.dataset.x)) < 0.1 &&
+        Math.abs(b.y + b.height / 2 - Number(token.dataset.y)) < 0.1
+      );
+    },
+    null,
+    { timeout: 3000 },
+  );
+  await go("move", { path: [{ q: 0, r: 0 }] });
   await go("enter", { place: "Langstead" });
   await publish();
   await scene("settlement", ".vgscene");
   await phone.reload();
   await scene("settlement", ".vgscene");
-  await desktop.waitForFunction(() => document.querySelector(".vg-dock")?.getBoundingClientRect().bottom <= innerHeight, null, { timeout: 3000 });
+  await desktop.waitForFunction(
+    () => document.querySelector(".vg-dock")?.getBoundingClientRect().bottom <= innerHeight,
+    null,
+    { timeout: 3000 },
+  );
   for (const key of ["market", "inn"]) {
     await phone.locator("[data-visit=" + key + "]").click({ timeout: 3000 });
     await phone.locator("#wLeave").click({ timeout: 3000 });
   }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → aftermath → dungeon → wilderness → town → reload",
+    "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → aftermath → dungeon and wilderness cameras → party follow → town → reload",
   );
 } finally {
   if (errors.length) console.error(errors);

@@ -1112,6 +1112,15 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
 </style>
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
 <style>
+@media(max-width:1000px){
+ body.table.lobby #stage #wrap:has(#wHexSvg) {height:max(430px,calc(100dvh - var(--col-top,76px) - var(--tabs,0px)));box-sizing:border-box}
+}
+#lobbyStage .w-map.hex #wHexSvg {top:60px;height:calc(100% - 60px)}
+#lobbyStage :is(.walk-tools,.road-tools) button[aria-pressed=true] {box-shadow:inset 0 -4px #cb902e}
+#lobbyStage :is(#dvSvg,#wHexSvg):focus-visible {outline:3px solid #ce972d;outline-offset:-3px}
+#lobbyStage .hexscene:has(#wHexSvg) {display:flex;flex-direction:column}
+#lobbyStage .hexscene:has(#wHexSvg) > .w-wrap {position:relative;flex:1;min-height:140px}
+#lobbyStage .hexscene:has(#wHexSvg) > .ps-dock {position:relative;flex:none}
 @media(min-width:1001px){
   body.table.lobby.player-mode #stage:has(.hexscene) :is(#wrap,#logpanel) {height:max(420px,calc(100dvh - var(--col-top,110px) - 12px));box-sizing:border-box}
 }
@@ -1311,16 +1320,17 @@ import {
 } from "../packages/odd-chainmail-rules/index.js";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
-import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1000.12";
+import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
+import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1038.05";
 import { connectOnline } from "./online.mjs";
-import { roadControls, delveHint } from "./player-controls.mjs?v=1.1038.04";
-import { gameplay } from "./gameplay.mjs?v=1.1038.04";
+import { roadControls, delveHint } from "./player-controls.mjs?v=1.1038.05";
+import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.04";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.05";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.04";
+import * as vg from "./village-ui.mjs?v=1.1038.05";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -2091,7 +2101,7 @@ function rememberScene(fid) {
   const key = "odd.return."+table.cid+"."+meUid()+"."+fid;
   try {
     if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, JSON.stringify({
-      id:v.id, lid:v.delve, vb:v.delve ? delve.vb : world.vb
+      id:v.id, lid:v.delve, cameraMode:(v.delve ? delve : world).cameraMode, vb:v.delve ? delve.vb : world.vb
     }));
   } catch {}
 }
@@ -2107,10 +2117,10 @@ function returnScene(fid,figs) {
   lobby.lastChar=chosen.charId;
   if (lid) {
     if (delve.lid!==lid) Object.assign(delve,{lid,view:null,vb:null,userVb:false,msg:"",error:""});
-    if (saved?.lid===lid && saved.vb) Object.assign(delve,{vb:saved.vb,userVb:true});
+    if (saved?.lid===lid && saved.vb) Object.assign(delve,{vb:saved.vb,userVb:true,cameraMode:saved.cameraMode});
     return {id:chosen.charId,delve:lid};
   }
-  if (saved?.vb && !saved.lid) world.vb=saved.vb;
+  if (saved?.vb && !saved.lid) Object.assign(world,{vb:saved.vb,cameraMode:saved.cameraMode});
   return {id:chosen.charId,at:null,dest:null,who:null};
 }
 
@@ -2655,9 +2665,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.04";
+const BUILD = "v1.1038.05";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.04";
+const SERVER_NEEDED = "v1.1038.05";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -2922,7 +2932,6 @@ function hexMapHtml(c, uid) {
   const playersSheet = (!world.full || asPlayers) && world.laidOut;
   const extentKeys = playersSheet ? wm.sheetKeys() : keys;
   const { minX, maxX, minY, maxY } = wmap.extentOf(extentKeys, SZ);
-  if (!world.vb) { const at = c ? partyFor(c.id)?.hex : null, o = at ? wl.toPixel(at, SZ) : null; world.vb = o ? { x: o.x - 520, y: o.y - 340, w: 1040, h: 680 } : { x: minX, y: minY, w: maxX - minX, h: maxY - minY }; } // a party's map opens on the party; fit shows the whole sheet
   const sheet = playersSheet ? wmap.unknownSheetSvg(H, SZ) : "";
   const hexes = keys.map((k) => { const h = H[k];
     return `<polygon points="${wmap.polyOf(k, SZ)}" fill="${wmap.fillOf(h)}" stroke="${h.t === "sea" ? "#4e7391" : "#8a7a5a"}" stroke-width="1.2" ${h.rumoured ? 'stroke-dasharray="4 3" opacity=".8"' : ""} data-w-hex="${k}" class="${v.sel === k ? "sel" : ""}"/>`; }).join("");
@@ -2952,7 +2961,7 @@ function hexMapHtml(c, uid) {
   // a scene on the selected party's hex: its symbol on the map is the way in
   const hereK = sp ? wl.key(sp.hex.q, sp.hex.r) : null, hereH = hereK ? H[hereK] : null, into = sp?.walks && !sp.encounter && hereH?.place ? sceneAt(hereH.place, sp) : null;
   const enter = into ? (() => { const { x, y } = wl.toPixel(sp.hex, SZ); return `<g data-w-enter="${esc(into.kind)}" role="button" aria-label="${esc(into.label)}" style="cursor:pointer"><title>${esc(into.label)}: ${esc(into.tip)}</title><rect x="${x - 13}" y="${y - 22}" width="26" height="26" rx="6" fill="rgba(245,215,138,.85)" stroke="#b3362b" stroke-width="2"><animate attributeName="stroke-opacity" values="1;.25;1" dur="1.6s" repeatCount="indefinite"/></rect></g>`; })() : "";
-  const vb = world.vb, svg = `<svg id="wHexSvg" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" xmlns="http://www.w3.org/2000/svg"><defs>${HEX_SYMBOLS}</defs><g id="wSheet">${sheet}</g><g id="wHexes">${hexes}</g><g pointer-events="none">${rivers}${tracks}${fords}${realms}</g><g id="wReach" pointer-events="none">${lit}</g>${enter}<g pointer-events="none">${places}</g><g id="wPlan" pointer-events="none"></g>${counters}</svg>`;
+  const vb = world.vb ?? {x:minX,y:minY,w:maxX-minX,h:maxY-minY}, svg = `<svg id="wHexSvg" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" xmlns="http://www.w3.org/2000/svg"><defs>${HEX_SYMBOLS}</defs><g id="wSheet">${sheet}</g><g id="wHexes">${hexes}</g><g pointer-events="none">${rivers}${tracks}${fords}${realms}</g><g id="wReach" pointer-events="none">${lit}</g>${enter}<g pointer-events="none">${places}</g><g id="wPlan" pointer-events="none"></g>${counters}</svg>`;
   const key = world.showKey ? wmap.legendHtml({ full: world.full && !asPlayers }) : "";
   const toggle = world.full && world.known ? `<label class="w-asplayers"><input type="checkbox" id="wAsPlayers" ${asPlayers ? "checked" : ""}> Player view</label>` : "";
   const waiting = sp?.encounter ? sp.members.map((m) => charOf(m.id)).find((x) => x?.doing === "encounter") : null;
@@ -2970,7 +2979,7 @@ function hexMapHtml(c, uid) {
     ${!PLAYER && c ? '<button type="button" id="wAll">All parties</button>' : ""}
     ${toggle}${refereeToggle}
     ${PLAYER ? "" : '<button type="button" id="wDay">Advance day</button>'}
-    <span>5 miles per hex${world.full && !asPlayers ? "" : ` · ${keys.length} known`}</span>
+    <span>5 miles per hex · Drag to pan · Pinch or scroll to zoom${world.full && !asPlayers ? "" : ` · ${keys.length} known`}</span>
   </div>${card ? `<div class="dv-veil"><section class="w-card enc w-dialog" role="dialog" aria-modal="true" aria-label="An encounter">${card}</section></div>` : ""}</div>${refereePanel}`;
 }
 /** A party is on the kingdom map while any of its members is out of town; in town it is inside the town's scene. */
@@ -3172,28 +3181,16 @@ function bindHexMap(el, c, uid) {
     placePop();
     $("#wPopX")?.addEventListener("click", () => { world.pop = null; renderLobbyStage(); });
     el.querySelectorAll("[data-wp-sel]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.wpSel) openWorld(b.dataset.wpSel); }));
-    const toWorld = (ev) => { const r = svg.getBoundingClientRect(); return { x: world.vb.x + ((ev.clientX - r.left) / r.width) * world.vb.w, y: world.vb.y + ((ev.clientY - r.top) / r.height) * world.vb.h, r }; };
-    svg.addEventListener("wheel", (ev) => { ev.preventDefault(); const z = ev.deltaY > 0 ? 1.15 : 1 / 1.15, m = toWorld(ev), vb = world.vb; const w = Math.min(4000, Math.max(120, vb.w * z)), h = vb.h * (w / vb.w); world.vb = { x: m.x - (m.x - vb.x) * (w / vb.w), y: m.y - (m.y - vb.y) * (h / vb.h), w, h }; apply(); }, { passive: false });
-    svg.addEventListener("contextmenu", (ev) => ev.preventDefault());
-    svg.addEventListener("pointerdown", (ev) => { if (ev.button !== 2) return; ev.preventDefault(); svg.setPointerCapture(ev.pointerId); const start = { x: ev.clientX, y: ev.clientY, vb: { ...world.vb } }, r = svg.getBoundingClientRect();
-      const move = (m) => { world.vb = { ...start.vb, x: start.vb.x - ((m.clientX - start.x) / r.width) * start.vb.w, y: start.vb.y - ((m.clientY - start.y) / r.height) * start.vb.h }; apply(); };
-      const up = () => { svg.removeEventListener("pointermove", move); svg.removeEventListener("pointerup", up); svg.removeEventListener("pointercancel", up); };
-      svg.addEventListener("pointermove", move); svg.addEventListener("pointerup", up); svg.addEventListener("pointercancel", up); });
-    const focusMap = (factor,token) => {
-      const v=world.vb, w=Math.min(4000,Math.max(120,v.w*factor)), h=v.h*w/v.w;
-      const x=token ? Number(token.dataset.x) : v.x+v.w/2;
-      const y=token ? Number(token.dataset.y) : v.y+v.h/2;
-      world.vb={x:x-w/2,y:y-h/2,w,h};
-      apply();
-    };
-    $("#wIn")?.addEventListener("click",()=>focusMap(0.8));
-    $("#wOut")?.addEventListener("click",()=>focusMap(1.25));
-    const center=$("#wCenter"), token=svg.querySelector(".w-pt.on");
-    if (center) {
-      center.disabled=!token;
-      center.onclick=()=>focusMap(1,token);
-    }
-    $("#wFit")?.addEventListener("click", (ev) => { ev.preventDefault(); const [x, y, w, h] = el.querySelector("[data-w-fit]").dataset.wFit.split(",").map(Number); world.vb = { x, y, w, h }; apply(); });
+    const toWorld = ev => mapPoint(world.vb,svg.getBoundingClientRect(),ev.clientX,ev.clientY);
+    const [x,y,w,h]=el.querySelector("[data-w-fit]").dataset.wFit.split(",").map(Number);
+    let cancelToken=null;
+    bindCamera({svg,ui:world,area:{x,y,w,h},apply,
+      party:sp ? wl.toPixel(sp.hex,HEX_SZ) : null,
+      home:()=>Math.max(320,Math.min(1040,svg.clientWidth*0.94)),min:120,max:4000,
+      buttons:{in:$("#wIn"),out:$("#wOut"),party:$("#wCenter"),fit:$("#wFit")},
+      clear:()=>{ $("#wTip").hidden=true; $("#wPlan").replaceChildren(); },
+      painting:()=>!PLAYER && world.paint.mode==="brush" && !!world.paint.t,
+      tokenDrag:()=>cancelToken?.()});
     // hover: the tooltip with the hex's number and facts, and the day's plan from the party to it; click: select it (a place becomes the destination, any other hex the direction toward it)
     const tip = $("#wTip"), plan = $("#wPlan"), from = c ? wl.parse(hexKeyOf(c)) : null, wrap = el.querySelector(".w-map");
     const hexAt = (h) => { const hk = wl.key(h.q, h.r); return world.hexes[hk] ? world.hexes[hk] : { t: "clear", unknown: true }; };
@@ -3236,15 +3233,35 @@ function bindHexMap(el, c, uid) {
         if (ev.button !== 0 || world.busy) return;
         ev.stopPropagation();
         const pt = mover(), x0 = ev.clientX, y0 = ev.clientY, reach = pt ? reachOf(pt) : null, bx = Number(g.dataset.x), by = Number(g.dataset.y); let drag = false;
+        g.setPointerCapture(ev.pointerId);
+        const originalReach=svg.querySelector("#wReach").innerHTML;
         const move = (m) => {
+          if (m.pointerId!==ev.pointerId) return;
+          if (!svg.isConnected) return cleanup();
           if (!drag && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
           if (!drag && !reach) { window.removeEventListener("pointermove", move); if (road.filter((x) => x.walks).length > 1) { world.pop = k; world.msg = "Several parties stand here: select the one to move."; renderLobbyStage(); } return; }
           if (!drag) { drag = true; g.style.pointerEvents = "none"; g.style.cursor = "grabbing"; const pop = $("#wPop"); if (pop) pop.hidden = true; $("#wReach").innerHTML = Object.keys(reach.hexes).map((hk) => `<polygon points="${wmap.polyOf(hk, HEX_SZ)}" fill="rgba(245,215,138,.25)" stroke="#e0a400" stroke-width="2"/>`).join(""); }
           const w = toWorld(m); g.setAttribute("transform", `translate(${w.x - bx} ${w.y - by})`);
         };
-        const up = async (u) => {
+        const cleanup=()=>{
+          window.removeEventListener("pointercancel",cancel);
+          cancelToken=null;
           window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+        };
+        const cancel=()=>{
+          cleanup();
           if (!drag) return;
+          g.removeAttribute("transform");
+          g.style.pointerEvents="";g.style.cursor="";
+          if(svg.isConnected)svg.querySelector("#wReach").innerHTML=originalReach;
+          placePop();
+        };
+        cancelToken=cancel;
+        window.addEventListener("pointercancel",cancel);
+        const up = async (u) => {
+          if (u.pointerId!==ev.pointerId) return;
+          cleanup();
+          if (!drag || !svg.isConnected) return;
           hexDragAt = Date.now(); world.pop = null;
           const to = document.elementFromPoint(u.clientX, u.clientY)?.dataset?.wHex ?? null, hit = to ? reach.hexes[to] : null, openId = openOf(pt);
           if (openId) { lobby.view = {...lobby.view,id:openId}; }
@@ -3262,7 +3279,7 @@ function bindHexMap(el, c, uid) {
       let stroke = null;
       const hexUnder = (ev) => { const t = document.elementFromPoint(ev.clientX, ev.clientY); return t?.dataset?.wHex ?? null; };
       svg.addEventListener("pointerdown", (ev) => {
-        if (ev.button !== 0 || world.paint.mode !== "brush" || !world.paint.t) return;
+        if (!ev.isPrimary || ev.button !== 0 || world.paint.mode !== "brush" || !world.paint.t) return;
         const k = hexUnder(ev); if (!k) return;
         ev.preventDefault(); svg.setPointerCapture(ev.pointerId);
         stroke = { keys: new Set([k]), t: world.paint.t };
@@ -3555,7 +3572,7 @@ function renderDelveStage(el, g, uid) {
   const mins = sp ? (sp.turn - 1) * 10 + Math.round(((sp.spent ?? 0) / (sp.feet || 1)) * 10) : 0, below = mins < 60 ? `${mins} minutes below` : `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""} below`;
   const turn0 = !sp ? "No party on this level" : sp.meeting ? `Turn ${sp.turn} \u00b7 ${sp.meeting.type === "room" ? "a room's keepers" : "wandering monsters"}` : sp.restDue ? `Turn ${sp.turn} \u00b7 the party must rest ${sp.restTurns > 1 ? "two turns" : "a turn"}` : `Turn ${sp.turn} \u00b7 ${sp.left} feet left of ${sp.feet} \u00b7 rest due in ${sp.restIn} turn${sp.restIn === 1 ? "" : "s"}`;
   const turn = sp ? `${sp.day ? `Party day ${sp.day} \u00b7 ` : ""}${turn0} \u00b7 ${below}` : turn0;
-  const top = `<div class="dg-top"><span class="dg-pill">10 ft per square · Drag to pan on touch or right-drag with a mouse</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<details class="delve-ref"><summary>Referee${canMask && !masked?" · Full map":""}</summary><span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span></details>`}</div>`;
+  const top = `<div class="dg-top"><span class="dg-pill">10 ft per square · Drag to pan · Pinch or scroll to zoom</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<details class="delve-ref"><summary>Referee${canMask && !masked?" · Full map":""}</summary><span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span></details>`}</div>`;
   const toast = delve.error ? `<span class="dv-toast bad">${esc(delve.error)}</span>` : delve.msg ? `<span class="dv-toast">${esc(delve.msg)}</span>` : "";
   const meeting = sp?.meeting ? delveMeetingCard(sp) : "";
   const card = sp && !sp.meeting ? delveHereCard(sp) : "";
@@ -3580,7 +3597,7 @@ function renderDelveStage(el, g, uid) {
     ${sp.members.map((m,i)=>`<div><b>${i+1}. ${esc(m.name)}</b><button data-shift="-1" data-id="${esc(m.id)}" ${i===0?"disabled":""} aria-label="Move ${esc(m.name)} forward">Earlier</button>
     <button data-shift="1" data-id="${esc(m.id)}" ${i===sp.members.length-1?"disabled":""} aria-label="Move ${esc(m.name)} back">Later</button>
     ${m.id===leadId?"<small>Leader</small>":`<button data-lead="${esc(m.id)}">Lead</button>`}</div>`).join("")}</details>`:"";
-  const tools=sp && !meeting ? `<div class="walk-tools"><button data-view="out" aria-label="Zoom out">−</button><button data-view="in" aria-label="Zoom in">+</button><button data-view="party">Party</button><button data-view="all">Map</button></div>
+  const tools=sp && !meeting ? `<div class="walk-tools"><button data-view="out" aria-label="Zoom out">−</button><button data-view="in" aria-label="Zoom in">+</button><button data-view="party">Party</button><button data-view="all">Fit</button></div>
     <div hidden class="walk-prompt" role="status"><span></span><button class="primary" data-walk>Walk</button><button data-cancel>Cancel</button></div>` : "";
   const twoTurnRest = sp?.restTurns > 1;
   const restLabel = twoTurnRest ? "Rest a turn · 2 needed" : "Rest a turn";
@@ -6952,16 +6969,23 @@ $("#group").addEventListener("click", () => {
 });
 $("#zIn").addEventListener("click", () => zoomAt(1.25)); $("#zOut").addEventListener("click", () => zoomAt(0.8)); $("#fit").addEventListener("click", fitFight);
 $("#saveView").addEventListener("click", () => { try { localStorage.setItem(VIEW_KEY(), JSON.stringify({ x: cam.x, y: cam.y, z: cam.z })); $("#saveView").textContent = "View saved"; setTimeout(() => ($("#saveView").textContent = "Save view"), 1500); } catch {} });
-wrap.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
+wrap.addEventListener("wheel", (e) => { if (e.target.closest("#lobbyStage")) return; e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
 /* Pointer input. Mouse: right-drag pans, left-drag a figure moves it with a
    ruler, left-click selects/moves/targets as before. Touch: drag a figure to
    move it, drag empty space to pan, pinch to zoom. */
 const ptrs = new Map(); let drag = null; state.dragged = false; state.rightDragged = false;
 const cellAt = (cx, cy) => { const w = worldAt(cx, cy); return { x: Math.floor(w.x / PX), y: Math.floor(w.y / PX) }; };
 wrap.addEventListener("pointerdown", (e) => {
+  if (e.target.closest("#lobbyStage")) return;
   if (e.target.closest("#mini, .mapbar")) return;
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (ptrs.size === 2) { const [p1, p2] = [...ptrs.values()]; endTokenDrag(false); drag = { mode: "pinch", pinch: Math.hypot(p1.x - p2.x, p1.y - p2.y), z: cam.z }; state.dragged = true; return; }
+  if (ptrs.size === 2) {
+    const pair=fingers(...ptrs.values());
+    endTokenDrag(false);
+    drag={mode:"pinch",start:pair,anchor:worldAt(pair.x,pair.y),z:cam.z};
+    state.dragged=true;
+    return;
+  }
   const mouse = e.pointerType === "mouse";
   const f = figAt(e.target);
   if (mouse && e.button === 2) { drag = { mode: "pan", x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false, right: true }; state.rightDragged = false; return; }
@@ -6975,6 +6999,7 @@ wrap.addEventListener("pointerdown", (e) => {
   drag = null;
 });
 wrap.addEventListener("pointermove", (e) => {
+  if (e.target.closest("#lobbyStage")) return;
   if (state.measure.on && state.measure.a && !state.measure.locked) { state.measure.b = cellAt(e.clientX, e.clientY); renderOverlay(); }
   // Casting: the template follows any pointer (mouse, pen, trackpad); on touch it follows the finger while pressed.
   if (state.cast && (e.pointerType !== "touch" || ptrs.size === 1)) {
@@ -6984,7 +7009,16 @@ wrap.addEventListener("pointermove", (e) => {
   }
   if (!ptrs.has(e.pointerId) || !drag) return;
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (drag.mode === "pinch") { if (ptrs.size < 2) return; const [p1, p2] = [...ptrs.values()]; cam.z = Math.min(ZMAX, Math.max(ZMIN, drag.z * Math.hypot(p1.x - p2.x, p1.y - p2.y) / drag.pinch)); applyView(); return; }
+  if (drag.mode === "pinch") {
+    if (ptrs.size!==2) return;
+    const pair=fingers(...ptrs.values());
+    cam.z=Math.min(ZMAX,Math.max(ZMIN,drag.z*pair.d/drag.start.d));
+    const after=worldAt(pair.x,pair.y);
+    cam.x+=drag.anchor.x-after.x;
+    cam.y+=drag.anchor.y-after.y;
+    applyView();
+    return;
+  }
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   if (!drag.moved && Math.hypot(dx, dy) < 6) return;
   if (!drag.moved) { drag.moved = true; state.dragged = true; if (drag.right) state.rightDragged = true; if (drag.mode === "token") { if (!state.group.has(drag.fid)) state.group = new Set([drag.fid]); state.selected = drag.fid; state.tokenDrag = { fid: drag.fid, cell: null, reach: canMoveNow(byId(drag.fid)) && state.phase === "fight" ? reachFor(byId(drag.fid)) : new Map() }; render(); } }

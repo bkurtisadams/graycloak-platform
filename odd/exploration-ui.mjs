@@ -1,3 +1,4 @@
+import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
@@ -36,27 +37,10 @@ export function bindWalk(el,v,p,reach,ui,move) {
   const center=c=>[(c.x+.5)*CELL,(c.y+.5)*CELL];
   const [cx,cy]=center(p.at);
   const apply=()=>{const b=ui.vb;svg.classList.toggle("zoomed-out",Math.min(stage.clientWidth/b.w,stage.clientHeight/b.h)*CELL<78);svg.setAttribute("viewBox",[b.x,b.y,b.w,b.h].join(" "));};
-  const focus=(w=ui.vb?.w??10*CELL)=>{
-    const width=Math.max(4*CELL,Math.min(w,Math.max(v.width,v.height,16)*CELL*2));
-    const height=width*stage.clientHeight/Math.max(1,stage.clientWidth);
-    ui.vb={x:cx-width/2,y:cy-height/2,w:width,h:height}; apply();
-  };
-  const home=()=>Math.min(16,Math.max(7,stage.clientWidth/(stage.clientWidth>560?105:42)))*CELL;
-  const b=ui.vb, id=v.lid+"/"+p.id;
-  if (!b || ui.followId!==id) focus(home());
-  else if (ui.followAt!==cx+","+cy && (cx<b.x+2*CELL || cx>b.x+b.w-2*CELL || cy<b.y+2*CELL || cy>b.y+b.h-2*CELL)) focus();
-  else apply();
-  if(typeof ResizeObserver==="function"){
-    ui.boardResize=new ResizeObserver((_,observer)=>{if(svg.isConnected)apply();else observer.disconnect();});
-    ui.boardResize.observe(stage);
-  }
-  ui.followId=id; ui.followAt=cx+","+cy;
-  controls.onclick=e=>{
-    const op=e.target.closest("[data-view]")?.dataset.view;
-    if (!op) return; clear();
-    if (op==="all") { ui.vb=seenExtent(v,2); apply(); }
-    else focus(op==="party"?home():ui.vb.w*(op==="in"?.72:1.4));
-  };
+  const id=v.lid+"/"+p.id;
+  if (ui.followId && ui.followId!==id && !ui.userVb) ui.vb=null;
+  ui.followId=id;
+  ui.userVb=false;
   const layer=document.createElementNS(svg.namespaceURI,"g");
   layer.setAttribute("pointer-events","none");svg.append(layer);
   let pending=null, hover=null;
@@ -77,26 +61,14 @@ export function bindWalk(el,v,p,reach,ui,move) {
   }
   prompt.querySelector("[data-cancel]").onclick=clear;
   prompt.querySelector("[data-walk]").onclick=()=>{ if (pending) move(pending); };
-  svg.addEventListener("wheel",ev=>{
-    ev.preventDefault();clear();
-    const c=cellAt(svg,ev), b=ui.vb, w=Math.max(4*CELL,Math.min(Math.max(v.width,v.height,16)*CELL*2,b.w*(ev.deltaY>0?1.15:1/1.15)));
-    const k=w/b.w;ui.vb={x:c.px-(c.px-b.x)*k,y:c.py-(c.py-b.y)*k,w,h:b.h*k};apply();
-  },{passive:false});
-  svg.oncontextmenu=e=>e.preventDefault();
-  let drag=null, moved=false,touch=false;
-  svg.onpointerdown=e=>{
-    if (!e.isPrimary) return;
-    moved=false;touch=e.pointerType!=="mouse";
-    if (e.button===2 || touch) drag={id:e.pointerId,x:e.clientX,y:e.clientY,vb:{...ui.vb}};
-  };
+  let touch=false;
+  svg.onpointerdown=e=>{touch=e.pointerType!=="mouse";};
+  const button=name=>controls.querySelector('[data-view="'+name+'"]');
+  bindCamera({svg,ui,apply,clear,area:seenExtent(v,2),party:{x:cx,y:cy},
+    home:()=>Math.min(16,Math.max(7,stage.clientWidth/(stage.clientWidth>560?105:42)))*CELL,
+    min:4*CELL,max:Math.max(v.width,v.height,16)*CELL*2,
+    buttons:{in:button("in"),out:button("out"),party:button("party"),fit:button("all")}});
   svg.onpointermove=e=>{
-    if (drag && drag.id===e.pointerId) {
-      const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-      if (Math.hypot(dx,dy)<6 && !moved) return;
-      moved=true;svg.setPointerCapture(e.pointerId);clear();
-      const b=drag.vb,k=Math.max(b.w/svg.clientWidth,b.h/svg.clientHeight);
-      ui.vb={...b,x:b.x-dx*k,y:b.y-dy*k};apply();return;
-    }
     if (pending || e.pointerType!=="mouse") return;
     const c=cellAt(svg,e), hit=!e.target.closest("[data-gate]") && lit.get(dl.key(c.x,c.y));
     svg.style.cursor=hit?"pointer":"";
@@ -107,10 +79,9 @@ export function bindWalk(el,v,p,reach,ui,move) {
     tip.style.left=Math.max(0,Math.min(rect.width-tip.offsetWidth-5,e.clientX-rect.left+12))+"px";
     tip.style.top=Math.max(0,Math.min(rect.height-tip.offsetHeight-5,e.clientY-rect.top+14))+"px";
   };
-  svg.onpointerup=svg.onpointercancel=svg.onlostpointercapture=()=>{drag=null;};
   svg.onpointerleave=()=>{hover=null;tip.hidden=true;if (!pending) layer.replaceChildren();};
   svg.addEventListener("click",e=>{
-    if (moved || ui.busy || p.meeting || e.target.closest("[data-dv-party]")) return;
+    if (ui.busy || p.meeting || e.target.closest("[data-dv-party]")) return;
     clear();
     if (!p.walks || p.restDue || p.left<10) return message(guidance(p));
     const gate=e.target.closest("[data-gate]")?.dataset.gate;
@@ -130,5 +101,4 @@ export function bindWalk(el,v,p,reach,ui,move) {
     if (touch) message(r.cost+" ft · "+r.left+" ft left",r);
     else move(r);
   });
-  svg.addEventListener("click",e=>{if (moved) e.stopImmediatePropagation();},true);
 }
