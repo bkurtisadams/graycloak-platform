@@ -617,3 +617,20 @@ test("O8: pursuit can exceed three hexes, and a faster pursuer can catch before 
   assert.deepEqual(ev.end,{q:2,r:-1});
   assert.deepEqual(g.store.docs.get("oddCampaigns/c1/fights/"+ev.fid).wild.hex,ev.end);
 });
+
+import { roadSnapshot } from "../../travel-plan.mjs";
+test("a second tab cannot replay a confirmed march or camp", async () => {
+  const g = game(), id = await brom(g);
+  const send = data => g.call("bob", {id,...data});
+  await send({op:"enter",place:"road"});
+  const snapshot = async () => roadSnapshot((await g.call("bob",{op:"parties"})).parties.find(p=>p.id===id));
+  g.setDice(1,1);
+  for(const action of [{op:"move",path:[{q:1,r:-1}]},{op:"camp"}]){
+    const request = {...action,expected:await snapshot()};
+    const result = await send(request);
+    assert.equal(result.ok,true,result.error);
+    const after = await snapshot();
+    assert.equal((await send(request)).code,"stale");
+    assert.deepEqual(await snapshot(),after);
+  }
+});

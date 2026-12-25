@@ -1133,10 +1133,25 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
 }
 .player-mode #lobbyStage .lcard.world.hexscene {margin:0;box-sizing:border-box;min-height:0}
 .player-mode #lobbyStage .ps-dock .pb-day {white-space:normal;align-items:flex-start;max-width:28em;line-height:1.4}
+#lobbyStage .road-review {border-top:3px solid #aa6e30;gap:8px}
+#lobbyStage .road-review>div {flex:1 1 240px;display:grid;gap:3px;font:14px system-ui;color:#203749}
+#lobbyStage .road-review small {color:#526373;font-size:13px}
+#lobbyStage .road-review button,#lobbyStage #roadDest,#lobbyStage [data-rest-days] {min-height:40px;padding:4px 10px;font:600 14px system-ui}
+#lobbyStage #roadDest {max-width:100%;min-height:34px;margin-top:3px}
+#lobbyStage .w-toast {max-width:min(510px,calc(100% - 36px));box-sizing:border-box}
+#lobbyStage .hexscene:has(#wHexSvg) .w-toast {top:64px;bottom:auto;pointer-events:none}
+#lobbyStage .tr-head {flex-wrap:wrap}
+@media(max-width:700px){
+ #lobbyStage .road-review>div {flex-basis:100%}
+ #lobbyStage .road-review button {flex:1}
+ #lobbyStage .ps-dock:has(#roadDest) .pb-day {flex-flow:row wrap;align-items:center;gap:4px}
+ #lobbyStage .ps-dock:has(#roadDest) .pb-day b {flex-basis:100%}
+}
 .player-mode #lobbyStage #pbCamp small {display:block;font-weight:400}
 .player-mode #lobbyStage :is(#pbEnter,#pbCamp,.dv-acts button) {min-height:42px;white-space:normal}
 .player-mode #lobbyStage .vg-dock .dv-acts {display:flex;gap:5px;flex-wrap:wrap}
 @media(max-width:700px){
+  .player-mode #lobbyStage .vgscene .tr-panel {top:8px;max-height:calc(100% - 16px);left:2%;right:2%;padding:12px}
   .player-mode #lobbyStage :is(.vg-dock .dv-note,.vg-dock .dv-acts,.ps-dock .pb-day) {flex:1 0 100%;white-space:normal}
   .player-mode #lobbyStage :is(#pbEnter,#pbCamp,.vg-dock .dv-acts button) {flex:1 1 auto}
 }
@@ -1338,14 +1353,15 @@ import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1038.05";
 import { connectOnline } from "./online.mjs";
-import { roadControls, delveHint } from "./player-controls.mjs?v=1.1038.05";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.08";
+import { roadControls, delveHint } from "./player-controls.mjs?v=1.1038.08";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
 import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.05";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.05";
+import * as vg from "./village-ui.mjs?v=1.1038.08";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -2681,16 +2697,16 @@ const world = { loaded: false, loading: false, hexes: {}, places: {}, home: "Lan
 const VILLAGE_SPOTS = vg.VILLAGE_SPOTS, villageSpotName = vg.villageSpotName, villageSpots = vg.villageSpots, villageDoorsHtml = vg.villageDoorsHtml;
 /** What the village's markup needs to know of the page: the rules, the players, what this viewer may move, and whether a request is out. */
 const b_troop = (k, n) => (n === 1 ? maa.TROOPS[k]?.one : maa.TROOPS[k]?.name) ?? k;
-const villageEnv = (uid) => ({ rs, people: table.game?.people, may: (x) => !PLAYER || rs.levelOf(x, uid) >= rs.OWNERSHIP.OWNER, busy: world.busy, view: lobby.view, home: world.home, clsAbbr, grip: MO_GRIP, heal: (c, days) => wl.innRecovery(c, charDay(c), days).healed, dayOf: charDay });
+const villageEnv = (uid) => ({ rs, player:PLAYER, people: table.game?.people, may: (x) => !PLAYER || rs.levelOf(x, uid) >= rs.OWNERSHIP.OWNER, busy: world.busy, view: lobby.view, home: world.home, clsAbbr, grip: MO_GRIP, heal: (c, days) => wl.innRecovery(c, charDay(c), days).healed, dayOf: charDay });
 const villageMapHtml = (placeName, place, markers, counters, crumb) => vg.villageMapHtml(placeName, place, markers, counters, crumb, !!lobby.view?.id);
 const villageTokensHtml = (here, c, uid) => vg.villageTokensHtml(villageEnv(uid), here, c);
-const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv(uid), c, here, placeName);
-const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
+const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villageEnv(uid),place:world.places[placeName]}, c, here, placeName);
+const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.07";
+const BUILD = "v1.1038.08";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.07";
+const SERVER_NEEDED = "v1.1038.08";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -2725,8 +2741,11 @@ function openWorld(id, place = null) {
 }
 async function worldOp(op, data) {
   world.busy = true; world.error = ""; renderLobbyStage();
-  const r = await online.api.world(op, table.cid, data);
-  world.busy = false;
+  let r;
+  try { r = await online.api.world(op, table.cid, data); }
+  catch { r = {ok:false,error:"Connection lost. Check the party before trying again."}; }
+  finally { world.busy=false; }
+  if(r.code==="stale") refreshParties();
   if (!r.ok) world.error = r.error ?? "That didn't work.";
   else if (r.character) { const i = table.chars.findIndex((c) => c.id === r.character.id); if (i >= 0) table.chars[i] = r.character; }
   if (r.ok && r.parties) { world.parties = r.parties; if (sbTab === "party") renderRoster(); }
@@ -2810,10 +2829,13 @@ function villageLookHtml(placeName, place, here, uid) {
 /** Out of the settlement: the viewer's own characters there leave together as one party, onto the kingdom map. */
 async function leaveScene(c, uid) {
   if (!c) { openWorld(null); return; }
+  if(world.busy)return;
+  const group=partyFor(c.id);
+  if (PLAYER && group && !group.walks && !confirm("Leave town without the party? Wait here to travel with the leader.")) return;
   const stillHere=play.guard();
   const place = c.where ?? world.home; // his party goes with him, and nobody else (v1.571.00): others join in the Actors tab first
   const r = await worldOp("enter", { id: c.id, place: "road" });
-  if (r.ok && stillHere()) { world.vb = null; world.msg = `Out of ${place}. Drag the party\u2019s token to a lit hex to travel.`; lobby.view = { id: c.id, at: null, dest: null, who: null }; refreshParties(); renderLobbyStage(); }
+  if (r.ok && stillHere()) { world.vb = null; world.msg = `Out of ${place}. Choose a lit hex to preview your route.`; lobby.view = { id: c.id, at: null, dest: null, who: null }; refreshParties(); renderLobbyStage(); }
 }
 function bindVillage(el, c, uid) {
   $("#wLeaveScene")?.addEventListener("click", () => leaveScene(c, uid));
@@ -2842,9 +2864,10 @@ function bindVillage(el, c, uid) {
   const placeName = c.where ?? world.home;
   el.querySelectorAll("[data-visit]").forEach(b => b.addEventListener("click", () => {
     const k = b.dataset.visit, sp = VILLAGE_SPOTS[k];
-    if (world.busy || lobby.view.at || !sp) return;
+    if (world.busy || lobby.view.at===k || !sp) return;
     villageWalk(c, uid, placeName, { x: sp.x, y: sp.y + (k === "market" ? 0 : 10) });
     lobby.view.at = k;
+    world.error = "";
     lobby.view.door = null;
     world.msg = "";
     renderLobbyStage();
@@ -2884,7 +2907,17 @@ function bindVillage(el, c, uid) {
     });
   });
   if (lobby.focusMo) { el.querySelector(`.vg-dock .ps-ch[data-mo="${CSS.escape(lobby.focusMo)}"]`)?.focus(); lobby.focusMo = null; }
-  $("#innDays")?.addEventListener("change", (ev) => { lobby.view.restDays = Math.max(1, Math.min(60, Math.trunc(Number(ev.target.value)) || 1)); renderLobbyStage(); });
+  const daysInput=$("#innDays");
+  if(daysInput) {
+    const updateRest=()=>{
+      const valid=daysInput.value!=="" && daysInput.validity.valid;
+      $("#wRest").disabled=world.busy || !valid;
+      if(valid) lobby.view.restDays=Number(daysInput.value);
+      $("#restEstimate").textContent=valid?vg.restEstimate(villageEnv(uid),c,Number(daysInput.value)):"Choose 1 to 60 whole days.";
+    };
+    daysInput.addEventListener("input",updateRest);
+    el.querySelectorAll("[data-rest-days]").forEach(b=>b.onclick=()=>{daysInput.value=b.dataset.restDays;updateRest();});
+  }
   // the strongbox and the heir (v1.573.00)
   const put = (op, data) => worldOp(op, { id: c.id, ...data });
   el.querySelectorAll("[data-sb-in]").forEach((b) => b.addEventListener("click", () => put("stow", { item: Number(b.dataset.sbIn) })));
@@ -2926,7 +2959,7 @@ function bindVillage(el, c, uid) {
   el.querySelectorAll("[data-ma-n]").forEach((b) => b.addEventListener("change", () => { lobby.view.hireN = { ...(lobby.view.hireN ?? {}), [b.dataset.maN]: Math.max(1, Math.trunc(Number(b.value)) || 1) }; renderLobbyStage(); }));
   el.querySelectorAll("[data-ma-hire]").forEach((b) => b.addEventListener("click", async () => { const k = b.dataset.maHire, n = Math.max(1, Math.trunc(Number(el.querySelector(`[data-ma-n="${k}"]`)?.value)) || 1); const r = await put("hire", { type: k, n }); if (r.ok) { world.msg = `${n} ${b_troop(k, n)} hired for ${r.cost} gp.`; lobby.view.hireN = null; renderLobbyStage(); } }));
   el.querySelectorAll("[data-ma-go]").forEach((b) => b.addEventListener("click", () => put("dismiss", { type: b.dataset.maGo, n: 1 })));
-  $("#wRest")?.addEventListener("click", async () => { const days = Math.max(1, Math.trunc(Number($("#innDays")?.value)) || 1); const r = await worldOp("rest", { id: c.id, days }); if (r.ok) world.msg = `${c.name} rested ${days} day${days === 1 ? "" : "s"}${r.healed ? ` and healed ${r.healed}` : ""}. It is day ${r.day}.`; renderLobbyStage(); });
+  $("#wRest")?.addEventListener("click", async () => { if(world.busy || !daysInput.reportValidity())return; const days=Number(daysInput.value); const r = await worldOp("rest", { id: c.id, days }); if(r.ok) lobby.view.restDays=1; if (r.ok) world.msg = `${c.name} rested ${days} day${days === 1 ? "" : "s"}${r.healed ? ` and healed ${r.healed}` : ""}. It is day ${r.day}.`; renderLobbyStage(); });
   $("#wRumour")?.addEventListener("click", async () => { const r = await worldOp("rumour", { id: c.id }); if (r.ok) world.msg = `For ${r.cost} gp: \u201c${r.text}\u201d`; renderLobbyStage(); });
   el.querySelectorAll("[data-w-buy]").forEach((b) => b.addEventListener("click", () => worldOp("shop", { id: c.id, buy: b.dataset.wBuy })));
   el.querySelectorAll("[data-sell-valuable]").forEach(b=>b.addEventListener("click",async()=>{
@@ -3053,7 +3086,7 @@ async function enterSceneHere(sp) {
 }
 /** The party walks a path the reach gave: the server counts the day's factors and rolls what the road brings. */
 async function walkParty(sp, want) {
-  const r = await worldOp("move", { id: sp.id, path: want });
+  const r = await worldOp("move", { id: sp.id, path: want, ...(PLAYER?{expected:roadSnapshot(sp)}:{}) });
   if (r.ok) { world.msg = r.lost ? `Day ${r.day}. Lost! The party wandered ${r.path.map((x) => x.t).join(", ")} and the day is gone.` : r.path.length < want.length ? `Harder going than it looked: the party stopped short${r.left ? "" : ", the day gone"}.` : r.place ? `The party reached ${r.place}.` : ""; renderLobbyStage(); }
   return r;
 }
@@ -3074,11 +3107,34 @@ function reachOf(sp) {
   const hexAt = (h) => { const k = wl.key(h.q, h.r); return world.hexes[k] ?? (world.full || (world.laidOut && !world.sheet.has(k)) ? null : { t: "clear", unknown: true }); };
   return wl.reach({ from: sp.hex, spent: sp.spent + (sp.restCost ?? 0), hexAt });
 }
+function planRoad(sp,dest) {
+  if (!PLAYER || world.busy || !sp?.walks || sp.encounter) return;
+  world.msg=world.error="";
+  lobby.view.journey=dest?{dest,key:JSON.stringify(roadSnapshot(sp))}:null;
+  renderLobbyStage();
+}
+function selectedJourney(sp) {
+  const j=lobby.view?.journey;
+  if(!PLAYER || !j || world.busy) return null;
+  if(!sp || j.key!==JSON.stringify(roadSnapshot(sp))) { lobby.view.journey=null; return null; }
+  return roadPreview(sp,reachOf(sp),world.hexes,j.dest);
+}
+function routeSvg(path,origin) {
+  if(!path.length)return "";
+  const points=[origin,...path].map(h=>wl.toPixel(h,HEX_SZ));
+  const line=points.map(p=>p.x+","+p.y).join(" ");
+  return `<g pointer-events="none" id="roadLine">
+    <polyline points="${line}" fill="none" stroke="#fff6d5" stroke-width="7"/>
+    <polyline points="${line}" fill="none" stroke="#923c20" stroke-width="4" stroke-dasharray="7 4"/>
+    ${points.slice(1).map(({x,y},i)=>`<circle cx="${x}" cy="${y}" r="10" fill="#923c20" stroke="white" stroke-width="2"/><text x="${x}" y="${y+4}" font-size="12" font-weight="bold" text-anchor="middle" fill="white">${i+1}</text>`).join("")}</g>`;
+}
 function renderHexScene(el, c, uid) {
   const sp = c ? partyFor(c.id) : null;
   const toast = world.error ? `<div class="w-toast bad">${esc(world.error)}</div>` : world.msg ? `<div class="w-toast">${esc(world.msg)}</div>` : "";
   el.innerHTML = `<div class="lcard world hexscene"><div class="w-wrap">${hexMapHtml(c, uid)}</div>${toast}${partyBarHtml(uid, sp, c)}</div>`;
   bindPartyStrip(el); bindPartyBar(el, sp);
+  const journey=selectedJourney(sp);
+  if(journey?.path.length) $("#wHexSvg")?.insertAdjacentHTML("beforeend",routeSvg(journey.path,sp.hex));
   $("#wRecover")?.addEventListener("click",()=>{
     const draft=myChars(uid).find(c=>c.status==="draft");
     if (draft) {if (phoneTracker()) phonePane(false); openActor(draft.id); return;}
@@ -3122,10 +3178,18 @@ function partyBarHtml(uid, sp, c) {
     : sealed ? `<button class="done" disabled title="${PLAYER ? `The referee hasn't opened a level of ${esc(hexHere.place)} yet.` : `Open a level of ${esc(hexHere.place)} from the Scenes tab.`}">No way down yet</button>` : "";
   let controls = `<div class="pb-day"><b>${line1}</b><span>${line2}${hexHere.place ? ` · at ${esc(hexHere.place)}` : ""}${sealed ? " · open a level in Scenes" : ""}</span></div>${down}${camp}`;
   if (PLAYER) {
+    const journey=selectedJourney(sp);
+    if(journey) return `<div class="ps-dock road-review"><div role="status"><b>${esc(journey.title)}</b>
+      <span>${esc(journey.summary)}</span><small>${esc(journey.detail)}</small></div>
+      <button id="roadCancel">Cancel</button><button class="done" id="roadGo">${journey.path.length?"Travel":esc(journey.title)}</button></div>`;
     const cue = roadControls(sp, into, sealed, world.busy);
+    const reach=cue.camp?reachOf(sp):null, stops=roadPlaces(reach,world.hexes);
+    const chooser=stops.length?`<select id="roadDest" aria-label="Reachable destinations"><option value="">Destinations</option>
+      ${stops.map(k=>`<option value="${esc(k)}">${esc(world.hexes[k].place)} · ${reach.hexes[k].path.length*5} mi</option>`).join("")}</select>`:"";
+    if(reach && !Object.keys(reach.hexes).length && sp.left>0 && !sp.overloaded) cue.hint="No reachable hex. Camp or rest to continue.";
     const cost = cue.enter && into.kind === "dungeon" ? expeditionCost(sp) : "";
     controls = `<div class="pb-day" role="status"><b>Day ${sp.day}${hexHere.place ? " · "+esc(hexHere.place) : ""}${sp.encounter ? "" : " · "+sp.left+"/"+sp.allowance+" movement"}</b>
-      <span>${esc(cue.hint)}</span>${cost ? `<span>${esc(cost)}</span>` : ""}</div>
+      <span>${esc(cue.hint)}</span>${chooser}${cost ? `<span>${esc(cost)}</span>` : ""}</div>
       ${cue.enter ? `<button id="pbEnter" class="done">${esc(into.label)}</button>` : ""}
       ${cue.camp ? `<button id="pbCamp" class="${cue.primaryCamp ? "done" : ""}">${sp.spent ? "Make camp" : "Rest a day"}<small>${cue.risk}</small></button>` : ""}`;
   }
@@ -3138,9 +3202,22 @@ function bindPartyBar(el, sp) {
   el.querySelectorAll("[data-pb-lead]").forEach((b) => b.addEventListener("click", stop((t) => worldOp("lead", { id: t.dataset.pbLead }))));
   el.querySelectorAll("[data-pb-join]").forEach((b) => b.addEventListener("click", stop(async (t) => { const r = await worldOp("party", { ids: sp.members.filter((m) => m.mine).map((m) => m.id), with: t.dataset.pbJoin }); if (r.ok) { world.msg = ""; renderLobbyStage(); } })));
   $("#pbEnter")?.addEventListener("click", () => enterSceneHere(sp));
-  $("#pbCamp")?.addEventListener("click", async () => {
-    const r = await worldOp("camp", { id: sp.id });
-    if (r.ok) { world.msg = r.rested ? `Day ${r.day}. A day's rest.${r.encounter ? ` ${r.encounter.kind} (${r.encounter.type}) found the camp. The referee decides.` : " Nothing came."}` : `Day ${r.day} ends.${r.encounter ? ` In the night: ${r.encounter.kind} (${r.encounter.type}). Evade, parley or stand.` : " A quiet night."}`; renderLobbyStage(); }
+  const campHere=async()=>{
+    const r=await worldOp("camp",{id:sp.id,...(PLAYER?{expected:roadSnapshot(sp)}:{})});
+    if (r.ok) {
+      world.msg="Day "+r.day+(r.rested?" · Rested.":" · Camped.")+(r.encounter?" Encounter with "+r.encounter.kind+".":" All quiet.");
+      renderLobbyStage();
+    }
+  };
+  $("#pbCamp")?.addEventListener("click",()=>PLAYER?planRoad(sp,"camp"):campHere());
+  $("#roadDest")?.addEventListener("change",e=>planRoad(sp,e.target.value));
+  $("#roadCancel")?.addEventListener("click",()=>planRoad(sp,null));
+  $("#roadGo")?.addEventListener("click",()=>{
+    const j=selectedJourney(sp);
+    if(!j || !el.contains($("#roadGo")))return;
+    lobby.view.journey=null;
+    world.msg="";
+    if(j.path.length) walkParty(sp,j.path); else campHere();
   });
 }
 function hexPanelHtml(c, uid) {
@@ -3230,6 +3307,7 @@ function bindHexMap(el, c, uid) {
     const hexAt = (h) => { const hk = wl.key(h.q, h.r); return world.hexes[hk] ? world.hexes[hk] : { t: "clear", unknown: true }; };
     svg.querySelectorAll("[data-w-hex]").forEach((poly) => {
       poly.addEventListener("pointerenter", () => {
+        if (v.journey) return;
         const k = poly.dataset.wHex, h = world.hexes[k], to = rc?.hexes[k];
         if (!h && !to) return;
         plan.innerHTML = to ? `<polyline points="${[sp.hex, ...to.path].map((s) => { const q = wl.toPixel(s, HEX_SZ); return `${q.x},${q.y}`; }).join(" ")}" fill="none" stroke="#b3362b" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>` : "";
@@ -3245,10 +3323,16 @@ function bindHexMap(el, c, uid) {
         if (world.pop) { world.pop = null; $("#wPop")?.remove(); }
         if (!PLAYER && world.paint.mode === "brush") return; // the stroke painted; nothing to select
         if (!PLAYER && world.paint.mode === "fill" && world.paint.t && world.hexes[k]) { const ks = wmap.floodKeys(world.hexes, k); if (ks.length > 1 && !confirm(`Fill ${ks.length} hexes of ${world.hexes[k].t} with ${world.paint.t}?`)) return; const res = await worldOp("paint", { hexes: ks.map((kk) => wl.parse(kk)), t: world.paint.t }); if (res.ok) await loadWorld(true); return; }
-        if (rc?.hexes[k] && !world.busy) { await walkParty(sp, rc.hexes[k].path); return; }
+        if (rc?.hexes[k] && !world.busy) { if(PLAYER) planRoad(sp,k); else await walkParty(sp, rc.hexes[k].path); return; }
         const h = world.hexes[k];
         if (k === here && walker && h?.place && sceneAt(h.place) && !sp.encounter) { await enterSceneHere(sp); return; }
-        if (PLAYER) return;
+        if (PLAYER) {
+          if(sp?.walks && !sp.encounter && !world.busy) {
+            world.msg=h?.t==="sea"?"No crossing on foot.":"Beyond today’s reach. Choose a lit hex.";
+            renderLobbyStage();
+          }
+          return;
+        }
         v.sel = k; renderLobbyStage(); });
     });
     svg.querySelector("[data-w-enter]")?.addEventListener("click", (ev) => { ev.stopPropagation(); if (sp) enterSceneHere(sp); });
@@ -3299,7 +3383,7 @@ function bindHexMap(el, c, uid) {
           hexDragAt = Date.now(); world.pop = null;
           const to = document.elementFromPoint(u.clientX, u.clientY)?.dataset?.wHex ?? null, hit = to ? reach.hexes[to] : null, openId = openOf(pt);
           if (openId) { lobby.view = {...lobby.view,id:openId}; }
-          if (hit) await walkParty(pt, hit.path); else { if (to && to !== k) world.msg = "Too far for what is left of the day: drop the party on a lit hex."; renderLobbyStage(); }
+          if (hit && PLAYER) planRoad(pt,to); else if (hit) await walkParty(pt, hit.path); else { if (to && to !== k) world.msg = "Too far for what is left of the day: drop the party on a lit hex."; renderLobbyStage(); }
         };
         window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
       });

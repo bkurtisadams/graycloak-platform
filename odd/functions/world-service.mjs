@@ -65,7 +65,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.07";
+export const SERVER_BUILD = "v1.1038.08";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -831,6 +831,15 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (waiting) return refuse("bad-request", `${waiting.name} has an encounter waiting on the referee`);
         const h0 = hexOf(band.leader), startHex = map.hexes[W.key(h0.q, h0.r)], terrain0 = startHex?.t ?? "clear";
         const spent0 = P.daySpent(band), today = Math.max(...members.map((c) => dayOf(c, day0)));
+        // Reject a second tab's obsolete route or camp before spending time or rolling dice.
+        if (data.expected) {
+          const e=data.expected, current=members.map(m=>m.id).sort();
+          if (e.id!==band.id || e.from!==W.key(h0.q,h0.r) || e.day!==today ||
+              e.spent!==spent0 || e.rest!==chaseCost(members) ||
+              !Array.isArray(e.members) || current.length!==e.members.length ||
+              current.some((id,i)=>id!==e.members[i]) || members.some(m=>m.doing!=="road"))
+            return refuse("stale","The party or travel day changed. Choose a route again.");
+        }
         const asCh = members.map((ch) => ({ id: ch.id, ch }));
 
         if (op === "camp") {
@@ -882,7 +891,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const walk = W.walkPath({ from: h0, path, spent: marchSpent, hexAt });
         if (!walk.path.length) return refuse("bad-request", walk.reason === "unmapped" ? "the referee hasn't mapped that far" : walk.reason === "water" ? "the sea: no crossing on foot" : walk.reason === "spent" ? "not enough of the day left for that hex: make camp" : "no way there from here");
         for (const step of walk.path) learnRing(known, map, step);
-        const end = walk.end, endHex = hexAt(end), endPlace = endHex?.place ?? null, village = !!endPlace && placeInfo(endPlace)?.kind === "village";
+        const end = walk.end, endHex = hexAt(end), endPlace = endHex?.place ?? null, village = !!endPlace && ["village","town","city"].includes(placeInfo(endPlace)?.kind);
         const where = endPlace ?? W.TERRAIN[endHex?.t ?? "clear"].label;
         const spent = lost ? Math.max(walk.spent, allowance) : walk.spent;
         // the day's walk is one line in the Journal, added to as the party goes on (the action bar counts the day's march)

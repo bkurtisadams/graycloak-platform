@@ -137,14 +137,27 @@ function retainerBoxHtml(env, c, here, place, placeName) {
  * the strongbox the innkeeper keeps for him, and his heir. Hiring men-at-arms is drawn with Book III's prices and
  * comes with the next pass. env also gives heal(character, days) (hit points a rest of that many days regains) and dayOf(character).
  */
+export function restEstimate(env,c,days) {
+  const healed=Math.min(env.heal(c,days),Math.max(0,c.maxHp-c.hp));
+  return c.name+" · Day "+env.dayOf(c)+" → "+(env.dayOf(c)+days)+" · "+c.hp+" → "+(c.hp+healed)+"/"+c.maxHp+" HP"+(healed?" · heals "+healed:"");
+}
+function serviceLink(env,place,key,label) {
+  return env.player && place?.[key] ? `<button type="button" data-visit="${key}" ${env.busy?"disabled":""}>${label}</button>` : "";
+}
 export function innPanelHtml(env, c, here, place, placeName) {
   const v = env.view, busy = env.busy ? "disabled" : "", gp = c.coins?.gp ?? 0, mine = here.filter((x) => env.may(x));
   const who = mine.map((x) => `<button type="button" class="tr-who${x.id === c.id ? " on" : ""}" data-tr-who="${esc(x.id)}" ${x.id === c.id ? 'aria-pressed="true"' : ""}>${esc(x.name)}</button>`).join("");
   const nameOf = (key) => env.rs.EQUIPMENT_BY_KEY?.[key]?.name ?? env.rs.SHOP.find((x) => x.key === key)?.name ?? key;
-  const need = Math.max(0, (c.maxHp ?? 0) - (c.hp ?? 0)), days = Math.max(1, Math.min(60, Math.trunc(Number(v.restDays)) || (need ? need * 2 - (c.restThrough === env.dayOf(c) ? (c.restDays ?? 0) % 2 : 0) : 1))), heals = Math.min(env.heal(c, days), need);
-  const rest = `<div class="inn-box"><h4>Rest</h4><div class="note">Heal one hit point every two consecutive days of rest, even across separate visits. Resting here also ends a dungeon expedition.</div>
-    <div class="inn-row"><label for="innDays">Days</label><input id="innDays" type="number" min="1" max="60" value="${days}"><button type="button" class="primary" id="wRest" ${busy}>Rest</button><span class="note">${esc(c.name)} is at ${c.hp} of ${c.maxHp}.</span></div>
-    <div class="note">${days === 1 ? "A day" : `${days} days`}: ${esc(c.name)} heals ${heals || "nothing"}${heals && heals === need ? ", all he has lost," : ""} and his day moves on to ${env.dayOf(c) + days}.</div></div>`;
+  const need=Math.max(0,c.maxHp-c.hp);
+  const full=2*need-(c.restThrough===env.dayOf(c)?(c.restDays??0)%2:0);
+  const days=Math.min(60,Math.max(1,Math.trunc(Number(v.restDays))||full||1));
+  const rest=`<div class="inn-box"><h4>Rest</h4>
+    <div class="note">Recover 1 HP every two consecutive days. Rest ends your expedition.</div>
+    <div class="inn-row"><label for="innDays">Days</label><input id="innDays" required type="number" min="1" max="60" value="${days}">
+    <button type="button" data-rest-days="1">1 day</button>
+    ${full>1 && full<=60?`<button type="button" data-rest-days="${full}">Full HP · ${full} days</button>`:""}</div>
+    <div class="inn-row"><span id="restEstimate" role="status">${esc(restEstimate(env,c,days))}</span>
+    <button type="button" class="primary" id="wRest" ${busy}>Rest</button></div></div>`;
   const rumours = `<div class="inn-box"><h4>Rumours</h4><div class="note">The rounds of the taverns: 10 to 60 gp and 1 to 10 gp more, for one rumour. One that names a place marks it on the map.</div>
     <div class="inn-row"><button type="button" id="wRumour" ${env.busy || gp < 11 ? "disabled" : ""}>Buy a round</button>${gp < 11 ? `<span class="note">not enough gold for a round</span>` : ""}</div></div>`;
   const hire = hireBoxHtml(env, c, place, placeName);
@@ -158,7 +171,7 @@ export function innPanelHtml(env, c, here, place, placeName) {
     : `<div class="inn-heir"><div class="inn-heirsays">${h ? `<b>Heir: ${esc(h.name)}, ${esc(h.relation)}.</b> <span class="note">If ${esc(c.name)} dies, ${esc(h.name)} inherits his estate less 10% and starts at first level. What ${esc(c.name)} carried stays with his body.</span>` : `<b>No heir named.</b> <span class="note">A named relative inherits the estate less 10% and starts at first level. With no heir, what is left here is lost.</span>`}</div><button type="button" id="heirEdit" ${busy}>${h ? "Change heir" : "Name an heir"}</button></div>`;
   const strong = `<div class="inn-box"><h4>Strongbox <small>kept by the innkeeper</small></h4><div class="sb-cols"><div class="sb-col"><div class="tr-cap">In the strongbox</div>${inBox || `<div class="note">Nothing.</div>`}</div><div class="sb-col"><div class="tr-cap">${esc(c.name)} carries</div>${carried || `<div class="note">Nothing.</div>`}</div></div>${heir}</div>`;
   return `<div class="tr-veil"></div><section class="tr-panel inn-panel" aria-label="${esc(place.inn ?? "The inn")}">
-    <div class="tr-head"><h3>${esc(place.inn ?? "The inn")} <small>the inn \u00b7 ${esc(placeName)}</small></h3><div class="tr-whos">${who}</div><span class="tr-purse">${gp} gp</span><button type="button" class="primary" id="wLeave">Done</button></div>
+    <div class="tr-head"><h3>${esc(place.inn ?? "The inn")} <small>the inn \u00b7 ${esc(placeName)}</small></h3><div class="tr-whos">${who}</div><span class="tr-purse">${gp} gp</span>${serviceLink(env,place,"market","Market")}<button type="button" class="primary" id="wLeave">Done</button></div>
     <div class="inn-grid">${rest}${rumours}</div><div class="inn-grid">${hire}${retainerBoxHtml(env, c, here, place, placeName)}</div><div class="inn-grid">${strong}</div></section>`;
 }
 /**
@@ -178,7 +191,7 @@ export function tradePanelHtml(env, c, here, placeName) {
     `<div class="tr-row"><span class="tr-n">${esc(i.name)}</span><button type="button" data-sell-valuable="${esc(i.id)}" ${busy}>Sell · ${i.valueGp} gp</button></div>`).join("");
   const give = `<div class="tr-give"><label for="trGp">Give coins</label><input id="trGp" type="number" min="1" max="${gp}" value="${Math.min(10, Math.max(1, gp))}" ${to && gp > 0 ? "" : "disabled"}><span>gp to</span><label for="trTo" class="sr">Give to</label><select id="trTo" ${to ? "" : "disabled"}>${others.map((x) => `<option value="${esc(x.id)}" ${x.id === to?.id ? "selected" : ""}>${esc(x.name)}</option>`).join("") || "<option>nobody here</option>"}</select><button type="button" id="trGive" ${to && gp > 0 ? busy : "disabled"}>Give</button></div>`;
   return `<div class="tr-veil"></div><section class="tr-panel" aria-label="The market">
-    <div class="tr-head"><h3>The market <small>${esc(placeName)}</small></h3><div class="tr-whos">${who}</div><span class="tr-purse">${gp} gp \u00b7 load ${sh.load} \u00b7 move ${sh.move}\u2033</span><button type="button" class="primary" id="wLeave">Done</button></div>
+    <div class="tr-head"><h3>The market <small>${esc(placeName)}</small></h3><div class="tr-whos">${who}</div><span class="tr-purse">${gp} gp \u00b7 load ${sh.load} \u00b7 move ${sh.move}\u2033</span>${serviceLink(env,env.place,"inn","Inn")}<button type="button" class="primary" id="wLeave">Done</button></div>
     <div class="tr-cols"><div class="tr-col"><div class="tr-cap">The market sells \u00b7 at Book I\u2019s prices</div><div class="tr-list">${sells}</div></div>
       <div class="tr-col"><div class="tr-cap">${esc(c.name)} carries \u00b7 gear at half price</div><div class="tr-list">${valuables}${has || (valuables ? "" : `<div class="note">Nothing.</div>`)}</div>${give}</div></div>
     <div class="note">Gems and jewellery sell at full value. Proceeds too heavy to carry go to the local inn strongbox. Magic items are neither bought nor sold.</div></section>`;
@@ -202,11 +215,18 @@ export function villageDockHtml(env, c, g, placeName) {
   if (env.player) {
     const visits = ["inn", "market"].filter(k => env.place?.[k]).map(k =>
       `<button type="button" data-visit="${k}">${k === "inn" ? "Inn" : "Market"}</button>`).join("");
-    const hint = fosscraigLead ? "For Fosscraig, take the road and follow the track northeast."
-      : "Choose a building or take the road to the wilderness.";
+    const leader=env.travel?.members.find(m=>m.id===env.travel.id);
+    const follows=leader && !env.travel.walks;
+    const hurt=c.hp<c.maxHp, burden=env.travel?.overloaded;
+    const hint=burden?esc(burden)+" is overloaded. Sell gear or store it at the inn.":
+      follows?esc(leader.name)+" leads. Wait here to travel together.":
+      env.travel?.mustRest && env.place?.inn?"Rest at the inn before marching.":
+      hurt && env.place?.inn?"Rest at the inn to recover HP.":
+      fosscraigLead?"Follow the track northeast to Fosscraig.":"Choose a building or take the road.";
+    const status=`<b>${esc(placeName)} · Day ${env.dayOf(c)}</b><br>`;
     return `<div class="ps-strip dv-dock vg-dock">${chips}${env.view.at ? "" :
-      `<span class="dv-note" role="status">${env.busy ? "Updating the party…" : hint}</span>
-      ${free ? `<span class="dv-acts">${visits}<button type="button" class="done" id="wLeaveScene">Leave by the road</button></span>` : ""}`}</div>`;
+      `<span class="dv-note" role="status">${status}${env.busy ? "Updating the party…" : hint}</span>
+      ${free ? `<span class="dv-acts">${visits}<button type="button" class="done" id="wLeaveScene">${follows?"Leave alone":"Leave by the road"}</button></span>` : ""}`}</div>`;
   }
   return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${fosscraigLead}${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
 }

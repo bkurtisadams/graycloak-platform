@@ -39,7 +39,7 @@ async function player(uid, width, height) {
   page.on("pageerror", (e) => errors.push(e.stack));
   await page.exposeFunction("callService", async (name, data) => {
     const result = await g.request(uid, name, data);
-    if (name==="oddWorld" && data.op==="parley" && result.ok) {
+    if (name==="oddWorld" && ["parley","move","enter","camp","rest"].includes(data.op) && result.ok) {
       for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
     }
     if (name === "oddAction") {
@@ -263,10 +263,16 @@ try {
   assert.match(await phone.locator(".pb-day").innerText(), /follow automatically/);
   assert.match(await desktop.locator(".pb-day").innerText(), /week/);
   assert.match(await desktop.locator("#pbCamp").innerText(), /2 encounter checks/);
-  await go("move", {
-    path: [{ q: 1, r: -1 }],
-  });
-  await publish();
+  const origin=trip.ch(bob);
+  await desktop.locator("#pbCamp").click();
+  assert.match(await desktop.locator(".road-review").innerText(),/2 encounter checks/);
+  await desktop.locator("#roadCancel").click();
+  await desktop.locator('#wHexSvg [data-w-hex="1,-1"]').click();
+  assert.equal(await desktop.locator("#roadLine circle").count(),1);
+  assert.match(await desktop.locator(".road-review").innerText(),/5 mi/);
+  assert.deepEqual(trip.ch(bob).hex,origin.hex);
+  assert.equal(trip.ch(bob).day,origin.day);
+  await desktop.locator("#roadGo").click();
   await phone.waitForFunction(
     () => {
       const b = document.querySelector("#wHexSvg")?.viewBox.baseVal;
@@ -281,10 +287,13 @@ try {
     null,
     { timeout: 3000 },
   );
-  await go("move", { path: [{ q: 0, r: 0 }] });
-  await go("enter", { place: "Langstead" });
-  await publish();
+  await desktop.setViewportSize({width:390,height:844});
+  await desktop.locator("#roadDest").selectOption("0,0");
+  assert.match(await desktop.locator(".road-review").innerText(),/Langstead/);
+  assert.ok(await desktop.locator("#roadGo").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+  await desktop.locator("#roadGo").click();
   await scene("settlement", ".vgscene");
+  await desktop.setViewportSize({width:1366,height:768});
   await phone.reload();
   await scene("settlement", ".vgscene");
   await desktop.waitForFunction(
@@ -292,11 +301,17 @@ try {
     null,
     { timeout: 3000 },
   );
-  for (const key of ["market", "inn"]) {
-    await phone.locator("[data-visit=" + key + "]").click({ timeout: 3000 });
-    await phone.locator("#wLeave").click({ timeout: 3000 });
-  }
-  await go("enter", {place:"road"});
+  await phone.locator(".vg-dock [data-visit=market]").click();
+  await phone.locator(".tr-panel [data-visit=inn]").click();
+  await phone.locator("#innDays").fill("0");
+  assert.ok(await phone.locator("#wRest").isDisabled());
+  await phone.locator("[data-rest-days]").first().click();
+  assert.ok(await phone.locator("#wRest").isEnabled());
+  assert.match(await phone.locator("#restEstimate").innerText(),/Ada.*HP/);
+  await phone.locator(".tr-panel [data-visit=market]").click();
+  await phone.locator("#wLeave").click();
+  await desktop.locator("#wLeaveScene").click();
+  await scene("wilderness","#wHexSvg");
   g.setDice(1,1);
   await go("camp");
   await go("move", {dir:"NE"});

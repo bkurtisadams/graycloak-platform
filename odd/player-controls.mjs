@@ -12,7 +12,7 @@ export function roadControls(p, destination, sealed, busy) {
       ? "Rest a day before marching."
       : !p.left
         ? "March complete. Camp to end the day."
-        : "Choose a lit hex to walk.";
+        : "Choose a lit hex to preview a route.";
   return {
     enter,
     camp: true,
