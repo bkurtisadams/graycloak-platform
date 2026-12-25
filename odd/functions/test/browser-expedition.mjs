@@ -23,7 +23,7 @@ let g=trip.g;
 const { fid, players, bob, go, walk } = trip;
 const path = root + "/fights/" + fid;
 const header = () => g.read(path);
-let holdReply, accepted;
+let holdReply, accepted, campRequests=0;
 const pages = new Map(),
   errors = [];
 function records(uid) {
@@ -53,6 +53,7 @@ async function player(uid, width, height) {
   });
   page.on("pageerror", (e) => errors.push(e.stack));
   await page.exposeFunction("callService", async (name, data) => {
+    if(name==="oddWorld" && data.op==="camp") campRequests++;
     const result = await g.request(uid, name, data);
     if (name==="oddWorld" && ["delveLight","parley","move","enter","camp","rest","lead","party","delveParty","delveLead"].includes(data.op) && result.ok) {
       for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
@@ -401,6 +402,9 @@ try {
     null,
     { timeout: 3000 },
   );
+  await desktop.locator("#pbCamp").click();
+  assert.match(await desktop.locator(".road-review").innerText(),/give up/);
+  await desktop.locator("#roadCancel").click();
   mark("return to town on a narrow screen");
   await desktop.setViewportSize({width:390,height:844});
   await desktop.locator("#roadDest").selectOption("0,0");
@@ -475,6 +479,33 @@ try {
   await publish();
   assert.equal(trip.ch(bob).coins.gp,balance-10);
   assert.equal(trip.ch(trip.ann).encounter,null);
+  mark("camp after a full march");
+  const snapshot=g.save();
+  for(const [key,c] of snapshot.docs) if(key.startsWith(root+"/characters/") && c.doing==="road") {
+    c.dayMoved=3;
+    c.daysWalked=1;
+  }
+  const campDay=trip.ch(bob).day;
+  for(const danger of [false,true]) {
+    g=campaign({saved:structuredClone(snapshot)});
+    g.setDice(...(danger?[6,3,2,5,5,1,2,3,4,3,4,5,6]:[1]));
+    await desktop.reload();
+    await desktop.locator("#pbCamp.done").waitFor();
+    const beforeCamp=campRequests;
+    await desktop.locator("#pbCamp").evaluate(b=>{b.click();b.click()});
+    if(danger) {
+      await desktop.locator("[data-w-parley]:enabled").waitFor();
+      assert.equal(await desktop.locator("#pbCamp").count(),0);
+    } else {
+      await desktop.locator(".pb-day").filter({hasText:"A quiet night"}).waitFor();
+      const ready=await desktop.locator(".pb-day").innerText();
+      assert.ok(ready.includes("Day "+(campDay+1)),ready);
+      assert.match(ready,/3 of 3 movement/);
+      await desktop.locator("#pbCamp").click();
+      await desktop.locator("#roadCancel").click();
+    }
+    assert.equal(campRequests,beforeCamp+1);
+  }
   assert.deepEqual(errors, []);
   console.log(
     "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → automatic round → aftermath → dungeon and wilderness cameras → party follow → town → reload → negotiated passage",

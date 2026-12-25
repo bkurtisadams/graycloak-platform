@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.15">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.15">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.15">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.15">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.15.1">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.15.1">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.15.1">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.15.1">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.15">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.15.1">
 </head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -204,27 +204,27 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.15";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.15";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.15";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.15";
+import { esc } from "./ui-text.mjs?v=1.1038.15.1";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.15.1";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.15.1";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.15.1";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.09";
-import {openHistory} from "./battle-history.mjs?v=1.1038.15";
+import {openHistory} from "./battle-history.mjs?v=1.1038.15.1";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.15";
-import { compareBuild } from "./build-version.mjs?v=1.1038.15";
-import { roadControls, roadBlocked, delveHint } from "./player-controls.mjs?v=1.1038.15";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.15.1";
+import { compareBuild } from "./build-version.mjs?v=1.1038.15.1";
+import { roadControls, roadBlocked, delveHint } from "./player-controls.mjs?v=1.1038.15.1";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
 import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.10";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.15";
+import * as vg from "./village-ui.mjs?v=1.1038.15.1";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1556,9 +1556,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.15";
+const BUILD = "v1.1038.15.1";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.15";
+const SERVER_NEEDED = "v1.1038.15.1";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -1981,6 +1981,7 @@ function reachOf(sp) {
 function planRoad(sp,dest) {
   if (world.busy || !sp?.walks || sp.encounter) return;
   world.msg=world.error="";
+  lobby.view.campResult=null;
   lobby.view.journey=dest?{dest,key:JSON.stringify(roadSnapshot(sp))}:null;
   renderLobbyStage();
 }
@@ -2054,9 +2055,12 @@ function partyBarHtml(uid, sp, c) {
   const cost=cue.primaryEnter && into.kind==="dungeon"?expeditionCost(sp):"";
   const place=hexHere.place ? (into?.kind==="dungeon"?"Outside ":"")+hexHere.place : "Wilderness";
   const hint=reach && !Object.keys(reach.hexes).length ? "No route within reach. "+cue.campLabel+" before travelling." : cue.hint;
+  const result=lobby.view?.campResult;
+  const quiet=result && result.key===JSON.stringify(roadSnapshot(sp)) && !sp.encounter && !world.busy;
+  const dayLabel=cue.travelDay>sp.day ? "Next march · Day "+cue.travelDay : "Day "+sp.day;
   const controls=`<div class="road-body">
-    <div class="pb-day" role="status"><b>${esc(place)} · Day ${sp.day}${cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""}</b>
-      <span>${esc(hint)}${cost?" · "+esc(cost):""}</span></div>
+    <div class="pb-day" role="status"><b>${esc(place)} · ${dayLabel}${cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""}</b>
+      <span>${quiet?esc(result.message)+" ":""}${esc(hint)}${cost?" · "+esc(cost):""}</span></div>
     <div class="road-actions">
       ${cue.camp && gear?`<button class="done" id="roadGear">Manage equipment</button>`:""}
       ${shortcut?`<button class="done" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}
@@ -2075,13 +2079,25 @@ function bindPartyBar(el, sp) {
   el.querySelectorAll("[data-pb-join]").forEach((b) => b.addEventListener("click", stop(async (t) => { const r = await worldOp("party", { ids: sp.members.filter((m) => m.mine).map((m) => m.id), with: t.dataset.pbJoin }); if (r.ok) { world.msg = ""; renderLobbyStage(); } })));
   $("#pbEnter")?.addEventListener("click", () => enterSceneHere(sp));
   const campHere=async()=>{
-    const r=await worldOp("camp",{id:sp.id,...(PLAYER?{expected:roadSnapshot(sp)}:{})});
-    if (r.ok) {
-      world.msg="Day "+r.day+(r.rested?" · Rested.":" · Camped.")+(r.encounter?" Encounter with "+r.encounter.kind+".":" All quiet.");
-      renderLobbyStage();
+    if(world.busy || !sp.walks || sp.encounter) return;
+    const view=lobby.view;
+    view.journey=view.campResult=null;
+    world.msg="";
+    const r=await worldOp("camp",{id:sp.id,expected:roadSnapshot(sp)});
+    if (!r.ok || lobby.view!==view) return;
+    const updated=r.parties?.find(p=>p.id===sp.id);
+    if (!r.encounter && updated) {
+      view.campResult={key:JSON.stringify(roadSnapshot(updated)),
+        message:r.rested?"Rest complete. All quiet.":"Camp complete. A quiet night."};
     }
+    renderLobbyStage();
   };
-  $("#pbCamp")?.addEventListener("click",()=>planRoad(sp,"camp"));
+  $("#pbCamp")?.addEventListener("click",event=>{
+    if(world.busy || !event.currentTarget.isConnected) return;
+    event.currentTarget.disabled=true;
+    if(roadControls(sp).campNow) return campHere();
+    planRoad(sp,"camp");
+  });
   $("#roadGear")?.addEventListener("click",()=>openCharSheet(sp.overloadedId,"gear"));
   $("#roadTown")?.addEventListener("click",e=>planRoad(sp,e.currentTarget.dataset.stop));
   $("#roadDest")?.addEventListener("change",e=>planRoad(sp,e.target.value));

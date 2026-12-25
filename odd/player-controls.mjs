@@ -16,6 +16,9 @@ export function roadControls(p, destination, sealed, busy) {
   const primaryCamp=!!block && !p.overloaded && destination?.kind!=="village";
   return {
     enter, camp:true, outside, primaryCamp, canTravel:!block,
+    // Overload can hide unspent movement. Keep the review in that case.
+    campNow:p.spent>0 && p.left===0 && !p.overloaded,
+    travelDay:!p.spent && !block ? p.day+1 : p.day,
     primaryEnter:enter && !outside && !primaryCamp && !p.overloaded,
     campLabel:p.spent ? (primaryCamp?"Make camp and end the day":"Make camp") : "Rest a day",
     hint:(sealed?"Dungeon closed. ":"") + (block || "Select a highlighted hex to preview a route."),

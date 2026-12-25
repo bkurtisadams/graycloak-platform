@@ -55,3 +55,14 @@ test("arrival, exit, recovery and overload have distinct priorities",()=>{
   assert.ok(!roadControls({...outside,overloaded:"Mug"},dungeon).canTravel);
   assert.ok(roadControls({...party,left:0,spent:3},{kind:"village"}).primaryEnter);
 });
+
+test("skip camp review only after exhausting movement, never for full-day rest",()=>{
+  const p={...party,day:42,left:0,spent:3};
+  assert.equal(roadControls(p).campNow,true);
+  for(const patch of [{spent:0},{left:1},{overloaded:"Brom"},{walks:false},{encounter:true}])
+    assert.ok(!roadControls({...p,...patch}).campNow);
+  assert.ok(!roadControls(p,null,false,true).campNow);
+  assert.equal(roadControls({...p,spent:0,left:3}).travelDay,43);
+  assert.equal(roadControls({...p,spent:0,left:3,mustRest:true}).travelDay,42);
+  assert.equal(roadControls({...p,spent:1,left:2}).travelDay,42);
+});
