@@ -1,0 +1,39 @@
+name: OD&D expedition regression
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'odd/**'
+      - 'packages/odd-chainmail-rules/**'
+      - '.github/workflows/odd-expedition.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'odd/**'
+      - 'packages/odd-chainmail-rules/**'
+      - '.github/workflows/odd-expedition.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  expedition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Run solo, multiplayer and defeat expeditions
+        run: node --test odd/functions/test/expedition.test.mjs
+      - name: Install the browser driver outside the repository
+        run: npm install --prefix "$RUNNER_TEMP/odd-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+      - name: Check desktop and phone combat, reconnect and reload
+        run: |
+          export PLAYWRIGHT_CORE="$RUNNER_TEMP/odd-browser/node_modules/playwright-core"
+          export CHROME_PATH="$(command -v google-chrome)"
+          node odd/functions/test/browser-expedition.mjs
