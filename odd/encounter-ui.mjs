@@ -1,7 +1,7 @@
 // Encounter templates receive a snapshot of the current role, party and payment options.
 // Commands and network updates stay with the owning scene.
 import { wilderness as wl, roster as rs, underworld as uw } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.12";
+import { esc } from "./ui-text.mjs?v=1.1038.13";
 
 const aboutN = (n) => (n == null ? "unknown" : n === 1 ? "one" : n <= 3 ? `${n}` : n <= 6 ? "a handful" : n <= 12 ? "about a dozen" : n <= 25 ? "about a score" : n <= 60 ? "two or three score" : n <= 150 ? "a hundred or more" : "hundreds");
 export function encounterFacts(e) {

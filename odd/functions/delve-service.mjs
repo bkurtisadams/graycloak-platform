@@ -74,6 +74,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     const found = new Set(doc.found);
     const below = () => all.filter((c) => c.under?.lid === lid);
     const partyOf = (id) => P.partyOf(below(), id, cellKey);
+    const membership = pt => JSON.stringify([pt.id, pt.hex, pt.members.map(m => [m.id, m.doing, m.under?.turn, m.under?.spent])]);
     const byId = (id) => all.find((c) => c.id === id) ?? null;
     const put = (id, ch) => { const next = clean({ ...ch, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((c) => c.id === id); if (i >= 0) all[i] = next; };
     const save = () => tx.set(delvePath(cid, lid), clean({ ...doc, found: [...found], updatedAt: now() }));
@@ -138,7 +139,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       const parties = P.partiesOf(below(), cellKey).map((pt) => {
         const st = stateOf(pt), rate = rateOf(pt), feet = D.turnFeet(rate), within = ref || pt.members.some((m) => owns(m, uid));
         const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled }), enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;
-        return clean({ ...(within ? recoveryView(pt,st) : {}), id: pt.id, at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
+        return clean({ ...(within ? recoveryView(pt,st) : {}), id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
           restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
           doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
@@ -192,15 +193,25 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     if (!ids.length) return refuse("bad-request", "which character?");
     for (const id of ids) { const ch = byId(id); if (!ch) return refuse("not-found", "no such character"); if (ch.under?.lid !== lid) return refuse("bad-request", `${ch.name || "he"} isn't on this level`); }
 
+    // Verify source and destination before changing any character.
+    if (data.groups && [...ids, ...(data.with ? [data.with] : [])].some(id => {
+      const group = partyOf(id);
+      return !group || data.groups[id] !== membership(group);
+    })) return refuse("stale", "Party or location changed. Review the party and try again.");
     if (op === "delveParty") {
       if (!ref && ids.some((id) => !owns(byId(id), uid))) return refuse("forbidden", "not your character");
       const target = data.with != null && ID.test(data.with) ? partyOf(data.with) : null;
       if (data.with != null && !target) return refuse("not-found", "no such party");
-      if (ids.some((id) => byId(id).encounter) || target?.members.some((m) => m.encounter)) return refuse("bad-request", "a meeting waits: the party stays as it is until it's settled");
+      if (ids.some(id => partyOf(id)?.members.some(m => m.encounter)) || target?.members.some((m) => m.encounter)) return refuse("bad-request", "a meeting waits: the party stays as it is until it's settled");
       const g = P.regroup(below(), ids, target ? target.id : null, cellKey);
       if (!g.ok) return refuse("bad-request", g.error.replace("hex", "square"));
       const st = target ? stateOf(target) : null;
       const joined = target ? [...target.members, ...ids.map(byId)] : ids.map(byId), met = Math.max(...joined.map((m) => Math.max(m.day ?? 1, camp.day ?? 1)));
+      // Each owner subscribes to their own characters. Notify the remaining
+      // members too, even when their leader and position did not change.
+      const affected = new Set([...ids, ...(target ? [target.id] : [])]
+        .flatMap(id => partyOf(id)?.members.map(m => m.id) ?? []));
+      for (const id of affected) if (!Object.hasOwn(g.set,id)) put(id,byId(id));
       for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid, ...(st && ids.includes(id) ? { under: { ...st, lid } } : {}) });
       for (const m of joined) if ((byId(m.id).day ?? null) !== met) put(m.id, { ...byId(m.id), day: met }); // meeting below: whoever is behind is moved up to the later day
       say(target ? `${names(ids.map(byId))} joined ${target.leader.name}'s party.` : `${names(ids.map(byId))} went ${ids.length === 1 ? "his" : "their"} own way underground.`, null, "party");

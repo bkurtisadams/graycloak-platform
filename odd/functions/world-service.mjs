@@ -65,7 +65,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.12";
+export const SERVER_BUILD = "v1.1038.13";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -208,13 +208,14 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const overloaded = members => members.find(c => roster.sheetFor(c).move === 0);
       const chaseCost = members => members.some(c => c.restOwed === 0.5) ? W.allowanceOf("foot") / 2 : 0;
       const partyHolding = (id) => P.partyOf(above(), id, hk);
+      const membership = pt => JSON.stringify([pt.id, pt.hex, pt.members.map(m => [m.id, m.doing, m.under?.turn, m.under?.spent])]);
       /** The parties this viewer may know of: his own and those he can see, and any standing in a hex with one of his. */
       const summary = () => {
         const list = P.partiesOf(above(), hk), mine = new Set(above().filter((c) => owns(c, uid)).map(hk)), allowance = W.allowanceOf("foot");
         return list.filter((pt) => ref || mine.has(pt.hex) || pt.members.some((m) => roster.levelOf(m, uid) >= roster.OWNERSHIP.LIMITED)).map((pt) => {
           const within = ref || pt.members.some((m) => owns(m, uid)), spent = Math.min(allowance, P.daySpent(pt)), { q, r } = W.parse(pt.hex);
           const burden = overloaded(pt.members), restCost = chaseCost(pt.members);
-          return clean({ id: pt.id, hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null,
+          return clean({ id: pt.id, membership: membership(pt), hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null,
             left: burden ? 0 : Math.max(0, allowance - spent - restCost), day: Math.max(...pt.members.map((m) => dayOf(m, camp.day ?? 1))),
             mustRest: pt.members.some((m) => W.mustRest(m.daysWalked ?? 0)) || pt.members.some((m) => (m.restOwed ?? 0) >= 1), encounter: pt.members.some((m) => m.doing === "encounter"),
             walks: P.mayWalk(pt, uid, { referee: ref, owns }),
@@ -345,6 +346,11 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (ch.status !== "ready") return refuse("bad-request", `${ch.name || "he"} isn't finished`);
         if (ch.under) return refuse("bad-request", `${ch.name || "he"} is underground`);
       }
+      // Verify source and destination before changing any character.
+      if (data.groups && [...ids, ...(data.with ? [data.with] : [])].some(id => {
+        const group = partyHolding(id);
+        return !group || data.groups[id] !== membership(group);
+      })) return refuse("stale", "Party or location changed. Review the party and try again.");
       const day0 = camp.day ?? 1;
       const loyalty = op === "offer" || op === "release" ? (await tx.get(p.loyalty)) ?? { of: {} } : null; // read before anything is written
       const put = (id, ch) => { const next = clean({ ...ch, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((c) => c.id === id); if (i >= 0) all[i] = next; else all.push(next); };
@@ -372,9 +378,16 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       if (op === "party") {
         const movers = ids.map(byId), target = data.with != null && ID.test(data.with) ? partyHolding(data.with) : null;
         if (data.with != null && !target) return refuse("not-found", "no such party");
-        if (movers.some((c) => c.doing === "encounter") || target?.members.some((c) => c.doing === "encounter")) return refuse("bad-request", "an encounter waits on the referee: the party stays as it is until it's settled");
+        if (movers.some(c => partyHolding(c.id)?.members.some(m => m.doing === "encounter")) || target?.members.some((c) => c.doing === "encounter")) return refuse("bad-request", "an encounter waits on the referee: the party stays as it is until it's settled");
+        if ([...movers, ...(target?.members ?? [])].some(m => m.doing !== movers[0].doing))
+          return refuse("bad-request", "Meet in town or on the road before joining.");
         const g = P.regroup(above(), ids, target ? target.id : null, hk);
         if (!g.ok) return refuse("bad-request", g.error);
+        // Each owner subscribes to their own characters. Notify the remaining
+        // members too, even when their leader and position did not change.
+        const affected = new Set([...ids, ...(target ? [target.id] : [])]
+          .flatMap(id => partyHolding(id)?.members.map(m => m.id) ?? []));
+        for (const id of affected) if (!Object.hasOwn(g.set,id)) put(id,byId(id));
         for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
         const now2 = partyHolding(ids[0]), met = dayTogether(now2.members, day0);
         for (const m of now2.members) if ((m.day ?? null) !== met) put(m.id, { ...byId(m.id), day: met }); // they travel together from the later one's day
@@ -385,6 +398,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const party = partyHolding(ids[0]);
       if (op === "lead") {
         if (!party) return refuse("bad-request", "he isn't travelling");
+        if (party.members.some(m => m.doing === "encounter")) return refuse("bad-request", "Resolve the encounter before changing leaders.");
         if (!ref && !owns(party.leader, uid)) return refuse("forbidden", "only the leader's player hands the lead on");
         const g = P.lead(above(), ids[0], hk);
         for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
@@ -425,10 +439,21 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const one = byId(ids[0]);
         if (one.doing === "dead") return refuse("bad-request", "he is dead");
         if (!ref && !owns(one, uid) && !(party && P.mayWalk(party, uid, { referee: ref, owns }))) return refuse("forbidden", "not your character");
-        const who = party && P.mayWalk(party, uid, { referee: ref, owns }) ? party.members : [one];
+        if (!party) return refuse("bad-request", "No active party.");
+        const solo = data.alone === true || !P.mayWalk(party, uid, {referee:ref, owns});
+        if (solo && !ref && !owns(one, uid)) return refuse("forbidden", "not your character");
+        let who = party.members;
         if (who.some((c) => c.doing === "encounter")) return refuse("bad-request", "an encounter waits on the referee");
         const h = hexOf(one), place = placeAt(map.hexes, h);
         if (data.place !== "road" && (!place || !placeInfo(place))) return refuse("bad-request", "no village here");
+        // A personal scene change must also end automatic following, including for older clients.
+        if (solo && party.members.length > 1) {
+          const split = P.regroup(above(), [one.id], null, hk);
+          if (!split.ok) return refuse("bad-request", split.error);
+          for (const m of party.members) put(m.id, { ...m, party: split.set[m.id] ?? P.partyIdOf(m) });
+          who = [byId(one.id)];
+          log(tx, p, camp, one.name + " left the party to travel independently.", null, { kind: "party" });
+        }
         for (const ch of who) put(ch.id, data.place === "road" ? { ...ch, hex: h, where: place ?? W.TERRAIN[map.hexes[W.key(h.q, h.r)]?.t ?? "clear"].label, doing: "road" } : { ...ch, hex: h, where: place, doing: "town" });
         return done({ ok: true });
       }
@@ -437,6 +462,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const ch = byId(ids[0]), id = ch.id; const h = hexOf(ch), place = placeAt(map.hexes, h);
         if (!place || !placeInfo(place)?.inn) return refuse("bad-request", "no inn here: rest on the road with Camp");
         if (ch.doing === "dead") return refuse("bad-request", "he is dead");
+        if (ch.doing !== "town") return refuse("bad-request", "Enter town before resting at the inn.");
         const days = Math.min(60, Math.max(1, Math.trunc(Number(data.days ?? 1)) || 1));
         const { healed, recovery } = innRest(ch, days, Math.max(ch.day ?? day0, day0));
         const day = Math.max(ch.day ?? day0, day0) + days;
@@ -821,6 +847,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         let band = party;
         if (ids.length > 1 && !ids.every((id) => band.members.some((m) => m.id === id))) {
           if (!ref && ids.some((id) => !owns(byId(id), uid))) return refuse("forbidden", "not your character");
+          // A combined travel request may form a new band, never silently split an existing one.
+          if (ids.some(id => partyHolding(id)?.members.some(m => !ids.includes(m.id))))
+            return refuse("bad-request", "Leave your current party before forming another travel group.");
           const g = P.regroup(above(), ids, null, hk);
           if (!g.ok) return refuse("bad-request", "the party must start in one hex");
           for (const [id, pid] of Object.entries(g.set)) { const i = all.findIndex((c) => c.id === id); all[i] = { ...all[i], party: pid }; }

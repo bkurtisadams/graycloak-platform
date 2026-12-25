@@ -40,7 +40,7 @@ async function player(uid, width, height) {
   page.on("pageerror", (e) => errors.push(e.stack));
   await page.exposeFunction("callService", async (name, data) => {
     const result = await g.request(uid, name, data);
-    if (name==="oddWorld" && ["delveLight","parley","move","enter","camp","rest"].includes(data.op) && result.ok) {
+    if (name==="oddWorld" && ["delveLight","parley","move","enter","camp","rest","lead","party","delveParty","delveLead"].includes(data.op) && result.ok) {
       for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
     }
     if (name === "oddAction") {
@@ -359,6 +359,27 @@ try {
   assert.match(await phone.locator("#restEstimate").innerText(),/Ada.*HP/);
   await phone.locator(".tr-panel [data-visit=market]").click();
   await phone.locator("#wLeave").click();
+  if (process.env.TEST_PARTY) {
+    const ada = trip.ann;
+    await phone.locator("#wStay").waitFor();
+    phone.once("dialog", dialog => dialog.accept());
+    await phone.locator("#wLeaveScene").click();
+    await phone.locator("#pbCamp").waitFor();
+    assert.equal(trip.ch(ada).party, ada.id);
+    assert.equal(trip.ch(bob).doing, "town");
+    await phone.reload();
+    await phone.locator("#pbCamp").waitFor();
+    await desktop.waitForFunction(() => document.querySelector("#wLeaveScene")?.textContent === "Leave by the road");
+    await desktop.locator("#wLeaveScene").click();
+    await scene("wilderness","#wHexSvg");
+    await phone.reload();
+    await phone.locator("[data-pb-join]").first().click();
+    await phone.waitForFunction(() => document.querySelector(".ps-dock")?.innerText.includes("follow automatically"));
+    assert.equal(trip.ch(ada).party, bob.id);
+    assert.equal(await phone.locator("#pbCamp").count(),0);
+    assert.deepEqual(errors, []);
+    console.log("PASS follower departs independently, reloads and rejoins on the road");
+  } else {
   await desktop.locator("#wLeaveScene").click();
   await scene("wilderness","#wHexSvg");
   g.setDice(1,1);
@@ -389,6 +410,7 @@ try {
   console.log(
     "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → automatic round → aftermath → dungeon and wilderness cameras → party follow → town → reload → negotiated passage",
   );
+  }
   }
 } finally {
   if (errors.length) console.error(errors);

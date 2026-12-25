@@ -219,14 +219,14 @@ export function villageDockHtml(env, c, g, placeName) {
     const follows=leader && !env.travel.walks;
     const hurt=c.hp<c.maxHp, burden=env.travel?.overloaded;
     const hint=burden?esc(burden)+" is overloaded. Sell gear or store it at the inn.":
-      follows?esc(leader.name)+" leads. Wait here to travel together.":
+      follows?esc(leader.name)+" leads. You follow automatically. Staying in town leaves the party.":
       env.travel?.mustRest && env.place?.inn?"Rest at the inn before marching.":
       hurt && env.place?.inn?"Rest at the inn to recover HP.":
       fosscraigLead?"Follow the track northeast to Fosscraig.":"Choose a building or take the road.";
     const status=`<b>${esc(placeName)} · Day ${env.dayOf(c)}</b><br>`;
     return `<div class="ps-strip dv-dock vg-dock">${chips}${env.view.at ? "" :
       `<span class="dv-note" role="status">${status}${env.busy ? "Updating the party…" : hint}</span>
-      ${free ? `<span class="dv-acts">${visits}<button type="button" class="done" id="wLeaveScene">${follows?"Leave alone":"Leave by the road"}</button></span>` : ""}`}</div>`;
+      ${free ? `<span class="dv-acts">${visits}${follows?'<button type="button" id="wStay">Stay in town</button>':""}<button type="button" class="done" id="wLeaveScene">${follows?"Leave party and travel alone":env.travel?.members.length>1?"Travel with party":"Leave by the road"}</button></span>` : ""}`}</div>`;
   }
   return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${fosscraigLead}${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
 }

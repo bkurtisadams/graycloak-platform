@@ -366,6 +366,10 @@ test("parties: the leader takes the party into the village and out; an encounter
   assert.equal(ch(brm).doing, "road"); assert.equal(ch(ada).doing, "road", "the party goes with its leader");
   r = await g.call("ann", { op: "enter", id: ada, place: "Langstead" }); assert.equal(r.ok, true, r.error);
   assert.equal(ch(ada).doing, "town"); assert.equal(ch(brm).doing, "road", "a member moves only himself");
+  assert.equal(ch(ada).party, ada, "entering town separately ends automatic following");
+  assert.equal((await g.call("ann",{op:"party",ids:[ada],with:brm})).ok,false);
+  await g.call("ann",{op:"enter",id:ada,place:"road"});
+  assert.equal((await g.call("ann",{op:"party",ids:[ada],with:brm})).ok,true);
   g.setDice(1); r = await g.call("bob", { op: "move", id: brm, path: [{ q: 1, r: -1 }] }); assert.equal(r.ok, true, r.error);
   g.setDice(...MEET); r = await g.call("bob", { op: "camp", id: brm }); assert.equal(r.encounter?.kind, "Goblins", r.error);
   assert.equal(ch(ada).doing, "encounter"); assert.equal(ch(brm).doing, "encounter");
@@ -633,4 +637,41 @@ test("a second tab cannot replay a confirmed march or camp", async () => {
     assert.equal((await send(request)).code,"stale");
     assert.deepEqual(await snapshot(),after);
   }
+});
+
+for (const stay of [false,true]) test("O13 follower " + (stay?"stays in town":"takes the road alone") + " and remains independent", async () => {
+  const g=game(), b=await brom(g), a=await brom(g,"ann","Ada");
+  const ch=id=>g.store.docs.get(g.p.character(id));
+  const joined=await g.call("ann",{op:"party",ids:[a],with:b});
+  const stamp=joined.parties.find(p=>p.id===b).membership;
+  const leave=stay?{op:"party",ids:[a]}:{op:"enter",id:a,place:"road",alone:true};
+  assert.equal((await g.call("bob",leave)).code,"forbidden");
+  assert.ok((await g.call("ann",{...leave,groups:{[a]:stamp}})).ok);
+  assert.equal(ch(a).party,a);
+  assert.equal(ch(a).doing,stay?"town":"road");
+  const saved=structuredClone(ch(a));
+  const depart={op:"enter",id:b,place:"road"};
+  assert.equal((await g.call("bob",{...depart,groups:{[b]:stamp}})).code,"stale");
+  assert.equal(ch(b).doing,"town");
+  assert.ok((await g.call("bob",depart)).ok);
+  g.setDice(1);
+  assert.ok((await g.call("bob",{op:"move",id:b,path:[{q:1,r:-1}]})).ok);
+  assert.deepEqual(ch(a),saved);
+  const fresh=await g.call("ann",{op:"parties"});
+  assert.equal(fresh.parties.find(p=>p.id===a).walks,true);
+});
+
+test("O13 transfer survives reconnect, blocks stale actions and permits referee recovery", async()=>{
+  const g=game(), b=await brom(g), a=await brom(g,"ann","Ada");
+  const joined=await g.call("ann",{op:"party",ids:[a],with:b});
+  const stamp=joined.parties.find(p=>p.id===b).membership;
+  assert.equal((await g.call("ann",{op:"lead",id:a})).code,"forbidden");
+  assert.ok((await g.call("bob",{op:"lead",id:a,groups:{[a]:stamp}})).ok);
+  assert.equal((await g.call("bob",{op:"camp",id:b})).code,"forbidden");
+  assert.equal((await g.call("ann",{op:"party",ids:[a],groups:{[a]:stamp}})).code,"stale");
+  const refresh=await g.call("ann",{op:"parties"});
+  assert.ok(refresh.parties.find(p=>p.id===a).walks);
+  assert.ok((await g.call("kurt",{op:"lead",id:b})).ok);
+  assert.ok((await g.call("bob",{op:"party",ids:[b]})).ok);
+  assert.equal(g.store.docs.get(g.p.character(a)).party,a);
 });

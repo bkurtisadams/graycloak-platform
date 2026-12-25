@@ -776,3 +776,16 @@ test("a follower controls their lantern, oil requires a lantern, surfacing ends 
   assert.ok((await g.call("bob",{op:"delveLeave",id})).ok);
   assert.equal(g.ch(other).delveLight,null);
 });
+
+test("O13 underground splits respect ownership and current position",async()=>{
+  const g=await game(), b=await g.make("bob","Brom"), a=await g.make("ann","Wyn");
+  const start=await down(g,b,a);
+  const old=start.delve.parties[0].membership;
+  assert.equal((await g.call("ann",{op:"delveParty",ids:[b]})).code,"forbidden");
+  const moved=await g.call("bob",{op:"delveMove",id:b,to:{x:3,y:1}});
+  assert.equal((await g.call("ann",{op:"delveParty",ids:[a],groups:{[a]:old}})).code,"stale");
+  const current=moved.delve.parties[0].membership;
+  assert.ok((await g.call("ann",{op:"delveParty",ids:[a],groups:{[a]:current}})).ok);
+  assert.equal(g.ch(a).party,a);
+  assert.equal(g.ch(a).under.spent,g.ch(b).under.spent);
+});
