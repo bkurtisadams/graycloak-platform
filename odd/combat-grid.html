@@ -1111,6 +1111,20 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
 }
 </style>
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
+<style>
+@media(min-width:1001px){
+  body.table.lobby.player-mode #stage:has(.hexscene) :is(#wrap,#logpanel) {height:max(420px,calc(100dvh - var(--col-top,110px) - 12px));box-sizing:border-box}
+}
+.player-mode #lobbyStage .lcard.world.hexscene {margin:0;box-sizing:border-box;min-height:0}
+.player-mode #lobbyStage .ps-dock .pb-day {white-space:normal;align-items:flex-start;max-width:28em;line-height:1.4}
+.player-mode #lobbyStage #pbCamp small {display:block;font-weight:400}
+.player-mode #lobbyStage :is(#pbEnter,#pbCamp,.dv-acts button) {min-height:42px;white-space:normal}
+.player-mode #lobbyStage .vg-dock .dv-acts {display:flex;gap:5px;flex-wrap:wrap}
+@media(max-width:700px){
+  .player-mode #lobbyStage :is(.vg-dock .dv-note,.vg-dock .dv-acts,.ps-dock .pb-day) {flex:1 0 100%;white-space:normal}
+  .player-mode #lobbyStage :is(#pbEnter,#pbCamp,.vg-dock .dv-acts button) {flex:1 1 auto}
+}
+</style>
 </head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -1299,13 +1313,14 @@ import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1000.12";
 import { connectOnline } from "./online.mjs";
-import { gameplay } from "./gameplay.mjs?v=1.1038.03";
+import { roadControls, delveHint } from "./player-controls.mjs?v=1.1038.04";
+import { gameplay } from "./gameplay.mjs?v=1.1038.04";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1000.12";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.04";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.716.00";
+import * as vg from "./village-ui.mjs?v=1.1038.04";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -2637,12 +2652,12 @@ const villageEnv = (uid) => ({ rs, people: table.game?.people, may: (x) => !PLAY
 const villageMapHtml = (placeName, place, markers, counters, crumb) => vg.villageMapHtml(placeName, place, markers, counters, crumb, !!lobby.view?.id);
 const villageTokensHtml = (here, c, uid) => vg.villageTokensHtml(villageEnv(uid), here, c);
 const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv(uid), c, here, placeName);
-const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml(villageEnv(uid), c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
+const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.03";
+const BUILD = "v1.1038.04";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.03";
+const SERVER_NEEDED = "v1.1038.04";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -2792,6 +2807,15 @@ function bindVillage(el, c, uid) {
   });
   if (!c) return;
   const placeName = c.where ?? world.home;
+  el.querySelectorAll("[data-visit]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.visit, sp = VILLAGE_SPOTS[k];
+    if (world.busy || lobby.view.at || !sp) return;
+    villageWalk(c, uid, placeName, { x: sp.x, y: sp.y + (k === "market" ? 0 : 10) });
+    lobby.view.at = k;
+    lobby.view.door = null;
+    world.msg = "";
+    renderLobbyStage();
+  }));
   // a door: the company walks up to it and its card comes up; anywhere else on the map: they walk there
   el.querySelectorAll("[data-w-spot]").forEach((b) => b.addEventListener("click", (ev) => {
     ev.stopPropagation(); if (lobby.view.at) return;
@@ -2946,7 +2970,7 @@ function hexMapHtml(c, uid) {
     ${!PLAYER && c ? '<button type="button" id="wAll">All parties</button>' : ""}
     ${toggle}${refereeToggle}
     ${PLAYER ? "" : '<button type="button" id="wDay">Advance day</button>'}
-    <span>5 miles per hex · 1 day per move${world.full && !asPlayers ? "" : ` · ${keys.length} known`}</span>
+    <span>5 miles per hex${world.full && !asPlayers ? "" : ` · ${keys.length} known`}</span>
   </div>${card ? `<div class="dv-veil"><section class="w-card enc w-dialog" role="dialog" aria-modal="true" aria-label="An encounter">${card}</section></div>` : ""}</div>${refereePanel}`;
 }
 /** A party is on the kingdom map while any of its members is out of town; in town it is inside the town's scene. */
@@ -3064,7 +3088,16 @@ function partyBarHtml(uid, sp, c) {
   const sealed = !into && hexHere.place && world.places[hexHere.place]?.kind === "ruin";
   const down = into ? `<button class="done" id="pbEnter" ${sp.walks && free && !(sp.overloaded && into.kind === "dungeon") ? "" : "disabled"} title="${esc(into.tip)}">${esc(into.label)}${into.kind === "dungeon" ? ` · ${expeditionCost(sp)}` : ""}</button>`
     : sealed ? `<button class="done" disabled title="${PLAYER ? `The referee hasn't opened a level of ${esc(hexHere.place)} yet.` : `Open a level of ${esc(hexHere.place)} from the Scenes tab.`}">No way down yet</button>` : "";
-  return `<div class="ps-dock"><div class="pb-scroll"><div class="pb-party">${chips}</div>${others ? `<div class="pb-near"><span class="pb-k">ALSO IN ${esc(hexNo(wl.key(sp.hex.q, sp.hex.r)))}</span>${others}</div>` : ""}</div><div class="pb-day"><b>${line1}</b><span>${line2}${hexHere.place ? ` \u00b7 at ${esc(hexHere.place)}` : ""}${sealed ? ` \u00b7 its dungeons are not open yet${PLAYER ? ": the referee opens them" : ": open a level in Scenes"}` : ""}</span></div>${down}${camp}</div>`;
+  let controls = `<div class="pb-day"><b>${line1}</b><span>${line2}${hexHere.place ? ` · at ${esc(hexHere.place)}` : ""}${sealed ? " · open a level in Scenes" : ""}</span></div>${down}${camp}`;
+  if (PLAYER) {
+    const cue = roadControls(sp, into, sealed, world.busy);
+    const cost = cue.enter && into.kind === "dungeon" ? expeditionCost(sp) : "";
+    controls = `<div class="pb-day" role="status"><b>Day ${sp.day}${hexHere.place ? " · "+esc(hexHere.place) : ""}${sp.encounter ? "" : " · "+sp.left+"/"+sp.allowance+" movement"}</b>
+      <span>${esc(cue.hint)}</span>${cost ? `<span>${esc(cost)}</span>` : ""}</div>
+      ${cue.enter ? `<button id="pbEnter" class="done">${esc(into.label)}</button>` : ""}
+      ${cue.camp ? `<button id="pbCamp" class="${cue.primaryCamp ? "done" : ""}">${sp.spent ? "Make camp" : "Rest a day"}<small>${cue.risk}</small></button>` : ""}`;
+  }
+  return `<div class="ps-dock"><div class="pb-scroll"><div class="pb-party">${chips}</div>${others ? `<div class="pb-near"><span class="pb-k">ALSO IN ${esc(hexNo(wl.key(sp.hex.q, sp.hex.r)))}</span>${others}</div>` : ""}</div>${controls}</div>`;
 }
 function bindPartyBar(el, sp) {
   if (!sp) return;
@@ -3539,7 +3572,8 @@ function renderDelveStage(el, g, uid) {
   const chips = !sp ? "" : !multi ? sp.members.map(chip).join("") : byRank.filter(Boolean).map((row) => `<div class="mo-rank"><div class="mo-h">${esc(rankNames[row[0].rank ?? 0] ?? `Rank ${(row[0].rank ?? 0) + 1}`)}</div><div class="mo-row">${row.map(chip).join("")}</div></div>`).join("");
   const near = !sp ? [] : V.parties.filter((pt) => pt.id !== sp.id && pt.at.x === sp.at.x && pt.at.y === sp.at.y);
   const others = near.map((pt) => `<div class="pb-other"><span>${esc(pt.members.map((m) => m.name).join(", "))}</span><button type="button" data-dv-join="${esc(pt.id)}" ${free && !pt.meeting && sp.members.some((m) => m.mine) ? "" : "disabled"}>Join</button></div>`).join("");
-  const note=sp?.meeting ? (sp.meeting.choice?"Waiting on the referee.":sp.walks?"Choose a response.":"Waiting on "+esc(delveLead(sp).name)) : esc(guidance(sp));
+  const baseNote=sp?.meeting ? (sp.meeting.choice?"Waiting on the referee.":sp.walks?"Choose a response.":"Waiting on "+esc(delveLead(sp).name)) : esc(guidance(sp));
+  const note = PLAYER && sp?.walks && !sp.meeting ? esc(delve.busy ? "Updating the party…" : delveHint(sp, guidance(sp))) : baseNote;
   const pace=sp?.members.filter(m=>m.move===sp.rate).map(m=>m.name).join(", ");
   const formation=mayOrder ? `<details class="march-edit"><summary>Marching order</summary>
     <small>Three abreast. The front rank forces doors and enters battle first. Changing position keeps the same leader.</small>
@@ -3554,8 +3588,21 @@ function renderDelveStage(el, g, uid) {
   const acts = !sp || !sp.walks || sp.meeting ? "" : `<button type="button" data-dv="search" ${sp.spent > 0 || sp.restDue ? "disabled" : busy} title="Search this room for treasure and the walls for secret doors in one full turn: found on a 1 or 2, an elf on 1 to 4">Search · 1 turn</button><button type="button" data-dv="rest" class="${sp.restDue?"done":""}" ${sp.spent > 0 ? "disabled" : busy} title="${restTip}">${sp.restDue?"Rest · "+sp.restTurns+" left":restLabel}</button><button type="button" class="${sp.restDue?"":"done"}" data-dv="end" ${sp.restDue && !sp.spent?"disabled":busy} title="The turn ends: a d6 is thrown for wandering monsters, and a 6 brings them">End the turn</button>`;
   el.innerHTML = `<div class="lcard world dungeon walking"><div class="dg-stage dark">${dmap.delveSvg(V, { reach, sel: sp?.id ?? null, colourOfMember, detailed, activeId:here?.id ?? leadId })}<div class="dg-over">${top}${toast}<div class="dg-mid">${card}</div>${tools}</div><div class="dg-tip" id="dgTip" hidden></div>${meeting}</div>
     <div class="dv-dock">${acts ? `<span class="dv-acts">${acts}</span>` : ""}
-      <span class="dv-note">${note}${pace && !meeting ? ` <b>${esc(pace)} · pace ${sp.rate}″</b>`:""}</span>
+      <span class="dv-note" ${PLAYER ? 'data-guide role="status"' : ""}>${note}${pace && !meeting && !PLAYER ? ` <b>${esc(pace)} · pace ${sp.rate}″</b>`:""}</span>
       ${formation}${chips}${others}</div></div>`;
+  if (PLAYER && sp?.walks && !sp.meeting) {
+    const remove = key => el.querySelector(`[data-dv="${key}"]`)?.remove();
+    if (sp.spent || sp.restDue) remove("search");
+    if (sp.spent) remove("rest");
+    else if (sp.restDue) remove("end");
+    if (sp.spent || !sp.restDue) {
+      const end = el.querySelector('[data-dv="end"]');
+      if (end) {
+        end.textContent = "End turn";
+        end.classList.toggle("done", !!sp.spent || sp.left < 10);
+      }
+    }
+  }
   if (detailed) arrangeDelve(el,sp,below,here?.id ?? leadId);
   if (delve.marching===sp?.id && el.querySelector(".march-edit")) el.querySelector(".march-edit").open=true;
   bindPartyStrip(el);
@@ -4421,7 +4468,7 @@ function renderPhaseSubmit() {
   const decision = selected && !plan.select ? decisionFor(selected) : null;
   const hint = warn ? "Review this order below before committing." :
     mobile && plan.select ? mobile.count :
-    mobile && !isOrders() ? "Tap or drag · "+mobile.count : decision?.[1] ?? plan.hint;
+    PLAYER && selected && !isOrders() ? (selected.moved ? "Finish to lock in your move" : "Drag to move or hold position") + (plan.left > 1 ? " · "+plan.left+" left" : "") : decision?.[1] ?? plan.hint;
   const info = $("#phaseSubmitFor");
   if (info.dataset.text !== label + hint) {
     info.dataset.text = label + hint;
@@ -7239,6 +7286,7 @@ if (window.ResizeObserver) {
     $("#stage").style.setProperty("--col-top",offset);
   });
   measure.observe($("#afterBattle"));
+  measure.observe($("#wrap"));
   measure.observe($("#strip"));
   measure.observe($("header.top"));
 }

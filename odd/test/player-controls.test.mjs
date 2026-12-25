@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { roadControls, delveHint } from "../player-controls.mjs";
+
+const party = { walks: true, members: [{ name: "Brom" }], feet: 120, left: 30 };
+const dungeon = { kind: "dungeon" };
+
+test("travel waits for the leader, encounter and server", () => {
+  for (const cue of [
+    roadControls({ ...party, walks: false }, dungeon),
+    roadControls({ ...party, encounter: {} }, dungeon),
+    roadControls(party, dungeon, false, true),
+  ]) {
+    assert.equal(cue.enter || cue.camp, false);
+  }
+});
+test("overload blocks descent but allows returning to town", () => {
+  const heavy = { ...party, overloaded: "Ada" };
+  assert.equal(roadControls(heavy, dungeon).enter, false);
+  assert.equal(roadControls(heavy, { kind: "village" }).enter, true);
+  assert.match(roadControls(party, null, true).hint, /closed/);
+});
+test("camp risk and guidance distinguish a spent day from mandatory rest", () => {
+  const spent = roadControls({ ...party, spent: 3, left: 0 });
+  assert.ok(spent.primaryCamp);
+  assert.match(spent.risk, /1 encounter/);
+  const rest = roadControls({ ...party, mustRest: true });
+  assert.ok(rest.primaryCamp);
+  assert.match(rest.risk, /2 encounter/);
+});
+test("rest, encounter and follower instructions override nearby objects", () => {
+  for (const state of [{ restDue: true }, { meeting: {} }, { walks: false }, { feet: 0 }, { left: 0 }])
+    assert.equal(delveHint({ ...party, stock: true, ...state }, "wait"), "wait");
+});
+test("door costs, partial turns, treasure and exits", () => {
+  const door = { ...party, doors: [{}] };
+  assert.match(delveHint(door), /30 ft/);
+  assert.match(delveHint({ ...door, left: 20 }), /End/);
+  assert.match(delveHint({ ...door, stock: true, spent: 10 }), /before loading/);
+  assert.match(delveHint({ ...party, stairs: "up" }), /leave/);
+});

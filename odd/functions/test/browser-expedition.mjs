@@ -132,6 +132,10 @@ try {
     await desktop.locator("#step").click();
     await scene("delve", "#dvSvg");
     assert.equal(g.read(root).live, null);
+    assert.equal(await desktop.locator("[data-dv=end]").count(), 1);
+    assert.equal(await desktop.locator("[data-dv=search], [data-dv=rest]").count(), 0);
+    assert.match(await phone.locator("[data-guide]").innerText(), /Brom controls movement/);
+    assert.equal(await phone.locator("[data-dv]").count(), 0);
   } finally {
     players.forEach((p) => p.api.closeFight());
   }
@@ -142,6 +146,11 @@ try {
   await go("delveLeave");
   await publish();
   await scene("wilderness", "#wHexSvg");
+  await desktop.waitForFunction(() => document.querySelector(".ps-dock")?.getBoundingClientRect().bottom <= innerHeight, null, { timeout: 3000 });
+  assert.equal(await phone.locator("#pbEnter, #pbCamp").count(), 0);
+  assert.match(await phone.locator(".pb-day").innerText(), /follow automatically/);
+  assert.match(await desktop.locator(".pb-day").innerText(), /week/);
+  assert.match(await desktop.locator("#pbCamp").innerText(), /2 encounter checks/);
   await go("move", {
     path: [
       { q: 1, r: -1 },
@@ -153,6 +162,11 @@ try {
   await scene("settlement", ".vgscene");
   await phone.reload();
   await scene("settlement", ".vgscene");
+  await desktop.waitForFunction(() => document.querySelector(".vg-dock")?.getBoundingClientRect().bottom <= innerHeight, null, { timeout: 3000 });
+  for (const key of ["market", "inn"]) {
+    await phone.locator("[data-visit=" + key + "]").click({ timeout: 3000 });
+    await phone.locator("#wLeave").click({ timeout: 3000 });
+  }
   assert.deepEqual(errors, []);
   console.log(
     "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → aftermath → dungeon → wilderness → town → reload",

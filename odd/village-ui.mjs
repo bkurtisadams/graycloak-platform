@@ -199,6 +199,15 @@ export function villageDockHtml(env, c, g, placeName) {
   const fosscraigLead = placeName === "Langstead" && !c.expedition
     ? "<b>Fosscraig</b> · Leave by the road, then follow the track east to the ruin on the wilderness map.<br>"
     : "";
+  if (env.player) {
+    const visits = ["inn", "market"].filter(k => env.place?.[k]).map(k =>
+      `<button type="button" data-visit="${k}">${k === "inn" ? "Inn" : "Market"}</button>`).join("");
+    const hint = fosscraigLead ? "For Fosscraig, take the road and follow the track northeast."
+      : "Choose a building or take the road to the wilderness.";
+    return `<div class="ps-strip dv-dock vg-dock">${chips}${env.view.at ? "" :
+      `<span class="dv-note" role="status">${env.busy ? "Updating the party…" : hint}</span>
+      ${free ? `<span class="dv-acts">${visits}<button type="button" class="done" id="wLeaveScene">Leave by the road</button></span>` : ""}`}</div>`;
+  }
   return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${fosscraigLead}${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
 }
 
