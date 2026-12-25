@@ -9,7 +9,8 @@ node --test odd/functions/test/expedition.test.mjs
 On main, **Deploy static content to Pages** runs the shared gameplay checks
 before granting the deployment job access to production. On pull requests and
 manual test runs, **OD&D expedition regression** invokes the same checks with
-read-only permissions. Both use the action in `.github/odd/regression/action.yml`.
+read-only permissions. Both use `.github/workflows/odd-expedition.yml`. The local action in
+`.github/odd/regression/action.yml` installs the browser and checks it launches.
 Unrelated pushes can skip OD&D when the previous release succeeded.
 
 The checks run the complete Node suite, then three separate browser processes.
@@ -17,7 +18,8 @@ The default expedition tests combat through negotiation. TEST_ESCAPE=1 starts
 with a prepared escape result and verifies automatic return and history.
 TEST_PARTY=1 checks independent departure and rejoining after reload. Set only
 one flag per run. CI installs Playwright Core 1.56.1 and its matching Chromium
-headless shell outside the checkout. No production accounts are used.
+headless shell outside the checkout. If the download or launch fails, it probes
+the runner’s installed Chrome and runs the same checks. No production accounts are used.
 
 ## Running the browser check locally
 
@@ -61,7 +63,7 @@ shared action contains the Linux commands. Leave CHROME_PATH unset to use the Pl
 
 ## Interpreting failures
 
-Find the last scenario and step in the job log. On a browser assertion or
+Check the failed step and run summary. The artifact includes test and browser setup logs when those steps ran. On a browser assertion or
 timeout, open the failed run’s **Artifacts** section and download the
 `odd-browser` archive within seven days. Each failed scenario includes
 `failure.json` plus a screenshot and a Playwright trace per open player.

@@ -19,7 +19,7 @@ Prepared for bkurtisadams/graycloak-platform main at b13f46a64422e30e1ac029c416d
        git commit -m "Deploy OD&D Firebase Functions before publishing compatible Pages updates"
        git push origin main
 
-5. Watch https://github.com/bkurtisadams/graycloak-platform/actions/workflows/static.yml for three green jobs (gameplay checks, Functions and Pages). Verify the Firebase log lists only OD&D endpoints. Reload the game and verify the server meets the page requirement. The initial run deploys the current OD&D backend. For a retry or forced sync, choose Run workflow on main.
+5. Watch https://github.com/bkurtisadams/graycloak-platform/actions/workflows/static.yml for four green jobs (change detection, gameplay checks, Functions and Pages). Verify the Firebase log lists only OD&D endpoints. Reload the game and verify the server meets the page requirement. The initial run deploys the current OD&D backend. For a retry or forced sync, choose Run workflow on main.
 
 ## Access and recovery
 

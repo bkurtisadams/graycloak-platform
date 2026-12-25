@@ -22,8 +22,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  gameplay:
-    name: OD&D release checks
+  changes:
+    name: Select OD&D deployment mode
     if: github.repository == 'bkurtisadams/graycloak-platform' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -53,12 +53,18 @@ jobs:
         env:
           MODE: ${{ steps.changes.outputs.mode }}
         run: '[[ "$MODE" =~ ^(server|client|skip)$ ]]'
-      - uses: ./.github/odd/regression
-        if: steps.changes.outputs.mode != 'skip'
+
+  gameplay:
+    needs: changes
+    permissions:
+      contents: read
+    uses: ./.github/workflows/odd-expedition.yml
+    with:
+      mode: ${{ needs.changes.outputs.mode }}
 
   odd:
     name: Deploy changed OD&D Functions
-    needs: gameplay
+    needs: [changes, gameplay]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: odd-production
@@ -78,12 +84,12 @@ jobs:
             exit 1
           }
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        if: needs.gameplay.outputs.mode == 'server'
+        if: needs.changes.outputs.mode == 'server'
         with:
           node-version: '22'
           package-manager-cache: false
       - name: Build the existing OD&D codebase and install Firebase CLI
-        if: needs.gameplay.outputs.mode == 'server'
+        if: needs.changes.outputs.mode == 'server'
         run: |
           node odd/functions/scripts/build.mjs
           npm install --prefix "$RUNNER_TEMP/odd-cli" --no-audit --no-fund firebase-tools@16.0.1
@@ -95,14 +101,14 @@ jobs:
           fs.writeFileSync('firebase.odd-ci.json', JSON.stringify({functions}));
           JS
       - name: Get short-lived credentials for OD&D
-        if: needs.gameplay.outputs.mode == 'server'
+        if: needs.changes.outputs.mode == 'server'
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
         with:
           project_id: graycloaks-campaign-corner
           workload_identity_provider: projects/367365603870/locations/global/workloadIdentityPools/odd-actions/providers/github
           service_account: odd-deployer@graycloaks-campaign-corner.iam.gserviceaccount.com
       - name: Deploy only OD&D Functions before publishing the client
-        if: needs.gameplay.outputs.mode == 'server'
+        if: needs.changes.outputs.mode == 'server'
         working-directory: graycloak-adnd
         run: |
           "$RUNNER_TEMP/odd-cli/node_modules/.bin/firebase" deploy --non-interactive \
