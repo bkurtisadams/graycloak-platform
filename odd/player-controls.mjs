@@ -1,24 +1,25 @@
-// Presentation only. Permissions and costs still come from the world service.
+// Presentation only. The world service validates every action.
+export function roadBlocked(p) {
+  if (p.encounter) return "Resolve the encounter before travelling.";
+  if (!p.walks) return p.members[0].name + " leads. You follow automatically.";
+  if (p.overloaded) return p.overloaded + " is overloaded. Lighten the load to march.";
+  if (!p.spent && p.mustRest) return "Rest a day before marching.";
+  if (!p.left) return p.spent ? "No movement remaining. Make camp to end the day." : "Rest a day before marching.";
+  return "";
+}
 export function roadControls(p, destination, sealed, busy) {
-  const idle = { enter: false, camp: false };
-  if (busy) return { ...idle, hint: "Updating the party…" };
-  if (p.encounter) return { ...idle, hint: "Resolve the encounter before travelling." };
-  if (!p.walks) return { ...idle, hint: p.members[0].name + " leads. You follow automatically." };
-  const enter = !!destination && !(p.overloaded && destination.kind === "dungeon");
-  const rest = !p.spent && p.mustRest;
-  const hint = p.overloaded
-    ? p.overloaded + " is overloaded. Lighten the load to march."
-    : rest
-      ? "Rest a day before marching."
-      : !p.left
-        ? "March complete. Camp to end the day."
-        : "Choose a lit hex to preview a route.";
+  const idle = {enter:false,camp:false};
+  const block=roadBlocked(p);
+  if (busy || p.encounter || !p.walks) return {...idle,hint:busy?"Updating the party…":block};
+  const outside=destination?.kind==="dungeon" && !!p.outsideDungeon;
+  const enter=!!destination && !(p.overloaded && destination.kind==="dungeon");
+  const primaryCamp=!!block && !p.overloaded && destination?.kind!=="village";
   return {
-    enter,
-    camp: true,
-    primaryCamp: !enter && !!(rest || !p.left),
-    hint: (sealed ? "Dungeon closed. " : "") + hint,
-    risk: p.spent ? "1 encounter check" : "2 encounter checks",
+    enter, camp:true, outside, primaryCamp, canTravel:!block,
+    primaryEnter:enter && !outside && !primaryCamp && !p.overloaded,
+    campLabel:p.spent ? (primaryCamp?"Make camp and end the day":"Make camp") : "Rest a day",
+    hint:(sealed?"Dungeon closed. ":"") + (block || "Select a highlighted hex to preview a route."),
+    risk:p.spent?"1 encounter check":"Up to 2 encounter checks",
   };
 }
 

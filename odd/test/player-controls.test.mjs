@@ -39,3 +39,19 @@ test("door costs, partial turns, treasure and exits", () => {
   assert.match(delveHint({ ...door, stock: true, spent: 10 }), /before loading/);
   assert.match(delveHint({ ...party, stairs: "up" }), /leave/);
 });
+
+test("surfacing with an exhausted march promotes camping over returning",()=>{
+  const cue=roadControls({...party,spent:3,left:0,outsideDungeon:"Fosscraig"},dungeon);
+  assert.ok(cue.primaryCamp && cue.enter && !cue.primaryEnter && !cue.canTravel);
+  assert.match(cue.hint,/No movement remaining/);
+  assert.match(cue.campLabel,/end the day/);
+});
+test("arrival, exit, recovery and overload have distinct priorities",()=>{
+  assert.ok(roadControls(party,dungeon).primaryEnter);
+  const outside={...party,outsideDungeon:"Fosscraig"};
+  const cue=roadControls(outside,dungeon);
+  assert.ok(cue.canTravel && cue.outside && !cue.primaryEnter);
+  assert.ok(roadControls({...outside,mustRest:true},dungeon).primaryCamp);
+  assert.ok(!roadControls({...outside,overloaded:"Mug"},dungeon).canTravel);
+  assert.ok(roadControls({...party,left:0,spent:3},{kind:"village"}).primaryEnter);
+});

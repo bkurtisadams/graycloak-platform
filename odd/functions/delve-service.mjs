@@ -472,7 +472,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       const awards = [];
       for (const m of pt.members) {
         const day = Math.max(m.day ?? 1,camp.day ?? 1);
-        const next = {...m,under:null,delveLight:null,doing:"road",where:info.place,day};
+        const next = {...m,under:null,delveLight:null,doing:"road",where:info.place,outsideDungeon:info.place,day};
         if (bags.length) {
           const coins = {...m.coins}, valuables = [...(m.valuables ?? [])];
           for (const b of m.haul ?? []) {

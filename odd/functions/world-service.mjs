@@ -65,7 +65,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.14";
+export const SERVER_BUILD = "v1.1038.14.1";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -215,7 +215,10 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         return list.filter((pt) => ref || mine.has(pt.hex) || pt.members.some((m) => roster.levelOf(m, uid) >= roster.OWNERSHIP.LIMITED)).map((pt) => {
           const within = ref || pt.members.some((m) => owns(m, uid)), spent = Math.min(allowance, P.daySpent(pt)), { q, r } = W.parse(pt.hex);
           const burden = overloaded(pt.members), restCost = chaseCost(pt.members);
-          return clean({ id: pt.id, membership: membership(pt), hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null,
+          return clean({ id: pt.id, membership: membership(pt), hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null, overloadedId: burden?.id ?? null,
+            // Old expeditions have no exit marker. Treat them as returning at a ruin until the next march.
+            outsideDungeon: pt.members.find(m=>m.doing==="road" && m.where && (m.outsideDungeon===m.where ||
+              (m.outsideDungeon===undefined && m.expedition && placeInfo(m.where)?.kind==="ruin")))?.where ?? null,
             left: burden ? 0 : Math.max(0, allowance - spent - restCost), day: Math.max(...pt.members.map((m) => dayOf(m, camp.day ?? 1))),
             mustRest: pt.members.some((m) => W.mustRest(m.daysWalked ?? 0)) || pt.members.some((m) => (m.restOwed ?? 0) >= 1), encounter: pt.members.some((m) => m.doing === "encounter"),
             walks: P.mayWalk(pt, uid, { referee: ref, owns }),
@@ -835,8 +838,8 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         const endHex = map.hexes[W.key(at.q, at.r)], where = endHex?.place ?? W.TERRAIN[endHex?.t ?? terrain].label;
         const b = caught ? toBlows({ ...enc0, yards: 10 },at,where) : null;
-        if (caught) every((ch) => ({ hex: at, where, restOwed: (ch.restOwed ?? 0) + restOwed, encounter: { ...ch.encounter, ...b.got, choice: "evade", outcome: "caught", terrain: endHex?.t ?? terrain, yards: 10, log: log2, fid: b.fid, waits: b.fid ? null : b.why } }));
-        else every((ch) => ({ hex: at, where, doing: "road", restOwed: (ch.restOwed ?? 0) + restOwed, encounter: null, lastEncounter: { ...ch.encounter, choice: "evade", outcome: "escaped", log: log2 } }));
+        if (caught) every((ch) => ({ outsideDungeon:null, hex: at, where, restOwed: (ch.restOwed ?? 0) + restOwed, encounter: { ...ch.encounter, ...b.got, choice: "evade", outcome: "caught", terrain: endHex?.t ?? terrain, yards: 10, log: log2, fid: b.fid, waits: b.fid ? null : b.why } }));
+        else every((ch) => ({ outsideDungeon:null, hex: at, where, doing: "road", restOwed: (ch.restOwed ?? 0) + restOwed, encounter: null, lastEncounter: { ...ch.encounter, choice: "evade", outcome: "escaped", log: log2 } }));
         save();
         log(tx, p, camp, `${names} ran from the ${enc0.kind}. ${log2.join(" ")}${caught ? ` ${fightLine(b)}` : ` Half a day's rest owed for each hex run (${restOwed}).`}`, null, { kind: "meeting" });
         return done({ ok: true, outcome: caught ? "caught" : "escaped", chance: ev.chance, roll, end: at, restOwed, log: log2, fid: b?.fid ?? null });
@@ -929,7 +932,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const wrote = log(tx, p, camp, `Day ${day}. ${names} ${astray ? "lost their way and " : ""}walked ${trek0 ? "on" : heading ?? "on"} (${legs.join(", ")})${endPlace ? ` and reached ${endPlace}` : ""}.`, null,
           { kind: "travel", ...(trek0 ? { id: trek0.id, at: trek0.at } : {}), ...(endPlace ? { arrive: endPlace, owners: ownersOf(members) } : {}) });
         const trek = { id: wrote.id, at: wrote.at, day, party: band.id, legs, lost: astray };
-        for (const ch of members) put(ch.id, { ...pay(ch, day), party: band.id, hex: { q: end.q, r: end.r }, where, doing: village ? "town" : "road", day, dayMoved: spent, restDays: 0, restOwed: 0, encounter: null, trek });
+        for (const ch of members) put(ch.id, { ...pay(ch, day), party: band.id, outsideDungeon:null, hex: { q: end.q, r: end.r }, where, doing: village ? "town" : "road", day, dayMoved: spent, restDays: 0, restOwed: 0, encounter: null, trek });
         save();
         return done({ ok: true, day, lost, path: walk.path, end, reason: walk.reason, place: endPlace, spent, allowance, left: Math.max(0, allowance - spent), party: band.id });
       }

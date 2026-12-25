@@ -13,7 +13,7 @@ export function preview(p, reach, hexes, dest) {
     const checks=p.spent?1:2;
     const odds=W.TERRAIN[origin?.t]?.encounter;
     return {title:p.spent?"Make camp":"Rest a day", path:[],
-      summary:p.spent?"End day "+p.day+" and give up "+p.left+" remaining movement.":"Advance to day "+(p.day+1)+" without marching.",
+      summary:p.spent?"End day "+p.day+(p.left?" and give up "+p.left+" remaining movement.":". No movement remaining."):"Advance to day "+(p.day+1)+" without marching.",
       detail:(checks===1?"1 encounter check":"Up to 2 encounter checks")+
         (odds?" · encounter on "+(odds===6?"6":odds+"–6")+" on d6":"")};
   }

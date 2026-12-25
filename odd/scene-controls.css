@@ -8,9 +8,9 @@
 #lobbyStage .hexscene:has(#wHexSvg) > .w-wrap {position:relative;flex:1;min-height:140px}
 #lobbyStage .hexscene:has(#wHexSvg) > .ps-dock {position:relative;flex:none}
 @media(min-width:1001px){
-  body.table.lobby.player-mode #stage:has(.hexscene) :is(#wrap,#logpanel) {height:max(420px,calc(100dvh - var(--col-top,110px) - 12px));box-sizing:border-box}
+  body.table.lobby.player-mode #stage:has(.hexscene) :is(#wrap,#logpanel), body.table.lobby #stage:has(#wHexSvg) :is(#wrap,#logpanel) {height:max(420px,calc(100dvh - var(--col-top,110px) - 12px));box-sizing:border-box}
 }
-.player-mode #lobbyStage .lcard.world.hexscene {margin:0;box-sizing:border-box;min-height:0}
+#lobbyStage .lcard.world.hexscene:has(#wHexSvg), .player-mode #lobbyStage .lcard.world.hexscene {margin:0;box-sizing:border-box;min-height:0}
 .player-mode #lobbyStage .ps-dock .pb-day {white-space:normal;align-items:flex-start;max-width:28em;line-height:1.4}
 #lobbyStage .road-review {border-top:3px solid #aa6e30;gap:8px}
 #lobbyStage .road-review>div {flex:1 1 240px;display:grid;gap:3px;font:14px system-ui;color:#203749}
@@ -62,3 +62,35 @@
 #battleHistory table {width:100%;text-align:right;margin:8px 0}
 #battleHistory tr>:first-child {text-align:left}
 #battleHistory footer {text-align:center}
+
+/* Keep party cards readable even when the sidebar takes a third of the screen. */
+#lobbyStage .hexscene {container-type:inline-size}
+#lobbyStage .hexscene .road-tools {overflow:visible;gap:4px;z-index:4}
+#lobbyStage .road-tools>span {flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#lobbyStage .road-ref {position:relative}
+#lobbyStage .road-ref summary {font:600 13px system-ui;padding:7px;cursor:pointer}
+#lobbyStage .road-ref>div {position:absolute;top:100%;right:0;display:grid;gap:7px;background:var(--card);padding:10px;border:1px solid #9fb2c0;border-radius:6px;box-shadow:0 5px 15px #172e4033}
+#lobbyStage .road-ref label {display:flex;align-items:center}
+#lobbyStage .hexscene .ps-dock:has(.road-body) {flex-wrap:wrap;gap:10px}
+#lobbyStage .hexscene .pb-scroll {flex:1 1 190px;min-width:min(190px,100%)}
+#lobbyStage .road-body {flex:3 1 440px;min-width:0;display:grid;gap:7px}
+#lobbyStage .road-body .pb-day {white-space:normal;align-items:flex-start;max-width:none;font:14px/1.35 system-ui;color:#193346}
+#lobbyStage .road-body .pb-day span {font:13px/1.35 system-ui;color:#415767}
+#lobbyStage .road-actions {display:flex;align-items:stretch;flex-wrap:wrap;gap:6px}
+#lobbyStage .road-actions:empty {display:none}
+#lobbyStage .road-actions :is(button,#roadDest) {font:600 14px system-ui;white-space:normal;min-height:42px;margin:0;padding:5px 10px;max-width:100%;border-radius:6px}
+#lobbyStage .road-actions .done {order:-1}
+#lobbyStage .road-actions small {display:block;font:12px system-ui}
+@container (max-width:660px) {
+  #lobbyStage .hexscene .pb-scroll {flex-basis:100%}
+  #lobbyStage .road-tools>span {display:none}
+  #lobbyStage .hexscene .road-tools {left:4px;max-width:calc(100% - 8px);gap:2px;padding:3px}
+  #lobbyStage .road-tools button {min-width:30px;padding:4px 6px}
+  #lobbyStage .road-actions :is(button,#roadDest) {flex:1 1 auto;font-size:13px;padding:4px 7px}
+  #lobbyStage .hexscene .ps-dock:has(.road-body) {padding:6px 8px;gap:5px}
+}
+@container (min-width:820px) {
+  #lobbyStage .hexscene .pb-scroll:has(.ps-ch + .ps-ch) {flex-basis:356px}
+}
+#lobbyStage .hexscene .pb-scroll:has(.ps-ch:only-child):not(:has(.pb-near)) {overflow:visible}
+#lobbyStage .road-ref {z-index:6}

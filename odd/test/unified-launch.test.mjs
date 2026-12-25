@@ -75,9 +75,12 @@ test("a character underground is shown the level, and the party at the ruin can 
 
 test("the header shows the page's build, and the server in the repo is new enough for the page", async () => {
   const { SERVER_BUILD } = await import("../functions/world-service.mjs");
-  const n = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s); return Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]); };
-  const page = /const BUILD = "(v\d+\.\d+\.\d+)";/.exec(grid)?.[1], need = /const SERVER_NEEDED = "(v\d+\.\d+\.\d+)";/.exec(grid)?.[1];
-  assert.ok(n(need) <= n(SERVER_BUILD) && n(SERVER_BUILD) <= n(page), `${need} <= ${SERVER_BUILD} <= ${page}`);
+  const {compareBuild}=await import("../build-version.mjs");
+  const page = /const BUILD = "([^"]+)";/.exec(grid)?.[1], need = /const SERVER_NEEDED = "([^"]+)";/.exec(grid)?.[1];
+  assert.ok(compareBuild(need,SERVER_BUILD)<=0 && compareBuild(SERVER_BUILD,page)<=0);
+  assert.ok(compareBuild("v1.1038.14.1","v1.1038.14")>0);
+  assert.ok(compareBuild("v1.1038.14.10","v1.1038.15")<0);
+  assert.throws(()=>compareBuild("v1.2","v1.2.3"));
   assert.ok(grid.includes('<span class="ver" id="ver"></span>'));
 });
 

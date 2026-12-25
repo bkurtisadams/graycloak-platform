@@ -354,7 +354,13 @@ try {
   await camera("#wHexSvg", "#wFit", "#wCenter", "#wIn");
   assert.equal(await phone.locator("#pbEnter, #pbCamp").count(), 0);
   assert.match(await phone.locator(".pb-day").innerText(), /follow automatically/);
-  assert.match(await desktop.locator(".pb-day").innerText(), /week/);
+  assert.match(await desktop.locator(".pb-day").innerText(), /Outside Fosscraig/);
+  assert.equal(await desktop.locator("#pbEnter").innerText(),"Return to dungeon");
+  assert.equal(await desktop.locator("#pbEnter.done").count(),0);
+  await desktop.locator("#roadTown").click();
+  assert.match(await desktop.locator(".road-review").innerText(),/Langstead/);
+  assert.equal(trip.ch(bob).where,"Fosscraig");
+  await desktop.locator("#roadCancel").click();
   assert.match(await desktop.locator("#pbCamp").innerText(), /2 encounter checks/);
   mark("travel preview and party follow");
   const origin=trip.ch(bob);

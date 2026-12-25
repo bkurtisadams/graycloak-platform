@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.14">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.14">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.14">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.14">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.14.1">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.14.1">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.14.1">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.14.1">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.14">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.14.1">
 </head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -204,10 +204,10 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.14";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.14";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.14";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.14";
+import { esc } from "./ui-text.mjs?v=1.1038.14.1";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.14.1";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.14.1";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.14.1";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
@@ -215,15 +215,16 @@ import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.09";
 import {openHistory} from "./battle-history.mjs?v=1.1038.11";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.09";
-import { roadControls, delveHint } from "./player-controls.mjs?v=1.1038.09";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.14.1";
+import { compareBuild } from "./build-version.mjs?v=1.1038.14.1";
+import { roadControls, roadBlocked, delveHint } from "./player-controls.mjs?v=1.1038.14.1";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
 import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.10";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.14";
+import * as vg from "./village-ui.mjs?v=1.1038.14.1";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1553,17 +1554,16 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.14";
+const BUILD = "v1.1038.14.1";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.14";
-const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
+const SERVER_NEEDED = "v1.1038.14.1";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
-  const s = world.server, page = buildNo(BUILD), srv = buildNo(s?.build), need = buildNo(SERVER_NEEDED);
-  world.behind = !world.loaded ? "" : !s ? "The game server is older than this page and doesn\u2019t report a version. Run C:\\graycloak-platform\\odd\\functions\\deploy.bat, then reload."
-    : srv < need ? `The game server is on ${s.build}; this page needs ${SERVER_NEEDED} or later. Run C:\\graycloak-platform\\odd\\functions\\deploy.bat, then reload.`
-    : srv > page ? `This page is older than the game server (${s.build}). Reload with Ctrl+F5.` : "";
+  const s = world.server;
+  world.behind = !world.loaded ? "" : !s?.build ? "The game server is older than this page and doesn\u2019t report a version. Run C:\\graycloak-platform\\odd\\functions\\deploy.bat, then reload."
+    : compareBuild(s.build,SERVER_NEEDED)<0 ? `The game server is on ${s.build}; this page needs ${SERVER_NEEDED} or later. Run C:\\graycloak-platform\\odd\\functions\\deploy.bat, then reload.`
+    : compareBuild(s.build,BUILD)>0 ? `This page is older than the game server (${s.build}). Reload with Ctrl+F5.` : "";
   el.textContent = world.behind ? `${BUILD} \u00b7 server ${s?.build ?? "out of date"}` : BUILD;
   el.classList.toggle("bad", !!world.behind);
   el.title = world.behind || `Page ${BUILD} \u00b7 rules r${fightStore.RULES_VERSION}${s ? ` \u00b7 server ${s.build}, rules r${s.rules}` : ""}`;
@@ -1880,7 +1880,7 @@ function hexMapHtml(c, uid) {
       <circle cx="${cx}" cy="${cy}" r="${R + 3.6}" fill="#fbfdfe" stroke="#1f2b38" stroke-width="1"/>${ring}<circle cx="${cx}" cy="${cy}" r="${R - 0.4}" fill="#1f2b38"/>
       <text x="${cx}" y="${cy + R * 0.36}" font-size="${R * 1.05}" font-weight="700" text-anchor="middle" font-family="Courier Prime, monospace" fill="#fbfdfe" pointer-events="none">${all.length > 1 ? all.length : esc((all[0].name ?? "?")[0])}</text></g>`; }).join("");
   // a scene on the selected party's hex: its symbol on the map is the way in
-  const hereK = sp ? wl.key(sp.hex.q, sp.hex.r) : null, hereH = hereK ? H[hereK] : null, into = sp?.walks && !sp.encounter && hereH?.place ? sceneAt(hereH.place, sp) : null;
+  const hereK = sp ? wl.key(sp.hex.q, sp.hex.r) : null, hereH = hereK ? H[hereK] : null, into = sp?.walks && !sp.encounter && !(sp.overloaded && sceneAt(hereH?.place)?.kind==="dungeon") && hereH?.place ? sceneAt(hereH.place, sp) : null;
   const enter = into ? (() => { const { x, y } = wl.toPixel(sp.hex, SZ); return `<g data-w-enter="${esc(into.kind)}" role="button" aria-label="${esc(into.label)}" style="cursor:pointer"><title>${esc(into.label)}: ${esc(into.tip)}</title><rect x="${x - 13}" y="${y - 22}" width="26" height="26" rx="6" fill="rgba(245,215,138,.85)" stroke="#b3362b" stroke-width="2"><animate attributeName="stroke-opacity" values="1;.25;1" dur="1.6s" repeatCount="indefinite"/></rect></g>`; })() : "";
   const vb = world.vb ?? {x:minX,y:minY,w:maxX-minX,h:maxY-minY}, svg = `<svg id="wHexSvg" viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.h}" xmlns="http://www.w3.org/2000/svg"><defs>${HEX_SYMBOLS}</defs><g id="wSheet">${sheet}</g><g id="wHexes">${hexes}</g><g pointer-events="none">${rivers}${tracks}${fords}${realms}</g><g id="wReach" pointer-events="none">${lit}</g>${enter}<g pointer-events="none">${places}</g><g id="wPlan" pointer-events="none"></g>${counters}</svg>`;
   const key = world.showKey ? wmap.legendHtml({ full: world.full && !asPlayers }) : "";
@@ -1900,9 +1900,10 @@ function hexMapHtml(c, uid) {
     <button type="button" id="wFit">Fit</button>
     ${sp ? '<button type="button" id="wCenter">Party</button>' : ""}
     <button type="button" id="wKey" aria-pressed="${!!world.showKey}">Legend</button>
-    ${!PLAYER && c ? '<button type="button" id="wAll">All parties</button>' : ""}
-    ${toggle}${refereeToggle}
-    ${PLAYER ? "" : '<button type="button" id="wDay">Advance day</button>'}
+    ${PLAYER?"":`<details class="road-ref"><summary>Referee${pending?" ("+pending+")":""}</summary><div>
+      ${c?'<button type="button" id="wAll">All parties</button>':""}
+      ${toggle}${refereeToggle}<button type="button" id="wDay">Advance day</button>
+    </div></details>`}
     <span>5 miles per hex · Drag to pan · Pinch or scroll to zoom${world.full && !asPlayers ? "" : ` · ${keys.length} known`}</span>
   </div>${card ? `<div class="dv-veil"><section class="w-card enc w-dialog" role="dialog" aria-modal="true" aria-label="An encounter">${card}</section></div>` : ""}</div>${refereePanel}`;
 }
@@ -1936,7 +1937,7 @@ function sceneAt(place, party) {
 /** The selected party goes into the scene on its hex. */
 async function enterSceneHere(sp) {
   const h = world.hexes[wl.key(sp.hex.q, sp.hex.r)], into = h?.place ? sceneAt(h.place) : null, mine = sp.members.find((m) => m.mine)?.id ?? sp.id;
-  if (!into || world.busy) return;
+  if (!into || world.busy || !sp.walks || sp.encounter || (sp.overloaded && into.kind==="dungeon")) return;
   const stillHere=play.guard();
   const selected=sp.members.find(m=>m.id===lobby.view?.id && (!PLAYER || m.mine))?.id ?? mine;
   if (into.kind === "dungeon") {
@@ -1976,16 +1977,16 @@ function reachOf(sp) {
   return wl.reach({ from: sp.hex, spent: sp.spent + (sp.restCost ?? 0), hexAt });
 }
 function planRoad(sp,dest) {
-  if (!PLAYER || world.busy || !sp?.walks || sp.encounter) return;
+  if (world.busy || !sp?.walks || sp.encounter) return;
   world.msg=world.error="";
   lobby.view.journey=dest?{dest,key:JSON.stringify(roadSnapshot(sp))}:null;
   renderLobbyStage();
 }
 function selectedJourney(sp) {
   const j=lobby.view?.journey;
-  if(!PLAYER || !j || world.busy) return null;
+  if(!j || world.busy) return null;
   if(!sp || j.key!==JSON.stringify(roadSnapshot(sp))) { lobby.view.journey=null; return null; }
-  return roadPreview(sp,reachOf(sp),world.hexes,j.dest);
+  return roadPreview(sp,reachOf(sp),viewHexes(),j.dest);
 }
 function routeSvg(path,origin) {
   if(!path.length)return "";
@@ -2016,7 +2017,7 @@ function renderHexScene(el, c, uid) {
   $("#wRefMap")?.addEventListener("click", () => {
     world.refMapOpen = !world.refMapOpen;
     renderLobbyStage();
-    $("#wRefMap")?.focus();
+    $(".road-ref summary")?.focus();
   });
   bindHexMap(el, c, uid);
 }
@@ -2037,30 +2038,31 @@ function partyBarHtml(uid, sp, c) {
   const near = (world.parties ?? []).filter((pt) => pt.id !== sp.id && onRoad(pt) && pt.hex.q === sp.hex.q && pt.hex.r === sp.hex.r);
   const others = near.map((pt) => `<div class="pb-other"><span>${esc(pt.members.map((m) => m.name).join(", "))}</span><button data-pb-join="${esc(pt.id)}" ${mine.length && free && !pt.encounter ? "" : "disabled"} title="${mine.length === sp.members.length ? "The party joins them" : "Yours join them"}, under ${esc(pt.members[0].name)}">Join</button></div>`).join("");
   const hexHere = world.hexes[wl.key(sp.hex.q, sp.hex.r)] ?? {};
-  const line1 = sp.encounter ? `Party day ${sp.day}` : sp.spent > 0 ? `Party day ${sp.day} \u00b7 ${sp.spent} of ${sp.allowance} moved` : `Party day ${sp.day} \u00b7 next march on day ${sp.day + 1} (${sp.left} to move${sp.restCost ? ", half-day rest" : ""})`;
-  const line2 = sp.encounter ? "an encounter waits" : sp.overloaded ? esc(sp.overloaded) + " is overloaded. Reduce the load before marching." : !sp.walks ? `${esc(sp.members[0].name)} leads: his player walks the party` : sp.spent === 0 && sp.mustRest ? "the party must rest a day first" : sp.left > 0 ? "drag the party, or click a lit hex, to walk there" : "the day's march is done";
-  const camp = `<button class="done" id="pbCamp" ${sp.walks && free ? "" : "disabled"} title="${sp.spent > 0 ? "End the day here: the night's check for wandering monsters" : "A full day's rest here: two checks for wandering monsters"}">${sp.spent > 0 ? "Make camp" : "Rest a day"}</button>`;
   const into = hexHere.place ? sceneAt(hexHere.place, sp) : null;
   const sealed = !into && hexHere.place && world.places[hexHere.place]?.kind === "ruin";
-  const down = into ? `<button class="done" id="pbEnter" ${sp.walks && free && !(sp.overloaded && into.kind === "dungeon") ? "" : "disabled"} title="${esc(into.tip)}">${esc(into.label)}${into.kind === "dungeon" ? ` · ${expeditionCost(sp)}` : ""}</button>`
-    : sealed ? `<button class="done" disabled title="${PLAYER ? `The referee hasn't opened a level of ${esc(hexHere.place)} yet.` : `Open a level of ${esc(hexHere.place)} from the Scenes tab.`}">No way down yet</button>` : "";
-  let controls = `<div class="pb-day"><b>${line1}</b><span>${line2}${hexHere.place ? ` · at ${esc(hexHere.place)}` : ""}${sealed ? " · open a level in Scenes" : ""}</span></div>${down}${camp}`;
-  if (PLAYER) {
-    const journey=selectedJourney(sp);
-    if(journey) return `<div class="ps-dock road-review"><div role="status"><b>${esc(journey.title)}</b>
-      <span>${esc(journey.summary)}</span><small>${esc(journey.detail)}</small></div>
-      <button id="roadCancel">Cancel</button><button class="done" id="roadGo">${journey.path.length?"Travel":esc(journey.title)}</button></div>`;
-    const cue = roadControls(sp, into, sealed, world.busy);
-    const reach=cue.camp?reachOf(sp):null, stops=roadPlaces(reach,world.hexes);
-    const chooser=stops.length?`<select id="roadDest" aria-label="Reachable destinations"><option value="">Destinations</option>
-      ${stops.map(k=>`<option value="${esc(k)}">${esc(world.hexes[k].place)} · ${reach.hexes[k].path.length*5} mi</option>`).join("")}</select>`:"";
-    if(reach && !Object.keys(reach.hexes).length && sp.left>0 && !sp.overloaded) cue.hint="No reachable hex. Camp or rest to continue.";
-    const cost = cue.enter && into.kind === "dungeon" ? expeditionCost(sp) : "";
-    controls = `<div class="pb-day" role="status"><b>Day ${sp.day}${hexHere.place ? " · "+esc(hexHere.place) : ""}${sp.encounter ? "" : " · "+sp.left+"/"+sp.allowance+" movement"}</b>
-      <span>${esc(cue.hint)}</span>${chooser}${cost ? `<span>${esc(cost)}</span>` : ""}</div>
-      ${cue.enter ? `<button id="pbEnter" class="done">${esc(into.label)}</button>` : ""}
-      ${cue.camp ? `<button id="pbCamp" class="${cue.primaryCamp ? "done" : ""}">${sp.spent ? "Make camp" : "Rest a day"}<small>${cue.risk}</small></button>` : ""}`;
-  }
+  const journey=selectedJourney(sp);
+  if(journey) return `<div class="ps-dock road-review"><div role="status"><b>${esc(journey.title)}</b>
+    <span>${esc(journey.summary)}</span><small>${esc(journey.detail)}</small></div>
+    <button id="roadCancel">Cancel</button><button class="done" id="roadGo">${journey.path.length?"Travel":esc(journey.title)}</button></div>`;
+  const cue=roadControls(sp,into,sealed,world.busy);
+  const reach=cue.canTravel?reachOf(sp):null, visible=viewHexes(), stops=roadPlaces(reach,visible);
+  const town=stops.find(k=>sceneAt(visible[k].place)?.kind==="village");
+  const shortcut=town && cue.outside;
+  const gear=sp.members.find(m=>m.id===sp.overloadedId && m.mine && charOf(m.id));
+  const cost=cue.primaryEnter && into.kind==="dungeon"?expeditionCost(sp):"";
+  const place=hexHere.place ? (into?.kind==="dungeon"?"Outside ":"")+hexHere.place : "Wilderness";
+  const hint=reach && !Object.keys(reach.hexes).length ? "No route within reach. "+cue.campLabel+" before travelling." : cue.hint;
+  const controls=`<div class="road-body">
+    <div class="pb-day" role="status"><b>${esc(place)} · Day ${sp.day}${cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""}</b>
+      <span>${esc(hint)}${cost?" · "+esc(cost):""}</span></div>
+    <div class="road-actions">
+      ${cue.camp && gear?`<button class="done" id="roadGear">Manage equipment</button>`:""}
+      ${shortcut?`<button class="done" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}
+      ${stops.length && (!shortcut || stops.length>1)?`<select id="roadDest" aria-label="Reachable destinations"><option value="">Choose destination</option>
+        ${stops.map(k=>`<option value="${esc(k)}">${esc(visible[k].place)} · ${reach.hexes[k].path.length*5} mi</option>`).join("")}</select>`:""}
+      ${cue.camp?`<button id="pbCamp" class="${cue.primaryCamp?"done":""}">${cue.campLabel}<small>${cue.risk}</small></button>`:""}
+      ${cue.enter?`<button id="pbEnter" title="${esc(into.tip)}" class="${cue.primaryEnter?"done":""}">${cue.outside?"Return to dungeon":esc(into.label)}</button>`:""}
+    </div></div>`;
   return `<div class="ps-dock"><div class="pb-scroll"><div class="pb-party">${chips}</div>${others ? `<div class="pb-near"><span class="pb-k">ALSO IN ${esc(hexNo(wl.key(sp.hex.q, sp.hex.r)))}</span>${others}</div>` : ""}</div>${controls}</div>`;
 }
 function bindPartyBar(el, sp) {
@@ -2077,7 +2079,9 @@ function bindPartyBar(el, sp) {
       renderLobbyStage();
     }
   };
-  $("#pbCamp")?.addEventListener("click",()=>PLAYER?planRoad(sp,"camp"):campHere());
+  $("#pbCamp")?.addEventListener("click",()=>planRoad(sp,"camp"));
+  $("#roadGear")?.addEventListener("click",()=>openCharSheet(sp.overloadedId,"gear"));
+  $("#roadTown")?.addEventListener("click",e=>planRoad(sp,e.currentTarget.dataset.stop));
   $("#roadDest")?.addEventListener("change",e=>planRoad(sp,e.target.value));
   $("#roadCancel")?.addEventListener("click",()=>planRoad(sp,null));
   $("#roadGo")?.addEventListener("click",()=>{
@@ -2147,16 +2151,17 @@ function bindHexMap(el, c, uid) {
         if (world.pop) { world.pop = null; $("#wPop")?.remove(); }
         if (!PLAYER && world.paint.mode === "brush") return; // the stroke painted; nothing to select
         if (!PLAYER && world.paint.mode === "fill" && world.paint.t && world.hexes[k]) { const ks = wmap.floodKeys(world.hexes, k); if (ks.length > 1 && !confirm(`Fill ${ks.length} hexes of ${world.hexes[k].t} with ${world.paint.t}?`)) return; const res = await worldOp("paint", { hexes: ks.map((kk) => wl.parse(kk)), t: world.paint.t }); if (res.ok) await loadWorld(true); return; }
-        if (rc?.hexes[k] && !world.busy) { if(PLAYER) planRoad(sp,k); else await walkParty(sp, rc.hexes[k].path); return; }
+        if (rc?.hexes[k] && !world.busy) { planRoad(sp,k); return; }
         const h = world.hexes[k];
         if (k === here && walker && h?.place && sceneAt(h.place) && !sp.encounter) { await enterSceneHere(sp); return; }
         if (PLAYER) {
           if(sp?.walks && !sp.encounter && !world.busy) {
-            world.msg=h?.t==="sea"?"No crossing on foot.":"Beyond today’s reach. Choose a lit hex.";
+            world.msg=roadBlocked(sp) || (h?.t==="sea"?"No crossing on foot.":"Beyond today’s reach. Choose a highlighted hex.");
             renderLobbyStage();
           }
           return;
         }
+        if (sp && !world.refMapOpen) world.msg=roadBlocked(sp) || "Beyond today’s reach. Choose a highlighted hex.";
         v.sel = k; renderLobbyStage(); });
     });
     svg.querySelector("[data-w-enter]")?.addEventListener("click", (ev) => { ev.stopPropagation(); if (sp) enterSceneHere(sp); });
@@ -2207,7 +2212,7 @@ function bindHexMap(el, c, uid) {
           hexDragAt = Date.now(); world.pop = null;
           const to = document.elementFromPoint(u.clientX, u.clientY)?.dataset?.wHex ?? null, hit = to ? reach.hexes[to] : null, openId = openOf(pt);
           if (openId) { lobby.view = {...lobby.view,id:openId}; }
-          if (hit && PLAYER) planRoad(pt,to); else if (hit) await walkParty(pt, hit.path); else { if (to && to !== k) world.msg = "Too far for what is left of the day: drop the party on a lit hex."; renderLobbyStage(); }
+          if (hit) planRoad(pt,to); else { if (to && to !== k) world.msg = roadBlocked(pt) || "Beyond today’s reach. Choose a highlighted hex."; renderLobbyStage(); }
         };
         window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
       });

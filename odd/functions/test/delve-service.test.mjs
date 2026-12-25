@@ -789,3 +789,29 @@ test("O13 underground splits respect ownership and current position",async()=>{
   assert.equal(g.ch(a).party,a);
   assert.equal(g.ch(a).under.spent,g.ch(b).under.spent);
 });
+
+test("O14.1 surfacing preserves a spent march through camp and clears the exit on travel",async()=>{
+  const g=await game(), id=await g.make("bob","Mug",{dayMoved:3});
+  await down(g,id);
+  const act=(op,data={})=>g.call("bob",{op,id,...data});
+  assert.ok((await act("delveLeave")).ok);
+  const outside=(await act("map")).parties.find(p=>p.id===id);
+  assert.equal(g.ch(id).outsideDungeon,"Fosscraig");
+  assert.equal(outside.outsideDungeon,"Fosscraig");
+  assert.equal(outside.left,0);
+  assert.equal((await act("move",{dir:"SW"})).ok,false);
+  g.setDice(1,1);
+  const camp=await act("camp");
+  assert.ok(camp.ok && !camp.encounter);
+  assert.equal(camp.parties[0].outsideDungeon,"Fosscraig");
+  assert.equal(camp.parties[0].left,3);
+  const move=await act("move",{path:[{q:1,r:-1}]});
+  assert.ok(move.ok,move.error);
+  assert.equal(move.parties[0].outsideDungeon,null);
+});
+
+test("O14.1 an expedition already outside Fosscraig before the update retains return guidance",async()=>{
+  const g=await game(), id=await g.make("bob","Mug",{dayMoved:3,expedition:true});
+  const map=await g.call("bob",{op:"map"});
+  assert.equal(map.parties.find(p=>p.id===id).outsideDungeon,"Fosscraig");
+});
