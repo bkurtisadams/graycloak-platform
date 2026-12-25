@@ -483,3 +483,33 @@ test("Back to dungeon restores the saved survivor ahead of the first party membe
   figs[1].hp=0;
   assert.equal(back("rats",figs).id,"Wag");
 });
+
+test("ordinary board clicks never become heir IDs and an explicit heir is preserved", async () => {
+  const requests = [], table = { cid: "test", chars: [] }, lobby = {};
+  const online = { api: { character: async (op, cid, data) => {
+    requests.push(data);
+    return { ok: true, character: { id: "new" } };
+  } } };
+  const roll = new Function("online","table","lobby","renderLobbyStage","sbTab",
+    body("rollAnother") + "\nreturn rollAnother;")(online,table,lobby,()=>{},"");
+  const line = grid.split("\n").find(line => line.includes('$("#lsRoll")?.addEventListener'));
+  let click;
+  new Function("$","rollAnother",line)(() => ({addEventListener: (_,fn) => click=fn}),roll);
+  await click({type:"click"});
+  await roll("ancestor");
+  assert.deepEqual(requests,[{}, {heirOf:"ancestor"}]);
+});
+
+test("first-roll errors offer a retry and block extra clicks while busy", () => {
+  let button, attempts = 0;
+  const lobby = {error:"Connection interrupted"};
+  const el = {querySelector:()=>({append:b=>button=b})};
+  const render = new Function("lobby","table","myChars","document","esc","rollAnother",
+    body("renderPlayerOnboarding")+"\nreturn renderPlayerOnboarding;")(
+    lobby,{charsLoaded:true},()=>[],{createElement:()=>({})},String,()=>{ attempts++; lobby.busy=true; });
+  render(el,{}, "pc");
+  assert.equal(attempts,0);
+  button.onclick();
+  button.onclick();
+  assert.equal(attempts,1);
+});

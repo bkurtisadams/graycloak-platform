@@ -194,6 +194,8 @@ test("the referee deletes a fight and everything under it; nobody else can", asy
   const { store, svc, p } = await opened();
   assert.equal((await svc.remove({ uid: "kurt", data: { cid: "camp1", fid: "f1" } })).code, "forbidden");
   assert.ok(store.docs.has(p.fight));
+  assert.equal((await svc.remove({ uid: "ref", data: { cid: "camp1", fid: "f1" } })).code, "unsettled");
+  assert.equal((await svc.act({uid:"ref",data:{cid:"camp1",fid:"f1",rev:store.docs.get(p.fight).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}})).ok,true);
   assert.equal((await svc.remove({ uid: "ref", data: { cid: "camp1", fid: "f1" } })).ok, true);
   assert.equal([...store.docs.keys()].filter((k) => k.startsWith(p.fight)).length, 0, "header, state, views, feeds and actions all gone");
   assert.ok(store.docs.has(p.campaign), "the campaign stays");

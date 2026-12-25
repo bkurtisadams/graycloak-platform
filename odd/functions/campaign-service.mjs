@@ -142,7 +142,15 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
       }
       if (op === 'uninvite') return write({ ...camp, invited: (camp.invited ?? []).filter((e) => e !== String(data.email ?? '').toLowerCase()) });
       if (op === 'live') {
-        if (data.fid != null) { if (!ID.test(data.fid) || !(await tx.get(p.fight(data.fid)))) return refuse('not-found', 'no such fight'); }
+        if (data.fid != null) {
+          const target = ID.test(data.fid) && await tx.get(p.fight(data.fid));
+          if (!target) return refuse('not-found', 'no such fight');
+          if (target.settled) return refuse('settled', 'That fight has already been settled.');
+        }
+        if (camp.live?.fid && camp.live.fid !== data.fid) {
+          const active = await tx.get(p.fight(camp.live.fid));
+          if (active && !active.settled) return refuse('live', 'End the current fight before opening another.');
+        }
         return write({ ...camp, live: data.fid ? { fid: data.fid, at: now() } : null });
       }
 

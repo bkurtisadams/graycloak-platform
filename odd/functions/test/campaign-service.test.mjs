@@ -104,7 +104,21 @@ test("a co-referee runs fights; the live fight is set when a fight opens and cle
   assert.equal((await fs.create({ uid: "ann", name: "Ann", data: { cid: "c3", fid: "f2", rules: rules.fightStore.RULES_VERSION, fight: rules.fightStore.toStored(tester()), control: { 1: "stranger" } } })).code, "bad-request", "only members can be given figures");
   assert.equal((await call(g, "bob", { op: "live", cid: "c3", fid: null })).code, "forbidden", "players don't move the game");
   assert.equal((await call(g, "kurt", { op: "live", cid: "c3", fid: "nope" })).code, "not-found");
-  const back = await call(g, "kurt", { op: "live", cid: "c3", fid: null });
+  const live = fid => call(g, "kurt", { op: "live", cid: "c3", fid });
+  const path = fightPaths("c3", "f1").fight;
+  store.docs.set(fightPaths("c3", "old").fight, { rev: 1 });
+  assert.equal((await live("old")).code, "live");
+  assert.equal((await live(null)).code, "live");
+  assert.equal((await fs.create({uid:"ann",data:{cid:"c3",fid:"new",rules:rules.fightStore.RULES_VERSION,fight:rules.fightStore.toStored(tester())}})).code,"live");
+  assert.equal(store.docs.get("oddCampaigns/c3").live.fid,"f1");
+  const settle = () => fs.act({uid:"ann",data:{cid:"c3",fid:"f1",rev:store.docs.get(path).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  assert.equal((await settle()).ok,true);
+  assert.equal(store.docs.get("oddCampaigns/c3").live,null);
+  assert.equal((await live("f1")).code,"settled");
+  const back = await live(null);
+  assert.equal((await live("old")).ok,true);
+  assert.equal((await settle()).code,"settled");
+  assert.equal(store.docs.get("oddCampaigns/c3").live.fid,"old");
   assert.equal(back.game.live, null, "back to the lobby");
   // presence
   await call(g, "bob", { op: "here", cid: "c3" });
