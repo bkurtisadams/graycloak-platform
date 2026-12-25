@@ -2,7 +2,7 @@
 //
 // The Firebase CLI deploys only folders beside graycloak-adnd\firebase.json,
 // so this builds graycloak-adnd\odd-functions (the "odd" codebase): index.js,
-// fight-service.mjs, campaign-service.mjs, character-service.mjs, world-service.mjs, dungeon-service.mjs, delve-service.mjs, package.json and the rules package in app\rules. The
+// fight-service.mjs, campaign-service.mjs, character-service.mjs, world-service.mjs, meeting.mjs, dungeon-service.mjs, delve-service.mjs, package.json and the rules package in app\rules. The
 // folder is output only and ignores itself in git; edit odd\functions.
 // node_modules there is kept between builds and brought up to date with
 // npm install, because the CLI loads the functions locally before deploying.
@@ -20,7 +20,7 @@ const out = path.join(platform, 'graycloak-adnd', 'odd-functions');
 
 await mkdir(out, { recursive: true });
 for (const entry of await readdir(out)) if (entry !== 'node_modules') await rm(path.join(out, entry), { recursive: true, force: true });
-for (const file of ['index.js', 'aftermath.mjs', 'fight-service.mjs', 'campaign-service.mjs', 'character-service.mjs', 'world-service.mjs', 'dungeon-service.mjs', 'delve-service.mjs', 'package.json']) await cp(path.join(functionsDir, file), path.join(out, file));
+for (const file of ['index.js', 'aftermath.mjs', 'meeting.mjs', 'fight-service.mjs', 'campaign-service.mjs', 'character-service.mjs', 'world-service.mjs', 'dungeon-service.mjs', 'delve-service.mjs', 'package.json']) await cp(path.join(functionsDir, file), path.join(out, file));
 for (const entry of ['index.js', 'package.json', 'src']) await cp(path.join(rulesSource, entry), path.join(out, 'app', 'rules', entry), { recursive: true });
 await writeFile(path.join(out, '.gitignore'), '# Built by odd\\functions\\scripts\\build.mjs; not source.\n*\n');
 await writeFile(path.join(out, 'README.txt'), 'Built by odd\\functions\\scripts\\build.mjs (deploy.bat). Do not edit: every build replaces this folder.\n');
@@ -29,9 +29,11 @@ const npm = spawnSync('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'
 if (npm.status !== 0) process.exit(npm.status ?? 1);
 
 const rules = await import(pathToFileURL(path.join(out, 'app', 'rules', 'index.js')).href);
-const { createFightService } = await import(pathToFileURL(path.join(out, 'fight-service.mjs')).href);
-if (typeof createFightService !== 'function' || typeof rules.session?.applyAs !== 'function') {
-  console.error('the built function does not load the fight service');
-  process.exit(1);
+// Load the actual Firebase entry point from the staged tree. A source-only
+// test cannot detect a helper left behind when copying the service modules.
+const handlers = await import(pathToFileURL(path.join(out, 'index.js')).href);
+for (const name of ['oddCreateFight', 'oddDeleteFight', 'oddAction', 'oddChat', 'oddCampaign', 'oddCharacter', 'oddWorld']) {
+  if (typeof handlers[name] !== 'function') throw new Error('Missing packaged Firebase handler ' + name);
 }
+if (typeof rules.session?.applyAs !== 'function') throw new Error('Missing packaged OD&D session API');
 console.log(`built ${out} (rules ${rules.fightStore.RULES_VERSION})`);
