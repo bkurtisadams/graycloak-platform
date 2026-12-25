@@ -1,5 +1,7 @@
 // odd/test/unified-launch.test.mjs — one table link for every role (pass 11), checked against the code as it stands
 // (rewritten Nov 2026: the first version tested a patch that was never merged as written).
+import { battleSummary as aftermath } from "../battle-ui.mjs";
+import { delveMeetingCard } from "../encounter-ui.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -87,7 +89,7 @@ test("a fight the game opened: found by the monster's key, and anyone in it goes
   assert.ok(grid.includes("MONSTERS.find((x) => x.key === e.monsterKey)"));
   assert.ok(grid.includes('function autoOver() { return !!(online.on && online.header?.auto && state.phase === "over"); }'));
   assert.ok(grid.includes('if (autoOver()) { finishAutomaticFight(); return; }'));
-  assert.ok(grid.includes("The fight opens on this part of the level; the game runs the monsters."));
+  assert.ok(delveMeetingCard({meeting:{type:"room",kind:"Rats",feet:30},members:[{name:"Kef"}],walks:true},{player:true}).includes("The fight opens on this part of the level; the game runs the monsters."));
 });
 
 test("village-ui.mjs loads on its own and gives the page what it draws the village with (v1.572.00)", async () => {
@@ -294,8 +296,9 @@ test("a referee can replace their own fallen character after settlement", () => 
 test("a meeting is a dialog over the map, so the party's answer can't be missed (6 Dec 2026)", () => {
   const render = body("renderDelveStage");
   before(render, 'id="dgTip"', '${meeting}</div>', "the meeting sits over the map, inside the stage");
-  assert.match(body("delveMeetingCard"), /class="dv-veil"><section class="dv-meeting" role="dialog" aria-modal="true"/);
-  assert.match(body("delveMeetingCard"), /data-dv="stand"/);
+  const meeting=delveMeetingCard({walks:true,meeting:{type:"wandering",kind:"Ogres",number:1,feet:40},members:[{name:"Elar"}]}, {player:true});
+  assert.match(meeting, /class="dv-veil"><section class="dv-meeting" role="dialog" aria-modal="true"/);
+  assert.match(meeting, /data-dv="stand"/);
   assert.match(body("drawActionBar"), /const after = docked \? \$\("#phaseConfirmation"\) : wrap;/);
   assert.match(body("drawActionBar"), /if \(belowMap && after\.nextElementSibling !== el\) after\.after\(el\)/);
 });
@@ -454,7 +457,7 @@ test("phone orders, last figure and waiting prompts are distinct",()=>{
   assert.equal(phonePrompt(plan(roster,new Set(),null,false,"B","A"),false),null);
 });
 
-const aftermath=new Function(body("battleSummary")+"\nreturn battleSummary;")();
+
 test("a partial victory keeps Kef active and names casualties separately from carriers",()=>{
   const heroes=["Wag","Kef","Brod","Doran","Aren"].map((name,i)=>({
     id:name,name,status:"ready",doing:i===3?"dead":"dungeon",hp:[5,1,5,0,5][i],maxHp:i===1?3:5,

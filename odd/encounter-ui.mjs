@@ -1,0 +1,73 @@
+// Encounter templates receive a snapshot of the current role, party and payment options.
+// Commands and network updates stay with the owning scene.
+import { wilderness as wl, roster as rs, underworld as uw } from "../packages/odd-chainmail-rules/index.js";
+import { esc } from "./ui-text.mjs?v=1.1038.12";
+
+const aboutN = (n) => (n == null ? "unknown" : n === 1 ? "one" : n <= 3 ? `${n}` : n <= 6 ? "a handful" : n <= 12 ? "about a dozen" : n <= 25 ? "about a score" : n <= 60 ? "two or three score" : n <= 150 ? "a hundred or more" : "hundreds");
+export function encounterFacts(e) {
+  return `<div class="w-fact"><span>sighted at</span><b>${esc(String(e.yards ?? "?"))} yards</b><span>how many</span><b>${esc(aboutN(e.number))}${e.adjusted ? " (the referee's say)" : ""}</b><span>surprise</span><b>${e.surprise === "monsters" ? "they have the drop on you" : e.surprise === "party" ? "they haven't seen you" : "neither side"}</b><span>their speed</span><b>${e.speed === "slower" ? "faster than you" : e.speed === "faster" ? "slower than you" : "much as yours"}</b></div>`;
+}
+function passageHtml(e, payer, disabled, below=false) {
+  const r=e.reaction, t=e.terms;
+  const dice=r?.dice?.length ? r.dice.join(" + ")+" = "+r.total : r?.total ?? "";
+  const label=`Reaction ${esc(String(dice))} · Wary`;
+  if (!t) return `<div class="dv-facts">${label}. No deal. Flee or fight.</div>`;
+  const poor=payer && (payer.coins?.gp ?? 0)<t.gp;
+  const button=below ? 'data-dv="passage"' : "data-w-passage";
+  return `<div class="dv-facts">${label}. ${esc(payer?.name ?? "The leader")} can pay for passage (+${t.bonus} to 9).
+    <button type="button" ${button} ${disabled || poor ? "disabled" : ""}>Pay ${t.gp} gp</button>
+    ${poor ? "Not enough gold." : ""}</div>`;
+}
+export function encounterPromptHtml(c, hex, {group, player, liveFight, busy, error, payer}) {
+  const e = c.encounter ?? {};
+  const party = group?.members.filter(m=>m.doing==="encounter") ?? [c];
+  const head = `${error ? `<div role="alert">${esc(error)}</div>` : ""}<h3>At day's end: ${esc(e.band ? `a ${e.kind} and his men` : e.kind ?? "something")} <small>${esc(e.type ?? "")} \u00b7 ${esc(e.terrain ?? hex.t)} \u00b7 day ${e.day ?? c.day}</small></h3>${encounterFacts(e)}${e.band ? `<div class="note">A ${esc(rs.CLASS_LABEL[e.band.leader.cls] ?? "")} of rank with ${e.band.men.length} armed men${e.band.mounted ? " on horseback" : ""}.</div>` : ""}`;
+  const reacted = e.reaction ? ` Reaction: <b>${esc(e.reaction.result ?? "")}</b>${e.reaction.total != null ? ` (${e.reaction.total})` : e.reaction.why ? ` (${esc(e.reaction.why)})` : ""}.` : "";
+  const cannot = !group?.walks;
+  if (e.choice) {
+    const what = e.outcome === "attacked" || (e.choice === "parley" && e.fid) ? `You hailed them.${reacted} They attack.`
+      : e.outcome === "parley" ? `You hailed them.${reacted}`
+      : e.outcome === "caught" ? `You ran and they caught you. ${esc((e.log ?? []).at(-1) ?? "")}`
+      : "You stand to meet them.";
+    const live = e.fid && liveFight?.fid === e.fid;
+    const again = !e.fid && ["stand", "attacked", "caught", "parley"].includes(e.outcome) && !cannot && !/no fighting statistics/.test(e.waits ?? "") ? `<div class="row"><button class="red" data-w-stand ${busy ? "disabled" : ""}>Try the fight again</button></div>` : "";
+    // the referee steps in here: the veil keeps him from the Referee's map while the dialog is up
+    const step = player || live ? "" : `<div class="w-act"><h4>Referee</h4><div class="row"><button data-w-adjust="${esc(c.id)}" ${busy ? "disabled" : ""}>How many</button><button class="done" data-w-fight="${esc(c.id)}" ${busy || liveFight ? "disabled" : ""} title="Set the fight up by hand: the party on side A, ${esc(e.kind ?? "them")} on side B">Set up by hand</button><button data-w-resolve="${esc(c.id)}" ${busy ? "disabled" : ""}>Let them go on</button></div></div>`;
+    return `${head}<div class="note">${what}</div><div class="note">${live ? "The fight is on." : e.fid ? "The fight has ended." : `The fight couldn't be opened${e.waits ? `: ${esc(e.waits)}` : ""}.${player ? " The referee can open it or let you go on." : ""}`}</div>${again}${step}`;
+  }
+  const ev = wl.evasionChance({ partySize: party.length || 1, metRatio: e.number && e.max ? e.number / e.max : null, surprise: e.surprise ?? null, woods: (e.terrain ?? hex.t) === "woods", speed: e.speed ?? "even" });
+  const evasion = ev.chance > 0
+    ? `Chance to slip away: <span class="w-pct">${ev.chance}%</span>. If it fails, they pursue.`
+    : "You cannot slip away unseen. Running starts a pursuit.";
+  const refTools = player ? "" : `<details class="note"><summary>Referee options</summary><div class="row"><button data-w-adjust="${esc(c.id)}">How many come</button><button data-w-resolve="${esc(c.id)}">Let them go on</button></div></details>`;
+  return `${head}
+    <div class="w-act"><h4>Evade</h4><div class="note">${evasion} A pursuit runs in a random direction and costs half a day’s rest per hex.</div><details class="note"><summary>Evasion modifiers</summary>${esc(ev.notes.join("; "))}</details><div class="row"><button class="done" data-w-evade ${cannot || busy ? "disabled" : ""}>${ev.chance > 0 ? "Slip away" : "Run for it"}</button></div></div>
+    ${e.parleyed ? `<div class="w-act"><h4>Parley</h4>${passageHtml(e,payer,cannot || busy)}</div>` : e.canTalk===false ? '<div class="note">They will not negotiate. Flee or fight.</div>' : `<div class="w-act"><h4>Parley</h4><div class="note">2d6 · 2–5 attack, 6–8 wary, 9–12 safe passage.</div><div class="row"><button data-w-parley ${cannot || busy ? "disabled" : ""}>Hail them</button></div></div>`}
+    <div class="w-act"><h4>Stand</h4><div class="note">The fight opens at once, with you on side A and them at this distance.</div><div class="row"><button class="red" data-w-stand ${cannot || busy ? "disabled" : ""}>Stand and fight</button></div></div>
+    ${cannot ? `<div class="note">The party's leader answers for it; you're watching.</div>` : ""}${refTools}`;
+}
+
+/** A party's leader underground: the view lists its members in marching order, so the leader is named, not first (v1.568.00). */
+export const delveLead = (pt) => pt.members.find((m) => m.id === pt.leader) ?? pt.members[0];
+const oneOfKind = (k) => String(k ?? "").replace(/men$/i, "man").replace(/ves$/, "f").replace(/ies$/, "y").replace(/(ch|sh|x)es$/, "$1").replace(/s$/, "");
+export const delveSurprise = (m) => (m.surprise === "party" ? "The party is surprised." : m.surprise === "monsters" ? "The party has surprised them." : "Neither side is surprised.");
+/** A meeting underground: the party's three answers (Book III, Avoiding Monsters), then the referee's part. */
+export function delveMeetingCard(sp, {player, liveFight, busy: pending, error, payer}) {
+  const m = sp.meeting, busy = pending ? "disabled" : "", lead = delveLead(sp);
+  const start = '<div class="dv-veil"><section class="dv-meeting" role="dialog" aria-modal="true" aria-labelledby="dvMeetTitle">', end = "</section></div>";
+  if (!m.type) return `${start}<h3 id="dvMeetTitle">${esc(m.kind)}</h3><span>Waiting on ${esc(lead.name)}’s party.</span>${end}`;
+  const head = `<div class="dv-k">${m.type === "room" ? "IN THEIR ROOM" : "WANDERING MONSTERS"}</div><h3 id="dvMeetTitle">${m.number != null ? `${m.number} ` : ""}${esc(m.number === 1 ? oneOfKind(m.kind) : m.kind)}</h3><div class="dv-facts">${m.feet} feet off · ${delveSurprise(m)}</div>`;
+  const refTools = player ? "" : `<details><summary>Referee options</summary><div class="row"><label for="dvNum">Number</label><input id="dvNum" type="number" min="0" max="500" value="${m.number ?? 1}" style="width:64px"><button type="button" data-dv="adjust" ${busy}>Set</button><button type="button" data-dv="pass" ${busy}>Let them pass</button><button type="button" data-dv="cleared" ${busy}>Dealt with</button>${m.choice && !m.fid ? `<button type="button" data-dv="fight" ${busy}>Set up by hand</button>` : ""}</div></details>`;
+  if (m.choice && m.fid) return liveFight?.fid === m.fid || player ? `${start}${head}<b>${liveFight?.fid === m.fid ? "The fight is on." : "The fight has ended."}</b>${end}` : `${start}${head}<b>The fight has ended.</b>${refTools}${end}`;
+  if (m.choice) return `${start}${head}<span>${liveFight ? "Waiting for the current fight to end." : "Fight pending."}</span><div class="dv-choices"><button type="button" class="red" data-dv="stand" ${!sp.walks || liveFight ? "disabled" : busy}>Fight</button></div>${refTools}${end}`;
+  const cannot = !sp.walks ? "disabled" : busy;
+  const mayRun = uw.mayAvoid({ monstersSurprisedParty: m.surprise === "party", feet: m.feet, monstersSurprised: m.surprise === "monsters" });
+  return `${start}${head}<div class="dv-choices">
+    <button type="button" data-dv="evade" ${mayRun ? `${cannot} title="Back the way you came; they pursue while within 90 feet"` : 'disabled title="Surprised too close to get away"'}><span>Run for it</span><small>${mayRun ? "flee" : "too close"}</small></button>
+    ${m.parleyed ? passageHtml(m,payer,!!cannot,true) : !mayRun || m.canTalk===false ? '<div class="dv-facts">No chance to negotiate.</div>' : `<button type="button" data-dv="parley" ${cannot}><span>Hail them</span><small>2d6 reaction</small></button>`}
+    <button type="button" class="red" data-dv="stand" title="The fight opens on this part of the level; the game runs the monsters." ${cannot}><span>Stand and fight</span><small>the fight opens</small></button></div>
+    <div class="dv-facts">${!mayRun ? "Surprised within 20 ft. Stand and fight." : "Flee along your trail. A chase doubles the next rest."}
+    ${mayRun && !m.parleyed && m.canTalk!==false ? "2d6 · 2–5 attack, 6–8 wary, 9–12 safe passage." : ""}</div>
+    ${error ? `<div role="alert">${esc(error)}</div>` : ""}
+    ${sp.walks ? "" : `<div class="dv-facts">Waiting on ${esc(lead.name)}, who leads.</div>`}${refTools}${end}`;
+}

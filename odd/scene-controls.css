@@ -1,0 +1,64 @@
+@media(max-width:1000px){
+ body.table.lobby #stage #wrap:has(#wHexSvg) {height:max(430px,calc(100dvh - var(--col-top,76px) - var(--tabs,0px)));box-sizing:border-box}
+}
+#lobbyStage .w-map.hex #wHexSvg {top:60px;height:calc(100% - 60px)}
+#lobbyStage :is(.walk-tools,.road-tools) button[aria-pressed=true] {box-shadow:inset 0 -4px #cb902e}
+#lobbyStage :is(#dvSvg,#wHexSvg):focus-visible {outline:3px solid #ce972d;outline-offset:-3px}
+#lobbyStage .hexscene:has(#wHexSvg) {display:flex;flex-direction:column}
+#lobbyStage .hexscene:has(#wHexSvg) > .w-wrap {position:relative;flex:1;min-height:140px}
+#lobbyStage .hexscene:has(#wHexSvg) > .ps-dock {position:relative;flex:none}
+@media(min-width:1001px){
+  body.table.lobby.player-mode #stage:has(.hexscene) :is(#wrap,#logpanel) {height:max(420px,calc(100dvh - var(--col-top,110px) - 12px));box-sizing:border-box}
+}
+.player-mode #lobbyStage .lcard.world.hexscene {margin:0;box-sizing:border-box;min-height:0}
+.player-mode #lobbyStage .ps-dock .pb-day {white-space:normal;align-items:flex-start;max-width:28em;line-height:1.4}
+#lobbyStage .road-review {border-top:3px solid #aa6e30;gap:8px}
+#lobbyStage .road-review>div {flex:1 1 240px;display:grid;gap:3px;font:14px system-ui;color:#203749}
+#lobbyStage .road-review small {color:#526373;font-size:13px}
+#lobbyStage .road-review button,#lobbyStage #roadDest,#lobbyStage [data-rest-days] {min-height:40px;padding:4px 10px;font:600 14px system-ui}
+#lobbyStage #roadDest {max-width:100%;min-height:34px;margin-top:3px}
+#lobbyStage .w-toast {max-width:min(510px,calc(100% - 36px));box-sizing:border-box}
+#lobbyStage .hexscene:has(#wHexSvg) .w-toast {top:64px;bottom:auto;pointer-events:none}
+#lobbyStage .tr-head {flex-wrap:wrap}
+@media(max-width:700px){
+ #lobbyStage .road-review>div {flex-basis:100%}
+ #lobbyStage .road-review button {flex:1}
+ #lobbyStage .ps-dock:has(#roadDest) .pb-day {flex-flow:row wrap;align-items:center;gap:4px}
+ #lobbyStage .ps-dock:has(#roadDest) .pb-day b {flex-basis:100%}
+}
+.player-mode #lobbyStage #pbCamp small {display:block;font-weight:400}
+.player-mode #lobbyStage :is(#pbEnter,#pbCamp,.dv-acts button) {min-height:42px;white-space:normal}
+.player-mode #lobbyStage .vg-dock .dv-acts {display:flex;gap:5px;flex-wrap:wrap}
+@media(max-width:700px){
+  .player-mode #lobbyStage .vgscene .tr-panel {top:8px;max-height:calc(100% - 16px);left:2%;right:2%;padding:12px}
+  .player-mode #lobbyStage :is(.vg-dock .dv-note,.vg-dock .dv-acts,.ps-dock .pb-day) {flex:1 0 100%;white-space:normal}
+  .player-mode #lobbyStage :is(#pbEnter,#pbCamp,.vg-dock .dv-acts button) {flex:1 1 auto}
+}
+#lobbyStage .walking .pack-open {min-height:40px;font:600 13px system-ui}
+#lobbyStage .walking .delve-pack {color:var(--ink);background:var(--card);width:min(420px,91vw);box-sizing:border-box;max-height:84dvh;overflow:auto;border:1px solid;border-radius:12px;padding:16px;font:14px/1.5 system-ui;text-align:left;white-space:normal}
+.delve-pack::backdrop {background:#10223680}
+.delve-pack form {float:right}
+.delve-pack h3 {margin:6px 0 12px}
+.delve-pack section {border-top:1px solid #abc;padding:10px 0}
+#lobbyStage .walking .delve-pack button {min-height:44px;margin:4px}
+#lobbyStage .walking .walk-tools {max-width:100%;box-sizing:border-box;flex-wrap:wrap}
+#battleHistory {box-sizing:border-box;width:min(94vw,620px);max-height:86dvh;padding:16px;border:1px solid var(--ink);border-radius:12px;background:var(--card);color:var(--ink);font:15px/1.4 system-ui}
+#battleHistory::backdrop {background:#14243999}
+#battleHistory header,#battleHistory nav,#battleHistory summary {display:flex;align-items:center;gap:10px}
+#battleHistory h2 {margin:0 auto 0 0;font:700 21px Georgia,serif}
+#battleHistory button {min-height:42px;padding:6px 12px}
+#battleHistory nav {margin-top:10px}
+#battleHistory input {box-sizing:border-box;width:100%;padding:9px;margin-top:10px;font-size:16px}
+#battleHistory details[hidden] {display:none}
+#battleHistory [aria-pressed=true] {background:#22374a;color:white}
+#battleHistory details {border-top:1px solid #bdcbd1;padding:8px 0;overflow-wrap:anywhere}
+#battleHistory summary {cursor:pointer;min-height:48px}
+#battleHistory summary:before {content:"▸"}
+#battleHistory details[open] summary:before {content:"▾"}
+#battleHistory summary span {flex:1;min-width:0}
+#battleHistory summary strong {max-width:34%;color:#206355;text-align:right}
+#battleHistory small {display:block}
+#battleHistory small,#battleHistory p {color:var(--pencil);font-size:13px}
+#battleHistory table {width:100%;text-align:right;margin:8px 0}
+#battleHistory tr>:first-child {text-align:left}
+#battleHistory footer {text-align:center}

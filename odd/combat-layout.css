@@ -1,0 +1,292 @@
+/* ---------- the fight screen, Dec 2026 (approved mockup): one referee menu, the strip as an indicator, every choice in the card ---------- */
+.refmenu { position: relative; }
+.refmenu > #refBtn { min-height: 36px; padding: 0 12px; border-radius: 6px; background: var(--card); color: var(--ink); }
+.refmenu > #refBtn[aria-expanded="true"] { background: var(--ink) !important; color: var(--card) !important; }
+.refpop { position: absolute; right: 0; top: 42px; z-index: 30; width: 230px; background: var(--card); border: 1px solid var(--ink); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.refpop[hidden] { display: none; }
+.refpop button, .refpop a.btn, .refpop label.auto { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 0 !important; border-radius: 6px; background: none; color: var(--ink); text-align: left; text-decoration: none; font: inherit; font-size: .9rem; cursor: pointer; }
+.refpop [hidden] { display: none !important; }
+.refpop button:hover:not(:disabled), .refpop a.btn:hover { background: #e3e9ee; }
+.refpop button.danger { color: #a12d23 !important; }
+.refpop button, .refpop a.btn { background: none !important; }
+.refpop hr { border: 0; border-top: 1px solid var(--grid); margin: 4px 0; width: 100%; }
+#crumb:not([hidden]) ~ #subline { display: none; }
+body.player-mode #refMenu, body.table.lobby #refMenu { display: none; }
+.strip { padding: 8px 14px; }
+.strip-ctl { display: none; }
+body.infight #step { display: none; }
+.round { flex-direction: row; align-items: baseline; gap: 10px; }
+.round-n { font-size: 1.6rem; }
+.pill { border: none; padding: 0; color: #4c5762; }
+.pill.past { background: none; }
+.pill.now { padding: 5px 14px; }
+.pills .sep { color: #4c5762; }
+.stripnote { font-family: var(--type); font-size: .82rem; color: #4c5762; }
+body.infight #stepText, body.infight #chips { display: none; }
+.actionbar .abx { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 16px; }
+.actionbar .abx > button.go, .actionbar .abx > .abx-grp:not(.abx-order), .actionbar .abx > .ab-status { align-self: center; }
+.actionbar > .abx:only-child { flex: 1 1 auto; }
+.actionbar > .abx:empty { display: none; }
+.actionbar .abx .ab-actions { flex: 0 0 auto; }
+.actionbar .abx .ab-tray { min-width: 0; }
+.abx-main { flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.abx-k { font-family: var(--type); font-size: .75rem; letter-spacing: .06em; color: #4c5762; text-transform: uppercase; }
+.abx-t { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
+.abx-d { font-size: .95rem; }
+.abx-odds { font-family: var(--type); font-size: .95rem; margin-top: 2px; }
+.abx-long { font-size: .88rem; color: #a12d23; }
+.abx-tick { font-size: .88rem; color: #4c5762; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; }
+.abx-grp { display: flex; flex-direction: column; gap: 6px; }
+.abx-grp > span { font-size: .8rem; color: #4c5762; }
+.abx-grp > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.abx-div { width: 1px; align-self: stretch; background: var(--grid); }
+.actionbar .abx button { font: inherit; font-size: .88rem; min-height: 36px; padding: 0 12px; border: 1px solid var(--ink); border-radius: 6px; background: var(--card); color: var(--ink); cursor: pointer; }
+.actionbar .abx button.go { min-height: 44px; padding: 0 18px; font-size: 1rem; font-weight: 600; background: var(--ink); color: var(--card); }
+.abx-order { flex: 0 0 250px; }
+.actionbar.mini .abx-order, .actionbar.mini .abx-div, .actionbar.mini .abx-grp, .actionbar.mini .abx-main > :not(.abx-t), .actionbar.mini .abx-tick { display: none !important; }
+.actionbar.mini .abx { flex-wrap: nowrap; align-items: center; }
+.actionbar.mini .abx-t { font-size: 1rem; white-space: nowrap; }
+@media (max-width: 700px) { .abx-order, .abx-main { flex: 1 1 100%; } .actionbar .abx > button.go { flex: 1 1 40%; } .refpop { position: fixed; right: 8px; top: 52px; } }
+.refmenu > #refBtn { white-space: nowrap; }
+.actionbar .abx .ab-status { flex: 0 0 auto; }
+.actionbar .abx .ab-status .k, .actionbar .abx .ab-status .st-deciding { display: none; }
+.actionbar .abx .ab-status button.go { width: auto; min-height: 44px; padding: 0 18px; border-radius: 6px; }
+.abx-order .ab-actions { width: 100%; }
+.actionbar .abx .ab-status { align-self: center; border-left: 0; padding-left: 0; }
+.actionbar .abx button:disabled { opacity: .45; cursor: default; }
+.map text.tlabel, .map rect.tlabel { pointer-events: none; }
+.map.far .tlabel { display: none; }
+#log details.dice { display: inline; }
+#log details.dice > summary { display: inline; cursor: pointer; color: var(--side-a); text-decoration: underline; list-style: none; }
+#log details.dice > summary::-webkit-details-marker { display: none; }
+#log details.dice[open] > summary { display: block; }
+#log details.dice > div { color: #4c5762; }
+#log .line.sum { padding-left: 0; }
+#trackerWindow { box-sizing:border-box; max-height:calc(100dvh - 16px); padding-bottom:14px; }
+#trackerWindow.compact { height:auto !important; padding-bottom:0; }
+#trackerWindow.compact #trackerPane, #trackerWindow.compact #tkResize { display:none; }
+#trackerWindow .sb-head { padding:6px 9px; }
+#trackerWindow .tk-filters { gap:4px; }
+#trackerWindow .tk-filters button { padding:3px 8px; }
+#trackerWindow #trackerPane { overflow:hidden; }
+#tkResize { position:absolute; bottom:0; right:0; cursor:nwse-resize; touch-action:none; background:transparent; border:none; padding:0; width:22px; height:18px; min-height:0; font:14px/1 system-ui; color:var(--pencil); }
+#tkSummary { font:600 12px/1.4 system-ui; padding:6px 10px; background:var(--ink); color:var(--card); overflow-wrap:anywhere; }
+#tracker .tk-group { flex:none; }
+#tracker .tk-row { padding-block:6px; border-bottom:1px solid var(--grid); min-height:42px; }
+.tk-body { flex:1; min-width:0; overflow-wrap:anywhere; }
+.tk-body .tk-name { flex-wrap:wrap; gap:4px; font-size:.875rem; }
+.tk-body .tk-detail { display:block; font:12px/1.35 system-ui; color:var(--pencil); margin-top:2px; }
+.tk-meta { flex:none; text-align:right; max-width:35%; }
+.tk-meta .tk-right { flex-wrap:wrap; justify-content:flex-end; font:11px/1.4 system-ui; }
+#tracker .tk-row.owing .tk-right { color:var(--side-a); font-weight:700; }
+#tracker .tk-row[aria-current=true] { box-shadow:inset 4px 0 #c28621; }
+#phaseSubmitFor { min-width:0; overflow-wrap:anywhere; }
+#phaseSubmitFor small { display:block; color:var(--pencil); line-height:1.35; }
+#phaseSubmitButton[hidden] { display:none; }
+#phaseConfirmation .lastready { max-width:100%; box-sizing:border-box; padding:7px 10px; gap:5px; }
+#phaseConfirmation .lastready button { min-height:32px; padding:4px 10px; }
+#phaseConfirmation .lastready .btns { flex-wrap:wrap; }
+.actionbar .abx .ab-tray button:disabled { opacity:1; }
+.ab-actions .ab-tray button:disabled .ss { white-space:normal; }
+.ab-actions .ab-tray button:disabled .sl { text-decoration:line-through; }
+/* Keep the map anchored as the controls change. */
+@media (min-width:701px) {
+ body.table.online-fight .stage .map-col > #wrap { flex:0 0 max(245px,calc(100% - 254px)); min-height:245px }
+ body.table.online-fight #actionbar.docked { max-height:178px; overflow:auto; box-sizing:border-box }
+ body.table.online-fight .map-col:has(#phaseConfirmation:not(:empty)) #actionbar {display:none}
+ body.table.online-fight .ab-actions .ab-tray button {min-height:38px;padding:3px 6px}
+}
+#wrap.mini-off #mini {display:none}
+#phaseSubmitFor small {font-size:13px}
+.quick-foes {display:flex;flex-wrap:wrap;gap:4px;margin:3px 0}
+.quick-foes button {font:13px system-ui;padding:4px 6px}
+.quick-foes button[aria-pressed=true] {background:var(--ink) !important;color:var(--card) !important}
+.at-risk {color:#9d301c;font-weight:bold}
+body.lobby #roundNote,body.lobby #mercy {display:none}
+#roundNote {padding:6px 10px;background:#eef5fa;border-left:3px solid #426886;font:13px/1.35 system-ui}
+#mercy {position:absolute;z-index:6;right:8px;bottom:8px;max-width:min(355px,92%);background:var(--card);padding:10px;border:1px solid var(--ink);border-radius:6px;box-shadow:0 3px 12px #0003;font:14px/1.4 system-ui}
+#mercy button {margin:4px 4px 0 0}
+#mercy summary {cursor:pointer;font-weight:bold}
+.dv-act summary {cursor:pointer;font-weight:bold}
+.dg-mid:has(.dv-card details):not(:has(.dv-stock)) {align-items:flex-end}
+#stepText.victory b {color:#23613e}
+#touchTracker {display:none}
+@media (max-width:700px) {
+  body.table header.top {flex-wrap:wrap;gap:6px;padding:5px 9px}
+  body.table header.top h1 {font-size:17px;white-space:nowrap}
+  body.table header.top .crumb, body.table.online-fight #dayChip {display:none}
+  body.table header.top #hereDots {max-width:76px;flex-wrap:wrap}
+  body.table.online-fight .strip {padding:5px 9px}
+  body.table.online-fight .strip-row {gap:6px;flex-wrap:wrap}
+  body.table.online-fight .stripnote {font-size:11px;flex:1 1 120px;min-width:0;overflow-wrap:anywhere}
+  body.table.online-fight #wrap {height:clamp(228px,40dvh,420px);min-height:0}
+  body.table.online-fight .stage .mapbar {left:5px;right:5px;top:4px;display:flex;gap:4px;flex-direction:row;justify-content:center;flex-wrap:nowrap}
+  body.table.online-fight .stage .mapbar button {width:auto;flex:1 1 auto;min-width:34px;max-width:85px;height:40px;padding:0 3px;line-height:1.05;font-size:13px}
+  body.table.online-fight #touchTracker {display:block}
+  body.table.online-fight #mini {width:88px;bottom:6px;right:6px}
+  body.table.online-fight #phaseSubmit {padding:5px 8px;margin:0;border-radius:0}
+  body.table.online-fight #phaseSubmitFor {font-size:15px}
+  body.table.online-fight #phaseSubmitButton {min-height:44px;max-width:38%;white-space:normal;line-height:1.1;padding:5px 8px}
+  body.table.online-fight #actionbar {margin:0;box-sizing:border-box;min-width:0;border-radius:0;box-shadow:none}
+  body.table.online-fight #actionbar .abx-main > span:has(.ab-switch) {display:flex;gap:6px;align-items:center}
+  body.table.online-fight #actionbar .ab-switch button.on {background:var(--ink)!important;color:var(--card)!important}
+  body.table.online-fight #actionbar .abx {align-items:stretch;gap:5px}
+  body.table.online-fight #actionbar .abx-main,body.table.online-fight #actionbar .abx-order {flex-basis:100%;min-width:0}
+  body.table.online-fight #actionbar .abx-k,body.table.online-fight #actionbar .abx-order>span:first-child,body.table.online-fight #actionbar .sk {display:none}
+  body.table.online-fight #actionbar button {min-height:40px;touch-action:manipulation}
+  body.table.online-fight .quick-foes {margin:0}
+  body.table.online-fight .quick-foes button {flex:1 0 auto}
+  body.table.online-fight #actionbar .abx-order {gap:3px}
+  body.table.online-fight #actionbar .ab-actions {min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  body.table.online-fight #mercy {overflow:auto;max-height:calc(100% - 60px);box-sizing:border-box}
+  body.table.online-fight #mercy button {min-height:40px}
+  body.table.online-fight #dragInfo {overflow-wrap:anywhere;font-size:13px}
+  body.table.online-fight #trackerWindow .fw-head button {min-width:40px;height:40px}
+  body.table.online-fight #trackerWindow .tk-row {min-height:44px}
+}
+@media (max-width:700px) {
+  body.table.lobby #wrap:has(.dungeon) {height:max(590px,calc(100dvh - 150px))}
+  #lobbyStage:has(.dungeon) {padding:4px}
+  #lobbyStage .lcard.world.dungeon {padding:5px;gap:6px}
+  #lobbyStage .dungeon .dg-stage {min-height:300px}
+  #lobbyStage .dungeon .dg-over {inset:6px;gap:4px}
+  #lobbyStage .dungeon .dg-top > .dg-pill:first-child {display:none}
+  #lobbyStage .dungeon .dv-card {flex:1 1 100%;min-width:0;max-width:100%;padding:8px}
+  #lobbyStage .dungeon .dv-toast {max-width:100%;max-height:66px;overflow:auto;box-sizing:border-box}
+  #lobbyStage .dungeon .dv-dock {flex:0 0 auto;max-height:245px;overflow:auto;flex-wrap:wrap;align-items:flex-start;gap:5px}
+  #lobbyStage .dungeon .mo-rank {width:100%}
+  #lobbyStage .dungeon .mo-row {overflow-x:auto}
+  #lobbyStage .dungeon .dv-acts {order:-1;width:100%;gap:4px}
+  #lobbyStage .dungeon .dv-acts>button {flex:1 1 auto;white-space:normal;min-width:0;padding:3px 5px}
+}
+#lobbyStage .walking .walk-tools,#lobbyStage .walking .walk-prompt:not([hidden]) {display:flex;position:absolute;pointer-events:auto;gap:4px;align-items:center;bottom:0;left:0;background:var(--card);border-radius:7px;padding:3px}
+#lobbyStage .walking .walk-prompt:not([hidden]) {z-index:2;max-width:100%;padding:5px 8px;font:14px/1.3 system-ui;box-sizing:border-box;gap:6px}
+.walking .walk-prompt span {flex:1}
+#lobbyStage .walking .dg-over:has(.walk-prompt:not([hidden])) .walk-tools {display:none}
+#lobbyStage .walking .dg-mid {align-items:end;margin-bottom:51px}
+#lobbyStage .walking .dg-mid:has(details[open]) {position:absolute;inset:0 0 48px;z-index:1;margin:0;align-items:start}
+#lobbyStage .walking .dv-card {padding:7px 10px;max-height:100%;flex:0 1 355px}
+#lobbyStage .walking summary {cursor:pointer;padding:6px 2px;line-height:1.3;font-weight:bold}
+#lobbyStage .walking .dv-act[open] summary {color:#195680}
+#lobbyStage .walking .dv-act .row {flex-wrap:wrap}
+#lobbyStage .walking .walk-tools button {min-width:40px;padding:4px 8px}
+#lobbyStage .walking .dv-dock {flex-wrap:wrap;align-items:center;gap:6px 10px;max-height:220px;overflow:auto;flex:0 0 auto}
+#lobbyStage .walking .dv-acts {margin-left:0}
+#lobbyStage .walking .dv-note {flex:1 1 200px}
+#lobbyStage .walking .march-edit {min-width:0;max-width:100%;font:14px system-ui}
+#lobbyStage .walking .march-edit[open] {flex:1 0 100%}
+#lobbyStage .walking .march-edit div {display:flex;align-items:center;gap:4px;margin:4px 0}
+#lobbyStage .walking .march-edit b {flex:1;min-width:0;overflow-wrap:anywhere}
+#lobbyStage .walking .march-edit button {min-height:38px;padding:3px 6px}
+#lobbyStage .walking .dg-top {gap:5px}
+#lobbyStage .walking .dv-stock input[type=number] {min-width:70px;font-size:16px}
+#lobbyStage .walking .dv-stock output {display:block}
+#lobbyStage .walking .dg-chip {font:600 13px/1.35 system-ui}
+#lobbyStage .walking .dv-toast {max-width:min(100%,460px);box-sizing:border-box}
+@media(max-width:700px) {
+  #lobbyStage .walking .dv-dock {max-height:225px}
+  #lobbyStage .walking .dv-note {flex-basis:100%;font-size:13px;line-height:1.25}
+  #lobbyStage .walking .dg-over {inset:5px}
+  #lobbyStage .walking .dv-card {flex-basis:100%;font-size:14px}
+  #lobbyStage .walking .dg-stage {min-height:300px}
+  #lobbyStage .walking .dg-chip {font-size:12px;padding:5px 8px;border-radius:6px}
+  #lobbyStage .walking .dv-dock .dv-acts>button {padding:3px 4px}
+  #lobbyStage .walking .dv-dock .ps-ch button {min-height:30px}
+  #lobbyStage .walking .dv-dock .mo-row {padding-bottom:2px}
+  #lobbyStage .walking .dv-dock .march-edit:not([open]) {width:100%}
+  #lobbyStage .walking .dv-dock:has(.march-edit[open]) .mo-rank {display:none}
+}
+/* A phone keeps its map in view. Open one sidebar pane above the tab bar. */
+@media (max-width:700px) {
+ body.table {--tabs:calc(54px + env(safe-area-inset-bottom,0px))}
+ body.table #stage {padding-bottom:var(--tabs);gap:0}
+ body.table #stage #logpanel {
+   position:fixed;inset:auto 0 0;z-index:12;display:flex;flex-direction:column;
+   box-sizing:border-box;height:var(--tabs);padding:0 0 env(safe-area-inset-bottom,0px);
+   border-radius:0;border:0;background:var(--card);box-shadow:0 -1px 5px #15283833
+ }
+ body.table #stage #logpanel .sb-icons {order:5;display:flex;flex-direction:row;background:var(--card);flex:0 0 54px;padding:0;border-top:1px solid #b7c7d2}
+ body.table #stage #logpanel .sb-icon {height:52px;flex:1;min-width:0;font-size:12px;color:var(--ink);border:0;border-top:3px solid transparent}
+ body.table #stage #logpanel:not(.phone-open) .sb-icon {font-weight:400;background:transparent}
+ body.table #stage #logpanel.phone-open .sb-icon.on {border-top-color:#c9962e;background:#fff4cc!important}
+ body.table #logpanel:not(.phone-open) :is(.sb-players,.sb-panes,.pane-close) {display:none}
+ body.table #stage #logpanel.phone-open {height:min(80dvh,605px);border-radius:14px 14px 0 0;box-shadow:0 -5px 18px #14293b42}
+ body.table .phone-open .pane-close {display:flex;justify-content:space-between;align-items:center;min-height:42px;padding:0 14px;background:var(--ink);color:white;border:0;font:bold 15px var(--serif)}
+ body.table .phone-open #sbPlayers {max-height:12dvh;overflow:auto}
+ body.table .phone-open :is(input,textarea,select) {font-size:16px}
+ body.table.online-fight #stage .map-col {display:flex;flex-direction:column;min-height:calc(100dvh - var(--col-top,95px) - var(--tabs))}
+ body.table.online-fight #stage #wrap {height:auto;flex:1 0 186px;min-height:186px;box-sizing:border-box;padding-top:48px}
+ body.table.online-fight #stage .map-col > :not(#wrap) {flex:none}
+ body.table.online-fight #stage #actionbar {max-height:34dvh;overflow:auto;padding:5px 8px;gap:4px}
+ body.table.online-fight #dragInfo:empty {display:none}
+ body.table.online-fight #dragInfo:not(:empty) {margin:0;padding:4px 8px;max-height:12dvh;overflow:auto}
+ body.table.online-fight #actionbar .ab-tile {display:none}
+ body.table.online-fight #actionbar .ab-who {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;flex:1;min-width:0;max-width:none;align-items:center}
+ body.table.online-fight #actionbar .ab-who>* {grid-column:1;min-width:0;overflow-wrap:anywhere}
+ body.table.online-fight #actionbar .ab-who #abDetails {grid-area:1/2/3/3}
+ body.table.online-fight #actionbar .ab-who .ab-switch {grid-area:3/1/4/-1}
+ body.table.online-fight #actionbar .ab-switch {flex-wrap:nowrap;overflow-x:auto;min-width:0;max-width:100%}
+ body.table.online-fight #actionbar .ab-switch button {flex:none;min-width:44px}
+ body.table.online-fight #actionbar .ab-actions:has(>.ab-k:only-child:empty) {display:none}
+ body.table.online-fight #actionbar.inspecting .ab-who .ab-name:before {content:"Viewing · ";color:var(--pencil);font-weight:400}
+ body.table.online-fight #actionbar.inspecting .ab-who .ab-switch {display:none}
+ body.table.online-fight #stage #actionbar .abx-order .ab-tray button {min-width:0}
+ body.table.online-fight #actionbar .abx-order .ab-tray .ss {white-space:normal}
+ body.table.online-fight #phaseSubmitButton {overflow-wrap:anywhere;min-width:88px}
+ body.table.online-fight #phaseSubmitFor {line-height:1.2}
+ body.table.online-fight #phaseSubmitFor small {color:#435768}
+ body.table.online-fight #wrap .mapbar button[aria-pressed=true] {background:var(--ink);color:white}
+ body.table.online-fight #phaseConfirmation:not(:empty) {max-height:32dvh;overflow:auto}
+ body.table.online-fight .map-col:has(#phaseConfirmation:not(:empty)) #actionbar {display:none}
+ body.table.lobby #stage #wrap:has(.dungeon) {height:max(500px,calc(100dvh - var(--col-top,76px) - var(--tabs)))}
+}
+.pane-close {display:none}
+@media (max-width:700px) {
+ body.table #stage #logpanel.phone-open .sb-panes {display:flex}
+ body.table #stage #logpanel.phone-open .sb-players:not([hidden]) {display:block}
+ body.table #stage .phone-open .pane-close {min-height:44px}
+ body.table #stage .phone-open :is([data-logf],select,#tkPop,.tk-row) {min-height:38px}
+ body.table.online-fight #stage #wrap .banner {top:50px;box-sizing:border-box;max-height:42%;overflow:auto;overflow-wrap:anywhere}
+ body.table.online-fight #stage #wrap .banner #bannerText {min-width:0}
+ body.table.online-fight #stage #actionbar .abx-order .ab-tray {grid-template-columns:repeat(4,minmax(0,1fr))}
+ body.table.online-fight #actionbar .abx-order .ab-actions button {font-size:13px;overflow-wrap:anywhere;padding:2px}
+ body.table.online-fight #stage #actionbar .abx-main {gap:4px}
+ body.table.online-fight #actionbar summary {padding:6px 0}
+ body.table.online-fight #stage #actionbar .ab-who .ab-name {white-space:normal}
+ body.table.online-fight #stage .map-col:has(#phaseSubmit:not([hidden])) #actionbar .ab-actions:has(>.ab-k:only-child):not(:has(.ab-hint)) {display:none}
+ body.table.online-fight:has(#phaseSubmit:not([hidden])) #stripNote {display:none}
+ body.table.online-fight .round-phone {flex-direction:row;gap:10px;align-items:center}
+ body.table.online-fight .round-phone .phase-now {font-size:15px}
+ body.table.online-fight #hereDots {display:none}
+}
+#afterBattle:not([hidden]) {padding:5px 10px;gap:5px}
+.battle-line {display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;flex:1 1 260px;overflow-wrap:anywhere}
+.battle-alert {color:#9e301a;font-weight:bold}
+#afterBattle [data-dismiss] {margin-left:auto;font-size:20px;line-height:1}
+.battle-report table {border-collapse:collapse;width:100%;margin-top:12px}
+.battle-report th,.battle-report td {text-align:right;border-bottom:1px solid var(--grid);padding:8px 3px}
+.battle-report th:first-child {text-align:left;overflow-wrap:anywhere}
+#dlgWin:has(.battle-report,.pack-picker) {z-index:45;max-height:80dvh;box-sizing:border-box}
+.pack-picker select {max-width:70%;font:inherit}
+.pack-picker h4 {margin:8px 0}
+.successor {display:flex;flex-wrap:wrap;padding:10px;gap:6px}
+.successor strong {width:100%}
+.delve-ref {margin-left:auto;position:relative}
+.delve-ref summary {cursor:pointer;color:var(--ink);background:var(--card);padding:7px 10px;border-radius:6px}
+.delve-ref[open] {z-index:3}
+.delve-ref .dg-acts {position:absolute;right:0;top:100%;width:min(230px,72vw);padding:8px;background:var(--card);border-radius:6px;box-shadow:0 4px 12px #0004}
+@media(max-width:700px) {
+ #afterBattle .battle-line {flex:1 1 100%;font-size:14px}
+ #afterBattle button,.pack-picker button,.pack-picker select,.successor button {min-height:42px}
+ #afterBattle button {font-size:14px;padding:4px 9px}
+ #afterBattle [data-dismiss] {min-width:42px}
+ #dlgWin:has(.battle-report,.pack-picker) .fw-head button {width:42px;height:42px}
+ .pack-picker input[type=checkbox] {width:22px;height:22px}
+ .pack-picker input,.pack-picker select {font-size:16px}
+ #lobbyStage .walking .dg-top {flex-wrap:nowrap;align-items:start}
+ #lobbyStage .walking .dg-chip {min-width:0;white-space:normal}
+ #lobbyStage .walking .delve-ref summary {padding:11px 7px;white-space:nowrap}
+ #lobbyStage .walking .dv-dock {max-height:min(200px,28dvh)}
+ body.table.lobby #stage #wrap:has(.walking) {height:max(430px,calc(100dvh - var(--col-top,76px) - var(--tabs)))}
+ #lobbyStage .walking .dg-stage {min-height:210px}
+}
