@@ -68,6 +68,11 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
     catch (error) { return { ok: false, code: error?.code ?? 'error', error: error?.message ?? String(error) }; }
   };
 
+  async function recent(cid) {
+    const result=await call(gameCall,{cid,op:"history"});
+    if(!result.ok) throw new Error(result.error||"Could not load recent fights.");
+    return result.rows;
+  }
   function closeFight() {
     open?.channel.close();
     open = null;
@@ -115,18 +120,9 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
       return map[e?.code] ?? e?.message ?? 'Something went wrong. Please try again.';
     },
     createFight: (data) => call(createCall, data),
-    /** A player's fights in one campaign (the rules let him list only those naming him). */
-    async listFights(cid) {
-      const uid = auth.currentUser?.uid; if (!uid) return [];
-      const q = fsSdk.query(fsSdk.collection(db, `oddCampaigns/${cid}/fights`), fsSdk.where('players', 'array-contains', uid));
-      const snap = await fsSdk.getDocs(q);
-      return snap.docs.map((d) => ({ fid: d.id, ...d.data() })).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-    },
-    /** Every fight in a campaign: the referee's list (the rules let only him list them all). */
-    async listAllFights(cid) {
-      const snap = await fsSdk.getDocs(fsSdk.collection(db, `oddCampaigns/${cid}/fights`));
-      return snap.docs.map((d) => ({ fid: d.id, ...d.data() })).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-    },
+    listFights: recent,
+    listAllFights: recent,
+    listFightsOf: recent,
     deleteFight: (cid, fid) => call(deleteCall, { cid, fid }),
     closeFight,
 
@@ -158,7 +154,7 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
             },problem(kind));
           subs.push(watch(base,'header'),watch(base+'/views/'+viewer,'view'));
           const stream = (name, order, ids, key, show) => fsSdk.onSnapshot(fsSdk.query(
-            fsSdk.collection(db,base+'/'+name+'/'+viewer+'/entries'),fsSdk.orderBy(order)), snap => {
+            fsSdk.collection(db,base+'/'+name+'/'+viewer+'/entries'),fsSdk.orderBy(order),fsSdk.limitToLast(100)), snap => {
               if (!active()) return;
               for (const change of snap.docChanges()) {
                 const row=change.doc.data();
@@ -221,19 +217,12 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
      */
     lobbyChat(cid, viewer, onChat) {
       const said = new Set(); let live = false;
-      return fsSdk.onSnapshot(fsSdk.query(fsSdk.collection(db, `oddCampaigns/${cid}/chat/${viewer}/entries`), fsSdk.orderBy('at')), (snap) => {
+      return fsSdk.onSnapshot(fsSdk.query(fsSdk.collection(db, `oddCampaigns/${cid}/chat/${viewer}/entries`), fsSdk.orderBy('at'),fsSdk.limitToLast(100)), (snap) => {
         for (const c of snap.docChanges()) { const e = c.doc.data(); if (c.type === 'removed' || (c.type === 'added' && said.has(e.id))) continue; said.add(e.id); onChat(e, live); }
         live = true;
       }, () => {});
     },
     sayInLobby: (cid, data) => call(chatCall, { cid, ...data }),
-    async listFightsOf(cid, mine) {
-      const col = fsSdk.collection(db, `oddCampaigns/${cid}/fights`);
-      const q = mine ? fsSdk.query(col, fsSdk.where('players', 'array-contains', auth.currentUser.uid)) : col;
-      const snap = await fsSdk.getDocs(q);
-      return snap.docs.map((d) => ({ fid: d.id, ...d.data() })).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-    },
-
     /** The game's members as a roster: [{ uid, name, email, role }]; else the GCC campaign's players (campaigns/{cid}/players), the owner first. */
     async roster(cid) {
       try {

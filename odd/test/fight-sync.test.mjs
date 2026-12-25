@@ -102,7 +102,7 @@ function fakeClient(){
     }},
     fsSdk:{
       getFirestore:()=>({}),doc:(_, ...path)=>path.join("/"),collection:(_,path)=>path,
-      orderBy:()=>"",where:(_,op,value)=>value,query:(path,end)=>path+end,
+      limitToLast: n=>{assert.equal(n,100);return n;}, orderBy:()=>"",where:(_,op,value)=>value,query:(path,end)=>path+end,
       onSnapshot(path,...args){
         watchers.set(path,args.at(-2));
         return ()=>watchers.delete(path);

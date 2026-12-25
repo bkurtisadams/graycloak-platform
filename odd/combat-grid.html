@@ -1163,6 +1163,26 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
 .delve-pack section {border-top:1px solid #abc;padding:10px 0}
 #lobbyStage .walking .delve-pack button {min-height:44px;margin:4px}
 #lobbyStage .walking .walk-tools {max-width:100%;box-sizing:border-box;flex-wrap:wrap}
+#battleHistory {box-sizing:border-box;width:min(94vw,620px);max-height:86dvh;padding:16px;border:1px solid var(--ink);border-radius:12px;background:var(--card);color:var(--ink);font:15px/1.4 system-ui}
+#battleHistory::backdrop {background:#14243999}
+#battleHistory header,#battleHistory nav,#battleHistory summary {display:flex;align-items:center;gap:10px}
+#battleHistory h2 {margin:0 auto 0 0;font:700 21px Georgia,serif}
+#battleHistory button {min-height:42px;padding:6px 12px}
+#battleHistory nav {margin-top:10px}
+#battleHistory input {box-sizing:border-box;width:100%;padding:9px;margin-top:10px;font-size:16px}
+#battleHistory details[hidden] {display:none}
+#battleHistory [aria-pressed=true] {background:#22374a;color:white}
+#battleHistory details {border-top:1px solid #bdcbd1;padding:8px 0;overflow-wrap:anywhere}
+#battleHistory summary {cursor:pointer;min-height:48px}
+#battleHistory summary:before {content:"▸"}
+#battleHistory details[open] summary:before {content:"▾"}
+#battleHistory summary span {flex:1;min-width:0}
+#battleHistory summary strong {max-width:34%;color:#206355;text-align:right}
+#battleHistory small {display:block}
+#battleHistory small,#battleHistory p {color:var(--pencil);font-size:13px}
+#battleHistory table {width:100%;text-align:right;margin:8px 0}
+#battleHistory tr>:first-child {text-align:left}
+#battleHistory footer {text-align:center}
 </style>
 </head>
 <body>
@@ -1257,7 +1277,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   </form>
    </section>
    <section class="sb-pane" data-sbpane="party" aria-label="Actors"><div class="sb-head"><input type="search" id="acSearch" placeholder="Search actors" aria-label="Search actors"><button type="button" class="sbtn" id="acRoll">Roll a character</button></div><div class="sb-list" id="actorsList"></div></section>
-   <section class="sb-pane" id="trackerPane" data-sbpane="tracker" aria-label="Tracker"><div class="sb-head"><button type="button" class="sbtn" id="tkPop" aria-controls="trackerWindow">Pop out Tracker</button><div class="tk-pick" id="tkPick" hidden><select id="tkFight" aria-label="Fight"></select><button type="button" class="sbtn" id="tkNew" title="Set up a new fight">New</button><button type="button" class="sbtn" id="tkEnd" title="End the live fight: its outcome goes back to the characters">End</button></div>
+   <section class="sb-pane" id="trackerPane" data-sbpane="tracker" aria-label="Tracker"><div class="sb-head"><button type="button" class="sbtn" id="tkHistory">History</button><button type="button" class="sbtn" id="tkPop" aria-controls="trackerWindow">Pop out Tracker</button><div class="tk-pick" id="tkPick" hidden><select id="tkFight" aria-label="Fight"></select><button type="button" class="sbtn" id="tkNew" title="Set up a new fight">New</button><button type="button" class="sbtn" id="tkEnd" title="End the live fight: its outcome goes back to the characters">End</button></div>
     <div class="tk-filters" id="tkFilters"><button type="button" data-tkf="all" class="on">All</button><button type="button" data-tkf="waiting">Waiting</button><button type="button" data-tkf="mine">Mine</button><span class="tk-when" id="tkWhen"></span></div></div>
     <div id="tkSummary" hidden></div><div class="sb-list" id="tracker"></div></section>
    <section class="sb-pane" data-sbpane="scenes" aria-label="Scenes"><div class="sb-head"><input type="search" id="scSearch" placeholder="Search scenes" aria-label="Search scenes"><button type="button" class="sbtn" id="scRumours" title="What a round of drinks buys at each inn" hidden>Rumours</button></div><div class="sb-list" id="gamePlaces"></div></section>
@@ -1360,6 +1380,7 @@ import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.09";
+import {openHistory} from "./battle-history.mjs?v=1.1038.11";
 import { connectOnline } from "./online.mjs";
 import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.09";
 import { roadControls, delveHint } from "./player-controls.mjs?v=1.1038.09";
@@ -2110,13 +2131,36 @@ function changeTableRole(player) {
   lobby.editing=null; lobby.afterFid=null;
   if(api.fight)api.closeFight();
   setTableRole(player);
+  $("#battleHistory")?.close();
   table.chars = []; table.charsLoaded = false; table.fights = null;
   startTableWatchers();
   stopLobbyChat();
   if (fid) { $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true; openOnline(table.cid, fid); }
   loadTableFights();
 }
-async function loadTableFights() { try { table.fights = await online.api.listFightsOf(table.cid, PLAYER); } catch { table.fights = []; } if (sbTab === "tracker") renderTracker(); renderLobbyStage(); }
+let fightRequest=0;
+async function loadTableFights() {
+  const request=++fightRequest, cid=table.cid, uid=meUid();
+  let list;
+  try {list=await online.api.listFightsOf(cid,PLAYER);} catch {list=[];}
+  if(request!==fightRequest || uid!==meUid() || cid!==table.cid)return;
+  table.fights=list;
+  if(sbTab==="tracker") renderTracker();
+  renderLobbyStage();
+}
+function showHistory() {
+  const cid=table.cid, api=online.api;
+  if(!TABLE || !cid || !api || $("#battleHistory"))return;
+  openHistory({esc,request:(op,data)=>api.game(op,cid,data),changed:loadTableFights,
+    live:()=>table.game?.live?.fid,
+    resume:async f=>{
+      if(PLAYER || table.game?.live || !confirm("Open "+f.title+" for the whole party?"))return;
+      const result=await api.game("live",cid,{fid:f.fid});
+      if(!result.ok)alert(result.error||"Could not resume fight.");
+    }});
+}
+$("#tkHistory").hidden=!TABLE;
+$("#tkHistory").onclick=showHistory;
 /** The game changed: names, presence, roles, and which fight is live. */
 function applyGame() {
   const g = table.game, api = online.api; if (!g || !api) return;
@@ -2539,7 +2583,7 @@ function renderBoard(el, g, uid, ref) {
     : `<button id="lsRoll" ${lobby.busy ? "disabled" : ""}>Roll another character</button><span class="note">The referee opens fights; when he does, this page switches to it.</span>`;
   const rows = boardRows(g, uid, ref);
   el.innerHTML = `<div class="lcard board"><div class="ls-head"><h2>${esc(g.name ?? "The game")}</h2><span class="ls-day">Day ${day} \u00b7 ${week}${ordinal(week)} week of the campaign</span><span class="ls-here">${here}</span></div>
-    <div class="ls-ctl">${ctl}</div>
+    <div class="ls-ctl"><button id="lsHistory">Battle history</button>${ctl}</div>
     ${lobby.error ? `<div class="rs-err">${esc(lobby.error)}</div>` : ""}
     <div class="ls-tblwrap"><table class="ls-tbl"><thead><tr><th>Player</th><th>Character</th><th>hp</th><th>xp \u00b7 next</th><th>gp</th><th>Where</th><th>Doing</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="8" class="note">${ref ? "No characters yet. Players roll their own; the join link is under Settings." : "No characters yet."}</td></tr>`}</tbody></table></div>
     <div class="note">${ref ? "A row opens the sheet. The map shows every party on the referee's map; an encounter waits there for you to open a fight or let them go." : "A row opens the sheet. Set out takes a character into Langstead and onto the road; the others' rows show what the referee shares."}</div>${partyStripHtml(uid)}</div>`;
@@ -2548,6 +2592,7 @@ function renderBoard(el, g, uid, ref) {
   el.querySelectorAll("[data-ls-open]").forEach((b) => b.addEventListener("click", () => openCharSheet(b.dataset.lsOpen)));
   el.querySelectorAll("[data-ls-edit]").forEach((b) => b.addEventListener("click", () => { lobby.editing = b.dataset.lsEdit; lobby.error = ""; renderLobbyStage(); }));
   el.querySelectorAll("[data-ls-discard]").forEach((b) => b.addEventListener("click", () => { const c = charOf(b.dataset.lsDiscard); if (c && confirm(`Throw ${c.name || "this character"} away? It can't be undone.`)) charOp(c.id, "delete", {}, lobby); }));
+  $("#lsHistory")?.addEventListener("click",showHistory);
   $("#lsRoll")?.addEventListener("click", () => rollAnother());
   el.querySelectorAll("[data-ls-out]").forEach((b) => b.addEventListener("click", () => openWorld(b.dataset.lsOut)));
   $("#lsNew")?.addEventListener("click", () => { table.setup = true; renderLobbyStage(); openDrawer("setup"); });
@@ -2716,9 +2761,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.10";
+const BUILD = "v1.1038.11";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.10";
+const SERVER_NEEDED = "v1.1038.11";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {

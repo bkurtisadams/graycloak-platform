@@ -64,11 +64,57 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
     const { op, cid } = data ?? {};
     // the games this account may enter: his OD&D campaigns on GCC (odd/index.html with no game named lists them)
     if (op === 'mine') return { ok: true, games: store.myGccCampaigns ? await store.myGccCampaigns(uid) : [] };
-    if (!ID.test(cid ?? '')) return refuse('bad-request', 'no such game');
+    if (typeof cid!=="string" || !ID.test(cid)) return refuse('bad-request', 'no such game');
     const p = campaignPaths(cid);
     const myEmail = String(email ?? '').toLowerCase();
     return store.run(async (tx) => {
-      const camp = await tx.get(p.campaign), gcc = await tx.get(p.gcc);
+      const camp = await tx.get(p.campaign);
+      if (op==="history" || op==="archiveFight") {
+        const referee=isReferee(camp,uid);
+        if (!referee && !camp?.members?.includes(uid)) return refuse("forbidden","Join this campaign first.");
+        if (op==="archiveFight") {
+          if (!referee) return refuse("forbidden","Only a referee can archive battles.");
+          const {fid,archived}=data;
+          if (typeof fid!=="string" || !ID.test(fid) || typeof archived!=="boolean")
+            return refuse("bad-request","Choose a battle and an archive action.");
+          const path=p.fight(fid), h=await tx.get(path);
+          if (!h) return refuse("not-found","Battle no longer available.");
+          if (!h.settled || camp.live?.fid===fid) return refuse("unsettled","Settle the fight first.");
+          if (archived !== (h.archivedAt!=null)) {
+            if (archived) h.archivedAt=now();
+            else delete h.archivedAt;
+            tx.set(path,h);
+          }
+          return {ok:true};
+        }
+        const archived=data.archived===true, cursor=data.cursor;
+        if (cursor!=null && (!Number.isSafeInteger(cursor.time) ||
+            (referee ? typeof cursor.id!=="string" || !ID.test(cursor.id) :
+              cursor.id!=null || !Number.isInteger(cursor.skip) || cursor.skip<0 || cursor.skip>1000)))
+          return refuse("bad-request","Invalid battle cursor.");
+        const field=archived?"archivedAt":"createdAt", size=20;
+        const batch=await tx.fightPage(p.campaign+"/fights",field,cursor,size+1);
+        const page=batch.slice(0,size), last=page.at(-1);
+        const rows=page.filter(h=>(h.archivedAt!=null)===archived &&
+          (referee || h.players?.includes(uid))).map(h=>{
+          const s=h.settled;
+          return {fid:h.fid,title:h.title||h.fid,createdAt:h.createdAt??0,phase:h.phase??"setup",
+            round:h.round??0,waitingOn:h.waitingOn??[],archivedAt:h.archivedAt??null,
+            settled:!s?null:{result:s.result||"Settled",day:s.day??null,at:s.at??null,note:s.note??"",
+              awards:(s.awards??[]).map(a=>({name:a.name??"Unknown",hp:a.hp??0,maxHp:a.maxHp??0,
+                dead:!!a.dead,xp:a.xp??0,lost:a.lost??0,level:a.level??null}))}};
+        });
+        // Never disclose a nonparticipant's fight ID through a pagination token.
+        // Start at the next timestamp. Skip only ties consumed at that timestamp.
+        let next=null;
+        if (batch.length>size) {
+          const time=batch[size][field];
+          next=referee?{time:last[field],id:last.fid}:
+            {time,skip:(cursor?.time===time?cursor.skip:0)+page.filter(h=>h[field]===time).length};
+        }
+        return {ok:true,rows,next,referee};
+      }
+      const gcc = await tx.get(p.gcc);
       // on the GCC campaign's roster already (gcc-invite.js writes campaigns/{cid}/players/{uid})
       const gccPlayer = await tx.get(p.gccPlayer(uid));
       const write = (c) => { tx.set(p.campaign, clean(c)); return { ok: true, game: summary(c, uid) }; };

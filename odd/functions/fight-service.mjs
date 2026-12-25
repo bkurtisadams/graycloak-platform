@@ -378,7 +378,9 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, lost, ...(advance || lost ? { level } : {}) });
       lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${!dead && ["fled","withdrew","surrendered"].includes(f.status) ? ", "+f.status : ""}${advance ? `, advanced to level ${level}` : ""}${lost ? `, lost ${lost} level(s)` : ""}${f.weaponBroken ? ", weapon broken" : ""}${lastBattle.spent ? `, ${lastBattle.spent} spell(s) spent` : ""}${gained ? `, +${gained} xp` : ""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
     }
-    tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out, result, remaining } }));
+    tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out, result, remaining,
+      day:Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1)),
+      note:successfulEscape?[explanation,"Next rest takes 2 turns"].filter(Boolean).join(" · "):"" } }));
     // the lobby chat hears how it ended
     const members = (camp?.members ?? []).filter((u) => !isReferee(camp, u));
     const at = now(), id = `${String(at).padStart(14, "0")}-fight-${Math.floor(Math.random() * 1e6)}`;

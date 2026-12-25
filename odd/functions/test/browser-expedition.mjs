@@ -117,6 +117,19 @@ try {
       assert.match(await page.locator("#afterBattle").innerText(),/Successful escape.*1 gp.*2 turns/s);
       await page.locator("#afterBattle [data-report]").click();
       assert.match(await page.locator("#dlgBody").innerText(),/1 gp/);
+      await page.locator("#dlgClose").click();
+      await page.locator('[data-sbtab="tracker"]').click();
+      await page.locator("#tkHistory").click({timeout:4000});
+      const history=page.locator("#battleHistory");
+      await history.locator("summary").first().click({timeout:4000});
+      assert.match(await history.innerText(),/1 gp/);
+      assert.equal(await history.locator("[data-toggle]").count(),0);
+      assert.ok(await history.evaluate(n=>n.scrollWidth<=n.clientWidth));
+      await history.locator("input").fill("not-in-this-fight");
+      assert.equal(await history.locator("summary:visible").count(),0);
+      await history.locator("input").fill("Brom");
+      assert.equal(await history.locator("summary:visible").count(),1);
+      await history.locator("[data-close]").click();
     }
     assert.equal(g.read(root).live,null);
     assert.deepEqual(errors,[]);

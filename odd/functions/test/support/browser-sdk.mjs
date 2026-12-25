@@ -31,7 +31,7 @@ export async function connectOnline() {
       collection: (_, path) => path,
       query: (path) => path,
       where: () => null,
-      orderBy: () => null,
+      limitToLast: n=>n, orderBy: () => null,
       getDocs: async (path) => ({ docs: collection(path) }),
       onSnapshot(path, ...args) {
         const notify = args.at(-2);

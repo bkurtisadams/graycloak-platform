@@ -22,7 +22,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldPath } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { randomInt } from 'node:crypto';
 import * as rules from './app/rules/index.js';
@@ -41,6 +41,18 @@ const store = {
   run: (fn) => db.runTransaction((t) => fn({
     get: async (path) => { const snap = await t.get(db.doc(path)); return snap.exists ? snap.data() : null; },
     set: (path, data) => { t.set(db.doc(path), data); },
+    // Only single-field indexes. Document ID breaks ties between simultaneous fights.
+    fightPage: async (path,field,cursor,size) => {
+      let query=db.collection(path).orderBy(field,"desc").orderBy(FieldPath.documentId(),"desc");
+      if(cursor?.id) query=query.startAfter(cursor.time,cursor.id);
+      else if(cursor) {
+        query=query.startAt(cursor.time);
+        if(cursor.skip) query=query.offset(cursor.skip);
+      }
+      const snap=await t.get(query.select("players","createdAt","archivedAt","title","phase","round",
+        "waitingOn","settled.result","settled.awards","settled.day","settled.at","settled.note").limit(size));
+      return snap.docs.map(d=>({...d.data(),fid:d.id}));
+    },
     list: async (path) => (await t.get(db.collection(path))).docs.map((d) => d.data())
   })),
   // A fight and everything under it (state, views, feeds, actions).
