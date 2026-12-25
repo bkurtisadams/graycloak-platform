@@ -19,7 +19,7 @@ Prepared for bkurtisadams/graycloak-platform main at b13f46a64422e30e1ac029c416d
        git commit -m "Deploy OD&D Firebase Functions before publishing compatible Pages updates"
        git push origin main
 
-5. Watch https://github.com/bkurtisadams/graycloak-platform/actions/workflows/static.yml for both green jobs. Verify the Firebase log lists only OD&D endpoints. Reload the game and verify the server meets the page requirement. The initial run deploys the current OD&D backend. For a retry or forced sync, choose Run workflow on main.
+5. Watch https://github.com/bkurtisadams/graycloak-platform/actions/workflows/static.yml for three green jobs (gameplay checks, Functions and Pages). Verify the Firebase log lists only OD&D endpoints. Reload the game and verify the server meets the page requirement. The initial run deploys the current OD&D backend. For a retry or forced sync, choose Run workflow on main.
 
 ## Access and recovery
 
@@ -29,4 +29,4 @@ A successful previous release allows UI-only commits to run tests without deploy
 
 A failed check or deployment holds the entire shared Pages release, including other games. Releases are sequential and can partially deploy. Keep server changes compatible with the previous page. Inspect Actions logs for missing permissions or API errors. Resolve the issue and run the workflow again on main. For rollback revert the game change on main and run the workflow manually. The existing Windows odd/functions/deploy.bat remains available.
 
-To turn automation off, restore the previous static.yml and remove .github/odd. Disable the dedicated identity provider in Google Cloud IAM and remove the deployer's bindings if retiring it. Leave the game's runtime accounts intact.
+To turn automation off, restore the previous static.yml and odd-expedition.yml together before removing .github/odd. Disable the dedicated identity provider in Google Cloud IAM and remove the deployer's bindings if retiring it. Leave the game's runtime accounts intact.

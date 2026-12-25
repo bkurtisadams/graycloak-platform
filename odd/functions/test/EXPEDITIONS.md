@@ -6,10 +6,18 @@ Run from the repository root with Node 22 or later.
 node --test odd/functions/test/expedition.test.mjs
 ```
 
-The standard OD&D test command also discovers these three cases. The separate
-**OD&D expedition regression** workflow runs them and a Chromium check on
-relevant pull requests, pushes to main, or manual dispatch. This workflow uses
-read-only repository access and runs independently of deployment.
+On main, **Deploy static content to Pages** runs the shared gameplay checks
+before granting the deployment job access to production. On pull requests and
+manual test runs, **OD&D expedition regression** invokes the same checks with
+read-only permissions. Both use the action in `.github/odd/regression/action.yml`.
+Unrelated pushes can skip OD&D when the previous release succeeded.
+
+The checks run the complete Node suite, then three separate browser processes.
+The default expedition tests combat through negotiation. TEST_ESCAPE=1 starts
+with a prepared escape result and verifies automatic return and history.
+TEST_PARTY=1 checks independent departure and rejoining after reload. Set only
+one flag per run. CI installs Playwright Core 1.56.1 and its matching Chromium
+headless shell outside the checkout. No production accounts are used.
 
 ## Running the browser check locally
 
@@ -25,7 +33,7 @@ node odd/functions/test/browser-expedition.mjs
 
 On other platforms set PLAYWRIGHT_CORE to the absolute playwright-core package
 directory and CHROME_PATH to the local Chrome or Chromium executable. The
-workflow contains the Linux commands.
+shared action contains the Linux commands. Leave CHROME_PATH unset to use the Playwright-managed shell.
 
 ## What is tested
 
@@ -52,6 +60,19 @@ workflow contains the Linux commands.
   home. Reloading the phone must restore the village.
 
 ## Interpreting failures
+
+Find the last scenario and step in the job log. On a browser assertion or
+timeout, open the failed run’s **Artifacts** section and download the
+`odd-browser` archive within seven days. Each failed scenario includes
+`failure.json` plus a screenshot and a Playwright trace per open player.
+Bob is desktop and Ann is the phone. Inspect a trace with Playwright Trace
+Viewer. Local failures write to `odd-test-results` or the ODD_RESULTS directory.
+Setup failures and runner termination may only have logs.
+
+The camera test waits for a stable layout across the 400 ms character refresh.
+It repeats a drag once only if the SVG was replaced during the gesture.
+An unchanged board that fails to pan fails immediately.
+
 
 The client, service handlers and rules are production modules. The Firebase
 SDK boundary, authentication, time, dice and storage are controlled locally.

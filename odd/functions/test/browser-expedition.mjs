@@ -1,12 +1,21 @@
 // Run with Node 22+, playwright-core and Chromium. All page requests are
 // intercepted locally, including the Firebase adapter. No credentials needed.
 import { createRequire } from "node:module";
-import { readFile } from "node:fs/promises";
+import { mkdir, writeFile, readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { campaign, arrive, root, cid, playBattle } from "./support/expedition.mjs";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
+const scenario = process.env.TEST_ESCAPE ? "escape" : process.env.TEST_PARTY ? "party" : "expedition";
+const output = (process.env.ODD_RESULTS || "odd-test-results") + "/" + scenario;
+const consoleErrors = [];
+let step = "prepare characters and encounter";
+function mark(label) {
+  step = label;
+  console.log("[" + scenario + "] " + step);
+}
+mark(step);
 const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH || chromium.executablePath(),
+  executablePath: process.env.CHROME_PATH || undefined,
 });
 const base = new URL("../../../", import.meta.url);
 const trip = await arrive({ multi: true, seed: 7, torches: true });
@@ -37,6 +46,11 @@ async function player(uid, width, height) {
   });
   page.setDefaultTimeout(15000);
   pages.set(uid, page);
+  await page.context().tracing.start({ screenshots:true, snapshots:true, sources:false });
+  page.on("console", msg => {
+    if (msg.type() === "error" && consoleErrors.length < 100)
+      consoleErrors.push({uid, text:msg.text().slice(0,500), url:msg.location().url});
+  });
   page.on("pageerror", (e) => errors.push(e.stack));
   await page.exposeFunction("callService", async (name, data) => {
     const result = await g.request(uid, name, data);
@@ -97,9 +111,11 @@ async function synced(page) {
   assert.ok(await page.locator("#map").isVisible());
 }
 try {
+  mark("load both players in Chromium " + browser.version());
   const desktop = await player("bob", 1366, 768),
     phone = await player("ann", 390, 844);
   if (process.env.TEST_ESCAPE) {
+    mark("automatic escape and battle report");
     // Publish the same completed revision to both clients. Neither clicks Back.
     const saved=g.save();
     for (const [key,v] of saved.docs) {
@@ -135,6 +151,7 @@ try {
     assert.deepEqual(errors,[]);
     console.log("PASS automatic escape return and report on desktop and phone");
   } else {
+  mark("disconnect phone and elect movement");
   const initial = header().rev;
   await phone.context().setOffline(true);
   await phone.locator("#connectionNotice").waitFor({ state: "visible" });
@@ -144,6 +161,7 @@ try {
   assert.equal(header().step, "move-A");
   assert.equal(await phone.evaluate(() => playerApi.fight.rev), initial);
   await phone.evaluate((d) => window.updateDocs(d), records("ann"));
+  mark("reconnect phone and submit movement");
   await phone.context().setOffline(false);
   await synced(phone);
   await phone.locator("#connectionNotice").waitFor({ state: "hidden" });
@@ -158,6 +176,7 @@ try {
   await synced(desktop);
   assert.equal(header().rev, before + 1);
   assert.deepEqual(header().waitingOn, ["bob"]);
+  mark("reload after handoff");
   // A full reload must not resubmit the last move or return to initiative.
   await phone.reload();
   await synced(phone);
@@ -205,25 +224,40 @@ try {
         const { x, width } = node.viewBox.baseVal;
         return { center: x + width / 2, width };
       });
-    await desktop.locator(party).click();
-    // The initial post-combat snapshot can replace the entire SVG.
-    // Start dragging only after the same board survives consecutive frames.
-    await desktop.waitForFunction((selector) => {
-      const board = document.querySelector(selector);
-      const stable = board && board === window.lastBoard && board.clientWidth > 0;
-      window.lastBoard = board;
-      return stable;
-    }, selector);
-    const initial = await view();
-    const b = await map.evaluate(node => node.getBoundingClientRect().toJSON());
-    const x = b.x + b.width * 0.37,
-      y = b.y + b.height * 0.54;
-    await desktop.mouse.move(x, y);
-    await desktop.mouse.down();
-    await desktop.mouse.move(x + 48, y, { steps: 4 });
-    await desktop.mouse.up();
-    const pan = await view();
-    assert.ok(pan.center < initial.center, "pan " + selector);
+    mark("pan " + selector);
+    // Character subscriptions schedule a 400 ms refresh. Two adjacent frames
+    // can both show the old map. Require stable identity and layout across it.
+    let pan;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await desktop.locator(party).click();
+      await desktop.waitForFunction(sel => {
+        const svg = document.querySelector(sel);
+        if (!svg?.clientWidth) return false;
+        const rect = svg.getBoundingClientRect();
+        const key = [rect.x,rect.y,rect.width,rect.height,svg.getAttribute("viewBox")].join("/");
+        const prev = window.cameraProbe;
+        if (prev?.svg !== svg || prev.key !== key)
+          window.cameraProbe = {svg,key,since:performance.now()};
+        return performance.now() - window.cameraProbe.since >= 550;
+      }, selector);
+      const initial = await view();
+      const b = await map.evaluate(node => node.getBoundingClientRect().toJSON());
+      const x = b.x + b.width * 0.37, y = b.y + b.height * 0.54;
+      await desktop.mouse.move(x, y);
+      await desktop.mouse.down();
+      try { await desktop.mouse.move(x + 48, y, { steps: 4 }); }
+      finally { await desktop.mouse.up(); }
+      pan = await view();
+      const replaced = await map.evaluate(node => node !== window.cameraProbe.svg);
+      if (replaced && !attempt) {
+        console.warn("SVG replaced during gesture, repeating on the live board", selector);
+        continue;
+      }
+      assert.ok(!replaced, "Board repeatedly replaced during pan " + selector);
+      assert.ok(pan.center < initial.center, "pan " + selector + " " + JSON.stringify({initial,pan}));
+      break;
+    }
+    mark("zoom, fit and touch " + selector);
     await desktop.locator(zoom).click();
     const closer = await view();
     assert.ok(closer.width < pan.width);
@@ -235,6 +269,7 @@ try {
     await pinch(selector);
     await phone.locator(party).click();
   };
+  mark("combat camera");
   await scene("combat", "#map");
   await phone.locator("#zOut").click();
   await phone.locator("#zOut").click();
@@ -242,6 +277,7 @@ try {
   await phone.locator("#fit").click();
   assert.equal(header().rev, before + 1);
   try {
+    mark("automatic round and cancellation");
     // Bob controls two figures. Ann's submitted movement must stay untouched.
     const round = header().round;
     await desktop.locator("#autoToggle").click();
@@ -254,7 +290,12 @@ try {
     holdReply = new Promise(resolve => { release = resolve; });
     try {
       await desktop.locator("#autoRound").click();
-      await committed;
+      let timer;
+      try {
+        await Promise.race([committed, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Error("Automatic approach never committed")), 15000);
+        })]);
+      } finally { clearTimeout(timer); }
       await desktop.locator("#autoCancel").click();
       assert.equal(header().rev, revision + 1);
     } finally {
@@ -271,10 +312,12 @@ try {
     await synced(phone);
     await playBattle(trip);
     await publish();
+    mark("battle settlement");
     await scene("aftermath", "#step");
     await desktop.locator("#step").click();
     await scene("delve", "#dvSvg");
     await camera("#dvSvg", "[data-view=all]", "[data-view=party]", "[data-view=in]");
+    mark("dungeon supplies and stairs");
     for (const page of [desktop,phone]) {
       await page.locator(".pack-open").click();
       assert.match(await page.locator(".delve-pack").innerText(),/Torches.*Lanterns.*Oil/);
@@ -295,6 +338,7 @@ try {
   } finally {
     players.forEach((p) => p.api.closeFight());
   }
+  mark("exit dungeon");
   await go("delveEnd");
   g.setDice(2);
   await go("delveDoor", { at: { x: 8, y: 1 }, act: "force" });
@@ -312,6 +356,7 @@ try {
   assert.match(await phone.locator(".pb-day").innerText(), /follow automatically/);
   assert.match(await desktop.locator(".pb-day").innerText(), /week/);
   assert.match(await desktop.locator("#pbCamp").innerText(), /2 encounter checks/);
+  mark("travel preview and party follow");
   const origin=trip.ch(bob);
   await desktop.locator("#pbCamp").click();
   assert.match(await desktop.locator(".road-review").innerText(),/2 encounter checks/);
@@ -336,6 +381,7 @@ try {
     null,
     { timeout: 3000 },
   );
+  mark("return to town on a narrow screen");
   await desktop.setViewportSize({width:390,height:844});
   await desktop.locator("#roadDest").selectOption("0,0");
   assert.match(await desktop.locator(".road-review").innerText(),/Langstead/);
@@ -350,6 +396,7 @@ try {
     null,
     { timeout: 3000 },
   );
+  mark("settlement market and inn");
   await phone.locator(".vg-dock [data-visit=market]").click();
   await phone.locator(".tr-panel [data-visit=inn]").click();
   await phone.locator("#innDays").fill("0");
@@ -360,6 +407,7 @@ try {
   await phone.locator(".tr-panel [data-visit=market]").click();
   await phone.locator("#wLeave").click();
   if (process.env.TEST_PARTY) {
+    mark("independent departure, reload and rejoin");
     const ada = trip.ann;
     await phone.locator("#wStay").waitFor();
     phone.once("dialog", dialog => dialog.accept());
@@ -383,6 +431,7 @@ try {
   await desktop.locator("#wLeaveScene").click();
   await scene("wilderness","#wHexSvg");
   g.setDice(1,1);
+  mark("wilderness negotiation");
   await go("camp");
   await go("move", {dir:"NE"});
   g.setDice(6,3,2,5,5,1,2,3,4,3,4,5,6);
@@ -412,6 +461,20 @@ try {
   );
   }
   }
+} catch (error) {
+  console.error("FAILED", scenario, step, error);
+  try {
+    await mkdir(output, {recursive:true});
+    await writeFile(output + "/failure.json", JSON.stringify({
+      scenario, step, chromium:browser.version(), error:error.stack || String(error), errors, consoleErrors
+    }, null, 2));
+    for (const [uid,page] of pages) {
+      if (page.isClosed()) continue;
+      await page.screenshot({path:output+"/"+uid+".png",timeout:5000}).catch(console.warn);
+      await page.context().tracing.stop({path:output+"/"+uid+".zip"}).catch(console.warn);
+    }
+  } catch (capture) { console.warn("Diagnostic capture failed", capture); }
+  throw error;
 } finally {
   if (errors.length) console.error(errors);
   await browser.close();

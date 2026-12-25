@@ -7,7 +7,7 @@ if [[ "$GITHUB_EVENT_NAME" == push ]]; then
   read -r result base <<<"$last" || true
   if [[ "$result" == success && "$base" =~ ^[a-f0-9]{40}$ ]]; then
     if git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base"; then
-      files="$(git diff --no-renames --name-only "$base" HEAD -- odd/ packages/odd-chainmail-rules/ graycloak-adnd/firebase.json graycloak-adnd/.firebaserc .github/odd/ .github/workflows/static.yml)"
+      files="$(git diff --no-renames --name-only "$base" HEAD -- odd/ packages/odd-chainmail-rules/ graycloak-adnd/firebase.json graycloak-adnd/.firebaserc .github/odd/ .github/workflows/static.yml .github/workflows/odd-expedition.yml)"
       mode=skip
       if [[ -n "$files" ]]; then
         mode=client

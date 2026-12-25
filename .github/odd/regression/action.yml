@@ -1,0 +1,40 @@
+name: OD&D gameplay checks
+description: Check the same revision on pull requests and before production deployment
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      with:
+        node-version: '22'
+        package-manager-cache: false
+    - name: Verify client and Functions versions
+      shell: bash
+      run: node .github/odd/check-version.mjs
+    - name: Test client, server and rules
+      shell: bash
+      run: node --test odd/test/*.mjs odd/functions/test/*.test.mjs packages/odd-chainmail-rules/test/*.js
+    - name: Install matching Playwright and Chromium headless shell
+      shell: bash
+      run: |
+        npm install --prefix "$RUNNER_TEMP/odd-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+        driver="$RUNNER_TEMP/odd-browser/node_modules/playwright-core"
+        node "$driver/cli.js" install --only-shell chromium
+        echo "PLAYWRIGHT_CORE=$driver" >> "$GITHUB_ENV"
+        echo "ODD_RESULTS=$RUNNER_TEMP/odd-results" >> "$GITHUB_ENV"
+    - name: Test desktop and phone gameplay, recovery, maps and negotiation
+      shell: bash
+      run: node odd/functions/test/browser-expedition.mjs
+    - name: Test automatic retreat and battle reports
+      shell: bash
+      run: TEST_ESCAPE=1 node odd/functions/test/browser-expedition.mjs
+    - name: Test independent departure, reload and rejoining
+      shell: bash
+      run: TEST_PARTY=1 node odd/functions/test/browser-expedition.mjs
+    - name: Save failed browser diagnostics
+      if: failure()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: odd-browser-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/odd-results/
+        if-no-files-found: ignore
+        retention-days: 7
