@@ -1,10 +1,11 @@
-"""D12.4 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
+"""D12.5 Moathouse, editor, spell preparation and shared combat test. Same fresh demo-d2 emulator and SDK setup as shared_dungeon.py.
 Run from gcc. Authentication is mocked and user-list cloud sync disabled. Uses live dice.
 --ranger starts at the cellar approach with a level 1 ranger.
 --first runs two level 1 fighters against the courtyard frogs.
 Add --sighting to --ranger or --first for a longbow opening with a hired soldier.
 Use --even with --ranger --sighting to fix only the opening surprise dice at 6.
 Use --stealth in place of --sighting to approach the courtyard quietly.
+Add --company for orders and a full shared frog encounter.
 Either outcome is valid. The tests check the HUD during combat.
 """
 
@@ -13,7 +14,8 @@ import os, sys, threading, json, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from playwright.sync_api import sync_playwright
 
-stealth = "--stealth" in sys.argv
+company = "--company" in sys.argv
+stealth = company or "--stealth" in sys.argv
 sighting = stealth or "--sighting" in sys.argv
 editor = "--editor" in sys.argv
 solo = "--ranger" in sys.argv
@@ -132,7 +134,7 @@ with sync_playwright() as pw:
             )
             if martial:
                 p.evaluate(
-                    """async ([id,first,solo,sighting])=>{
+                    """async ([id,first,solo,sighting,company])=>{
                 const bow=id==='Bryn'||sighting;const ranger=solo||sighting&&id==='Nera';
                 const c={_id:id,_system:'add1e',characterName:id,race:'human',characterClass:'Fighter',level:'9',alignment:'Neutral',moveBase:'12"',hpMax:62,hpCurrent:bow?62:42,str:18,int:12,wis:12,dex:17,con:16,cha:12,ac:5,acBase:5,acDexAdj:0,proficiencies:['Spear','Long Bow'],items:bow?[{name:'Arrows',qty:24,notes:'ammo',_id:'arrows'}]:[{name:'Torch',qty:1,_id:'torch'},{name:'Potion of Extra Healing',qty:1,_id:'bottle'}],weapons:[{name:bow?'Long Bow':'Spear'},{name:'Long Sword'}],wealthGP:30};
                 if(first)Object.assign(c,{level:'1',characterClass:ranger?'Ranger':'Fighter',alignment:ranger?'Neutral Good':'Neutral',wis:14,int:14,str:16,con:15,dex:15,hpMax:ranger?14:10,hpCurrent:ranger?14:10,proficiencies:['Spear','Long Sword','Long Bow']});
@@ -140,11 +142,15 @@ with sync_playwright() as pw:
                 if(solo&&!sighting)c.weapons=[{name:'Long Sword'}];
                 saveChar(c);await enterWorld(id);await loadScene('moathouse');
                 if(sighting&&ranger){
-                  RET.members.push({kind:'soldier',type:Object.keys(R9.SOLDIERS)[0],id:'al',name:'Al',hp:6,hpMax:6,ac:5,move:90,x:20.5,y:37.5});
+                  RET.members.push({kind:'soldier',type:company?'bowman_long':Object.keys(R9.SOLDIERS)[0],ammo:12,id:'al',name:'Al',hp:6,hpMax:6,ac:5,move:90,x:20.5,y:37.5});
                   saveRet();if(!party().some(m=>m.id==='al'))throw Error('Hireling missing');
+                  if(solo&&company)setOrder(party().find(m=>m.id==='al'),'shoot');
+                }else if(company){
+                  RET.members.push({kind:'soldier',type:Object.keys(R9.SOLDIERS)[0],id:'al',name:'Gus',hp:6,hpMax:6,ac:5,move:90,x:21.5,y:38.5});
+                  saveRet();
                 }
                 }""",
-                    [pc,first,solo,sighting],
+                    [pc,first,solo,sighting,company],
                 )
                 if solo:
                     p.mouse.click(2, 2)
@@ -211,15 +217,17 @@ with sync_playwright() as pw:
                                 p.wait_for_timeout(500)
                                 print('result',p.evaluate('[ammoCount(curWeapon().ammo),frog.hp,cues,curHp()]'))
                                 assert p.evaluate('ammoCount(curWeapon().ammo)<24')
+                                if company:break
                                 sys.exit(0)
-                        raise AssertionError("No shot")
-                    p.evaluate("""async()=>{
+                        else:raise AssertionError("No shot")
+                    else:
+                        p.evaluate("""async()=>{
                       await loadScene('moathouse','dungeon');
                       Object.assign(tok,{x:28.5,y:14.5});
                       draw();toggleTorch();if(!CB)startCombat(grp('zombies'));
                       if(!torchLit||CB.group.id!=='zombies'||CB.foes.length!==2)throw Error('Cellar setup failed');
                     }""")
-                    print('Level 1 ranger vs',p.evaluate('CB.foes.map(f=>f.name)'))
+                    print('Level 1 ranger vs',p.evaluate('CB?.foes.map(f=>f.name)'))
                     for i in range(80):
                         p.wait_for_function("!CB||['declare','pc'].includes(CB.phase)", timeout=12000)
                         p.wait_for_timeout(160)
@@ -229,6 +237,8 @@ with sync_playwright() as pw:
                             p.wait_for_timeout(850)
                             print("solo feedback",p.evaluate("[cues,plays]"))
                             assert p.evaluate("cues.length>0")
+                            if company:
+                                print("solo hireling",p.evaluate("party().map(a=>[a.name,aHp(a),a.ammo])"))
                             print("solo finish",p.evaluate("[curHp(),document.querySelector('#combat-result')?.innerText]"))
                             sys.exit(0)
                         if phase not in ['declare','pc']:continue
@@ -238,6 +248,8 @@ with sync_playwright() as pw:
                         if phase=='declare':
                             opts=p.locator('[data-dk="0"] option:enabled').evaluate_all('xs=>xs.map(x=>x.value)')
                             print('choices',opts)
+                            if company and p.evaluate('curWeapon().ranged'):
+                                p.select_option('[data-dw="0"]','1')
                             for k in ['charge','attack','close','move']:
                                 if k in opts:
                                     p.select_option('[data-dk="0"]',k)
@@ -405,6 +417,12 @@ with sync_playwright() as pw:
             p.locator("#win [data-pty=delve]").first.click()
             p.wait_for_selector("#d2 [data-d2=join]")
             print("before join", status(p)[:215])
+            if company:
+                pick=p.locator('[data-d2=bring]')
+                assert '✓ Bring' in pick.inner_text()
+                pick.click()
+                assert 'Leave behind' in pick.inner_text()
+                pick.click()
             click(p, "join")
             p.wait_for_function(
                 "document.querySelector('#d2 [data-d2=leave]')||document.querySelector('#d2 .d3turn strong')?.innerText.includes('error')"
@@ -443,7 +461,15 @@ with sync_playwright() as pw:
                 assert f.inner_text('#d2 aside').count('Suspicious') or 'approach concealed' in f.inner_text('#d2 aside')
             before=state()
             assert not before['battle'] and before['heroes'][0]['escort']=='Al'
-            print('escort',before['heroes'][0]['trail'])
+            print('companions',[a['company'] for a in before['heroes']])
+            assert before['heroes'][0]['company'][0]['name']=='Al'
+            if company:
+                assert len(f.locator('.d2token.companion').all())==2
+                assert h.locator('.d125').inner_text().startswith('Companions')
+                h.locator('[data-d2=command]',has_text='Guard Nera').click(timeout=3500)
+                settle(h)
+                assert state()['heroes'][1]['company'][0]['target']=='Nera'
+                before=state()
             token=f.locator('#d2 .d2token.foe[data-id="frogs-2"]')
             token.hover(timeout=4000)
             f.keyboard.press('t')
@@ -453,6 +479,10 @@ with sync_playwright() as pw:
             print('Sighted',status(f))
             assert state()==before and not h.locator('[data-d2=aim]').count()
             assert f.locator('[data-d2=aim]').is_enabled(timeout=2500)
+            if company:
+                f.locator('[data-d2=command]',has_text='Attack marked').click(timeout=3500)
+                settle(f)
+                assert state()['heroes'][0]['company'][0]['target']=='frogs-2'
             click(f,'aim')
             settle(f)
             snapshot=lambda s:[(t['id'],t['x'],t['y'],t['hp']) for t in s['monsters']]
@@ -523,7 +553,7 @@ with sync_playwright() as pw:
             for i in range(135):
                 s = state()
                 bt = s["battle"]
-                if sighting and s['heroes'][0]['kit']['shot']['count']<24:
+                if sighting and not company and s['heroes'][0]['kit']['shot']['count']<24:
                     print('PASS ranger shot',s['heroes'][0]['kit']['shot'],s['log'][-6:])
                     assert view(f)==view(h)
                     assert f.evaluate("ammoCount(curWeapon().ammo)")==s['heroes'][0]['kit']['shot']['count']
@@ -597,11 +627,16 @@ with sync_playwright() as pw:
                         and "equip" in options
                     ):
                         key = "equip"
-                    if sighting and p==f:
+                    if sighting and p==f and bt["round"]==1 and (not company or (not bt["ambush"]["max"] and "shoot" in options)):
                         assert p.input_value("#d8choice")=="shoot"
                         assert p.input_value("#d8target")=="frogs-2"
                         key="shoot"
                     p.select_option("#d8choice", key)
+                    if company and p==f and bt["round"]==1 and p.locator("[data-d2=command]",has_text="Attack marked").count() and p.locator("#d8target").input_value()=="frogs-2":
+                        p.locator('[data-d2=command]',has_text='Attack marked').click(timeout=3500)
+                        settle(p)
+                        assert p.input_value("#d8choice")==key
+                        assert state()['battle']['queue'][0]==uid
                     if key in ["charge", "shoot"]:
                         if key == "charge":
                             p.select_option("#d8target", foes[0]["id"])
@@ -762,6 +797,16 @@ with sync_playwright() as pw:
                     else:
                         click(p, "guard")
                 settle(p)
+            if company:
+                end=state()
+                print('final',[(m['name'],m['hp']) for m in end['monsters'] if m['group']=='frogs'],[(t['name'],t['hp'],t['xp'],t['defeats']) for t in end['heroes']])
+                print('companions after battle',[(a['name'],a['hp'],a['order']) for x in end['heroes'] for a in x['company']])
+                assert not end['battle']
+                for page,hero in zip([f,h],end['heroes']):
+                    assert page.evaluate("aHp(party().find(m=>m.id==='al'))")==hero['company'][0]['hp']
+                    assert page.evaluate("lj(retKey(CUR)).members.find(m=>m.id==='al').hp")==hero['company'][0]['hp']
+                print("PASS owner rosters")
+                return
             assert not sighting, "No opening shot"
             print("end", state()["log"][-8:])
             if first:

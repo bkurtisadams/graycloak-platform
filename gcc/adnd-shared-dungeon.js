@@ -95,7 +95,7 @@ const awareness=(()=>{
 })();
 root.DelveAwareness=awareness;
 function paths(map,s,unit,limit){
- const lines=barriers(map,s),occupied=[...foes(s),...s.heroes.filter(h=>h.active)].filter(x=>x!==unit);
+ const lines=barriers(map,s),occupied=[...foes(s),...s.heroes.filter(h=>h.active),...company(s).filter(a=>s.battle||a.order==='hold'||!a.hp||unit.id!==a.owner)].filter(x=>x!==unit);
  const q=[{...pos(unit),steps:0}],seen=new Set([unit.x+','+unit.y]);
  for(let i=0;i<q.length;i++){
   const p=q[i];if(p.steps>=limit)continue;
@@ -160,12 +160,153 @@ function openingReason(s,map,lines,h,f){
  if(foes(s).some(t=>t.group===f.group&&reaches(lines,h,t)))return 'Already in melee';
  return missileReason(s,lines,h,f);
 }
-// A hired escort follows during exploration and stands back once initiative starts.
+// Company members are combatants, never player seats, order writers or loot shares.
+const company=s=>s.heroes.filter(h=>h.active).flatMap(h=>h.company||[]);
+const allies=s=>living(s).concat(company(s).filter(a=>a.hp>0));
+const allyById=(s,id)=>member(s,id)||company(s).find(a=>a.id===id);
+const commands={follow:'Follow',guard:'Guard',attack:'Attack',shoot:'Shoot',hold:'Hold'};
+function eligibleCompany(){
+ return party().filter(m=>['soldier','henchman'].includes(m.kind)&&!m.quest&&!m.dead&&walks(m)&&allyUp(m)&&fitToFight(m));
+}
+function companionsForJoin(bench){
+ return eligibleCompany().filter(m=>!bench?.has(String(m.id))).map(m=>{
+  const a=aStat(m),w=a.melee,r=a.ranged;
+  const melee=m.melee||R9.SOLDIERS[m.type]?.melee;
+  const speed=melee?eqWeapon(melee.id)?.speedFactor:ADNDEquipment.findWeapon?.(w.name)?.speedFactor;
+  return {key:String(m.id),name:m.name,kind:m.kind,hp:aHp(m),max:aMax(m),ac:a.ac,move:a.move,th:a.thac0,
+   speed:speed??null,hit:a.hitAdj+(w.magic||0),bonus:a.dmgAdj+(w.magic||0),weapon:w.name,dmg:w.dmg,large:w.dmgL,save:a.save,
+   order:m.order==='guard'?'guard':m.order==='melee'?'attack':m.order==='shoot'&&r?'shoot':'follow',
+   shot:r?{name:r.name,dmg:r.dmg,large:r.dmgL,hit:a.missAdj+(r.magic||0),bonus:r.magic||0,
+    inc:rangeInc(r.range),rof:r.rof||1,ammo:r.ammo||'stock',count:aAmmo(m)}:null};
+ });
+}
+function enlistCompany(s,map,h,rows,bounded){
+ const list=h.company=[];
+ for(const r of rows||[]){
+  check(typeof r.key==='string'&&r.key&&r.key.length<=128&&!list.some(a=>a.key===r.key),'Invalid or duplicate companion.');
+  const at=paths(map,s,h,5).find(t=>t.steps&&!company(s).some(a=>distance(a,t)<.7));
+  check(at,'No room at the entrance for another companion.');
+  const max=clamp(r.max,1,999),kit=readKit({shot:r.shot},bounded);
+  if(kit.shot)kit.shot.ammo='stock';
+  check(r.hp>0&&r.hp<=max,'Only healthy companions can join.');
+  const a={id:'ret:'+JSON.stringify([h.id,r.key]),owner:h.id,key:r.key,active:true,...pos(at),
+   name:String(r.name||'Companion').slice(0,48),kind:r.kind==='henchman'?'henchman':'soldier',
+   hp:clamp(r.hp,1,max),max,ac:clamp(r.ac,-20,10),th:clamp(r.th,1,25),move:clamp(r.move,5,240),saveSpell:clamp(r.save||15,1,25),
+   speed:Number.isFinite(r.speed)?clamp(r.speed,0,30):null,hit:clamp(r.hit,-12,20),bonus:clamp(r.bonus,-12,30),weapon:String(r.weapon||'Fists').slice(0,48),
+   dmg:bounded(r.dmg),large:bounded(r.large||r.dmg),kit,ammoSpent:{},ammoType:String(r.shot?.ammo||'stock'),
+   order:own(commands,r.order)&&r.order!=='hold'?r.order:'follow',target:r.order==='guard'?h.id:null};
+  check(!allyById(s,a.id),'Duplicate combatant.');
+  list.push(a);
+  note(s,a.name+' joined with '+h.name+'.');
+ }
+ if(list.length){h.escort=list[0].name;h.trail=null}
+}
+function companyOrder(s,map,h,o){
+ const a=h.company?.find(x=>x.id===o.unit),b=s.battle;
+ check(h.hp&&a?.hp,'Choose your own conscious companion.');
+ check(own(commands,o.choice),'Unknown companion order.');
+ check(!b||b.queue[0]===h.id&&!held(s,h)&&(b.phase==='declare'||opening(b)&&b.phase==='act'),'Give orders during your declaration or surprise action.');
+ let t=null;
+ if(o.choice==='guard'){
+  t=living(s).find(x=>x.id===o.target);check(t,'Choose a living party member.');
+ }
+ if(o.choice==='shoot')check(a.kit.shot?.count,'No missile weapon or ammunition.');
+ if(['attack','shoot'].includes(o.choice)&&o.target){
+  t=(b?group(s):foes(s)).find(f=>f.id===o.target);
+  const lines=barriers(map,s);
+  check(t&&living(s).some(p=>visibleTo(s,map,lines,p,t)),'Choose a spotted foe.');
+ }
+ a.order=o.choice;a.target=t?.id||null;
+ note(s,h.name+' orders '+a.name+' · '+commands[a.order]+(t?' → '+t.name:'')+'.');
+}
+// Move along open squares. A follower vacates space for its own leader.
+function followCompany(s,map,h,from){
+ // Guards march with their ward. Their employer keeps control of their orders.
+ for(const a of company(s)){
+  if(!a.hp||a.order==='hold')continue;
+  const lead=a.order==='guard'&&living(s).find(x=>x.id===a.target)||member(s,a.owner);
+  if(lead!==h&&distance(a,h)>.7)continue;
+  const old=pos(a),options=paths(map,s,a,1);
+  const next=options.filter(t=>!s.heroes.some(p=>p.active&&distance(p,t)<.7)&&!company(s).some(p=>p!==a&&distance(p,t)<.7))
+   .sort((p,q)=>distance(p,from)-distance(q,from))[0];
+  if(next)Object.assign(a,pos(next));
+  from=old;
+ }
+}
+function actCompany(s,map){
+ const b=s.battle;
+ if(!opening(b)&&b.seg!==b.pc)return;
+ const lines=barriers(map,s);
+ for(const a of company(s)){
+  if(!a.hp||held(s,a)||!group(s).length||opening(b)&&b.seg<=(b.ambush.delays[a.owner]||0))continue;
+  delete a.guard;
+  const master=member(s,a.owner),guard=member(s,a.target);
+  const ward=a.order==='guard'&&guard?.active&&guard.hp?guard:master;
+  const nearest=(p,arr)=>arr.slice().sort((x,y)=>distance(x,p)-distance(y,p))[0];
+  const near=group(s).filter(f=>reaches(lines,a,f));
+  const visible=group(s).filter(f=>visibleTo(s,map,lines,a,f));
+  const named=visible.find(f=>f.id===a.target);
+  const melee=near.includes(named)?named:nearest(a,near);
+  const defend=reason=>{a.guard=true;note(s,a.name+' · '+reason+' · defending.')};
+  if(melee){
+   tiedMelee(s,a,melee,ADNDMonsters.get(melee.type).size==='L'?a.large:a.dmg);
+   continue;
+  }
+  if(a.order==='shoot'){
+   const target=a.target?named:nearest(a,visible.filter(f=>!missileReason(s,lines,a,f)&&!allies(s).some(p=>p!==a&&reaches(lines,p,f))));
+   const why=!target?'No clear target':missileReason(s,lines,a,target);
+   if(why||allies(s).some(p=>p!==a&&reaches(lines,p,target)))defend(why||'Ally in melee');
+   else shoot(s,lines,a,target);
+   continue;
+  }
+  if(a.order==='hold'){defend('Holding position');continue}
+  let goal=ward;
+  if(a.order==='attack')goal=a.target?named:nearest(a,visible);
+  if(a.order==='guard')goal=nearest(a,visible.filter(f=>reaches(lines,ward,f)))||ward;
+  if(!goal){defend('Target lost');continue}
+  if(goal===ward&&distance(a,ward)<=1.5){defend('Covering '+ward.name);continue}
+  const limit=opening(b)?segmentSquares(a.move):Math.max(1,Math.floor(a.move/5));
+  const dest=paths(map,s,a,limit).filter(p=>clear(lines,p,goal)).sort((p,q)=>distance(p,goal)-distance(q,goal))[0];
+  if(!dest?.steps){defend('Standing by');continue}
+  const path=[];for(let t=dest;t.prev;t=t.prev)path.unshift(t);
+  for(const t of path){
+   Object.assign(a,pos(t));
+   if(group(s).some(f=>reaches(lines,a,f))||goal===ward&&distance(a,goal)<=1.5)break;
+  }
+  note(s,a.name+' moves toward '+goal.name+'.');
+ }
+}
+// Absolute HP/ammo values plus the local receipt make reconnects idempotent.
+function companyReceipt(h){
+ return (h.company||[]).map(a=>({id:a.key,hp:a.hp,count:a.kit.shot?.count??null,type:a.ammoType,recovery:!!a.recovery}));
+}
+function reflectCompany(rows,old){
+ if(!rows.length)return;
+ let dirty=false;
+ for(const r of rows){
+  const m=party().find(x=>String(x.id)===r.id);
+  if(!m||m.dead)continue;
+  const prev=old.find(x=>x.id===r.id);
+  if(prev?.hp!==r.hp&&aHp(m)!==r.hp){setAHp(m,r.hp);dirty=true}
+  if(r.recovery&&!prev?.recovery){m.recoverUntil=nowAbs()+7*1440;dirty=true}
+  if(r.count==null||prev?.count===r.count||!prev&&r.count===aAmmo(m))continue;
+  if(m.kind==='soldier'){m.ammo=r.count;dirty=true}
+  else if(r.type!=='stock'){
+   for(let i=ammoFor(m.ch,r.type).count;i>r.count;i--){
+    const item=ammoFor(m.ch,r.type).item;if(!item)break;
+    useAmmo(item,m.ch);dirty=true;
+   }
+  }
+ }
+ if(dirty)saveRet();
+}
+
+// Compatibility for active D12.4 seats until the owner leaves and rejoins.
 function escorts(s){
- return s.battle?[]:living(s).filter(p=>p.escort&&p.trail).map(p=>({...p.trail,id:p.id,name:p.escort+' · hired escort'}));
+ return s.battle?[]:living(s).filter(p=>!p.company?.length&&p.escort&&p.trail).map(p=>({...p.trail,id:p.id,name:p.escort+' · hired escort'}));
 }
 function placeEscort(s,map,h){
- if(!h.escort)return;
+ if(!h.escort||h.company?.length)return;
  h.trail=null;
  const t=paths(map,s,h,1).find(x=>x.steps&&!escorts(s).some(a=>distance(x,a)<.7));
  if(t)h.trail=pos(t);
@@ -182,7 +323,7 @@ function missileReason(s,lines,h,f){
   const p={x:h.x+Math.round((f.x-h.x)*i/n),y:h.y+Math.round((f.y-h.y)*i/n)};
   const escort=escorts(s).find(x=>distance(p,x)<.7);
   if(escort)return escort.name+' blocks the shot';
-  if(living(s).some(x=>x!==h&&distance(p,x)<.7))return 'An ally blocks the shot';
+  if(allies(s).some(x=>x!==h&&distance(p,x)<.7))return 'An ally blocks the shot';
  }
  return '';
 }
@@ -281,7 +422,7 @@ function shoot(s,lines,h,f){
    if(r.ammo)h.ammoSpent[r.ammo]=(h.ammoSpent[r.ammo]||0)+1;
    else h.thrown++;
   }
-  const pool=[f,...living(s).filter(p=>p!==h&&reaches(lines,p,f))],t=pool[dice(pool.length)-1];
+  const pool=[f,...allies(s).filter(p=>p!==h&&reaches(lines,p,f))],t=pool[dice(pool.length)-1];
   if(pool.length>1)note(s,'Into melee · '+t.name+' is the target.');
   const mod=shotModifier(h,t,s,r);
   strike(s,h,t,h.th,r.hit+mod,t.type&&ADNDMonsters.get(t.type).size==='L'?r.large:r.dmg,r.bonus,r.name,true);
@@ -398,12 +539,11 @@ function thrownEnd(h,win){
 // D9. Carry compact weapon profiles so the leader never needs the other sheets.
 const utility={equip:'Switch weapon',drink:'Drink potion',bind:'Bind wounds',light:'Toggle light',frost:'Frost Brand',door:'Use door'};
 Object.assign(actions,utility);
-function profile(){
+function profile(bench){
  const base=singleProfile(),idx=wieldIdx(),old=CUR.wieldIdx;
  const rows=CUR.items||[],list=weaponList(),c={...CUR,hpCurrent:1,hpMax:2};
  base.pick=root.Moathouse?Moathouse.skill(CUR):0;
- const escort=party().find(m=>m.kind==='soldier'&&walks(m)&&allyUp(m)&&!m.dead);
- if(escort)base.escort=String(escort.name||'Hireling').slice(0,48);
+ base.company=companionsForJoin(bench);
  base.stealth=awareness.profile(CUR);
  base.bags=[];
  for(const r of rows){
@@ -561,7 +701,7 @@ function enlist(s,id,p,map,uid){
  check(Number.isFinite(p.hp)&&Number.isFinite(p.max)&&p.hp>0&&p.max>=p.hp,'A conscious character is required.');
  check(!old||old.uid===uid,'This seat belongs to another player.');
  const start=living(s)[0]||s.entry;
- const at=paths(map,s,start,6).find(t=>!s.heroes.some(h=>h.active&&distance(t,h)<.7));
+ const at=paths(map,s,start,6).find(t=>!s.heroes.some(h=>h.active&&distance(t,h)<.7)&&!company(s).some(a=>distance(t,a)<.7));
  check(at,'No room near the party.');
  const bounded=(d)=>typeof d==='string'&&/^\d{1,2}d\d{1,2}([+-]\d{1,2})?$/.test(d)?d:'1d3';
  const h={id,uid,...pos(at),active:true,name:String(p.name||id).slice(0,48),hp:clamp(p.hp,1,999),max:clamp(p.max,1,999),
@@ -583,6 +723,7 @@ function enlist(s,id,p,map,uid){
  h.stealth={quiet:clamp(p.stealth?.quiet??45,0,95),hide:clamp(p.stealth?.hide,0,95),metal:p.stealth?.metal===true};
  h.escort=typeof p.escort==='string'?p.escort.slice(0,48):'';h.trail=null;
  if(old)Object.assign(old,h);else s.heroes.push(h);
+ enlistCompany(s,map,old||h,p.company,bounded);
  note(s,h.name+' joined the expedition.');
 }
 function create(map,enc,start){
@@ -619,10 +760,10 @@ function choices(s,lines,h,slot,t,point=false){
  const awake=group(s).filter(f=>!helplessFoe(s,f));
  if(k==='shield')return {targets:[h],duration:5*L};
  if(k==='bless'){
-  const targets=living(s).filter(p=>inRange(p,25)&&!awake.some(f=>distance(p,f)<=2.05&&clear(lines,p,f)));
+  const targets=allies(s).filter(p=>inRange(p,25)&&!awake.some(f=>distance(p,f)<=2.05&&clear(lines,p,f)));
   return targets.length?{targets,duration:6}:{why:'No allies outside melee within 25 ft'};
  }
- if(k==='protection from evil')return living(s).includes(t)&&inRange(t,10)?
+ if(k==='protection from evil')return allies(s).includes(t)&&inRange(t,10)?
   {targets:[t],duration:(priest?3:2)*L}:{why:'Touch a living ally within 10 ft with a clear path'};
  if(!point&&!group(s).includes(t))return {why:'Select a living enemy'};
  const ft=k==='sleep'?30+10*L:priest?60:120;
@@ -641,7 +782,7 @@ function choices(s,lines,h,slot,t,point=false){
 }
 function enchant(s,lines,h,o,resolved){
  const b=s.battle,k=spellKey(o.spell);
- const t=(k==='protection from evil'?living(s):group(s)).find(x=>x.id===o.target);
+ const t=(k==='protection from evil'?allies(s):group(s)).find(x=>x.id===o.target);
  const plan=resolved||choices(s,lines,h,o.spell,t);
  check(!plan.why,plan.why);
  let targets=plan.targets;
@@ -690,7 +831,7 @@ function threatened(s,lines,h){
 function impact(s,t,n){
  if(!Number.isFinite(n))return;
  s.impactSeq=(s.impactSeq||0)+1;
- (s.impacts??=[]).push({seq:s.impactSeq,floor:s.floor,...pos(t),party:s.heroes.includes(t),n});
+ (s.impacts??=[]).push({seq:s.impactSeq,floor:s.floor,...pos(t),party:s.heroes.includes(t)||company(s).includes(t),n});
  if(s.impacts.length>32)s.impacts.shift();
 }
 function strikeTarget(s,a,b,th,hit,what,ranged){
@@ -785,11 +926,11 @@ const spellTitle=k=>k.replace(/\b[a-z]/g,l=>l.toUpperCase());
 const castingLine=(f,k,t)=>f.name+' prepares '+spellTitle(k)+' → '+t.name;
 function blessTargets(s,lines,f){
  return group(s).filter(p=>!helplessFoe(s,p)&&distance(p,f)<=5&&clear(lines,f,p)&&
-  !living(s).some(h=>!held(s,h)&&distance(h,p)<=2.05&&clear(lines,p,h)));
+  !allies(s).some(h=>!held(s,h)&&distance(h,p)<=2.05&&clear(lines,p,h)));
 }
 // Carry unfinished spells forward without preparing another spell.
 function declareCasts(s,map){
- const b=s.battle,lines=barriers(map,s),party=living(s);
+ const b=s.battle,lines=barriers(map,s),party=allies(s);
  if(!b.phase)b.casts=[];
  for(const f of group(s)){
   if(b.casts.some(c=>c.id===f.id))continue;
@@ -799,7 +940,7 @@ function declareCasts(s,map){
    let t;
    if(k==='hold person'){
     // Never deliberately lock down the last free player.
-    const free=party.filter(p=>!held(s,p)&&!b.casts.some(c=>c.key===k&&c.target===p.id));
+    const free=living(s).filter(p=>!held(s,p)&&!b.casts.some(c=>c.key===k&&c.target===p.id));
     if(free.length>1)t=foes.find(p=>free.includes(p)&&distance(f,p)<=12);
    }else if(k==='magic missile')t=foes.find(p=>distance(f,p)<=12+2*f.casting.level);
    else if(k==='shield'&&!has(s,f,k))t=f;
@@ -830,7 +971,7 @@ function resolveCasts(s,map,due){
   const f=s.monsters.find(x=>x.id===c.id),k=c.key;
   if(!f)continue;
   const L=f.casting.level,hostile=k==='hold person'||k==='magic missile';
-  const t=(hostile?living(s):group(s)).find(x=>x.id===c.target);
+  const t=(hostile?allies(s):group(s)).find(x=>x.id===c.target);
   const reach=k==='hold person'?12:k==='magic missile'?12+2*L:2;
   if(!t||!clear(lines,f,t)||distance(f,t)>reach){
    note(s,f.name+' lost '+spellTitle(k)+' · target gone or out of sight or range.');continue;
@@ -868,7 +1009,7 @@ function enemies(s,map,actors){
  const lines=barriers(map,s);
  for(const f of actors?s.monsters.filter(x=>actors.includes(x.id)):group(s)){
   if(helplessFoe(s,f)||s.battle.casts?.some(c=>c.id===f.id))continue;
-  const targets=living(s);if(!targets.length)break;
+  const targets=allies(s);if(!living(s).length)break;
   const M=ADNDMonsters.get(f.type),reach=t=>distance(t,f)<=2.05&&clear(lines,t,f);
   let target=targets.filter(reach).sort((a,b)=>distance(a,f)-distance(b,f))[0];
   if(!target){
@@ -889,6 +1030,9 @@ function enemies(s,map,actors){
    }
    continue;
   }
+  // One adjacent guard may take a melee attack on behalf of its ward.
+  const cover=targets.find(a=>a.order==='guard'&&a.target===target.id&&!held(s,a)&&reach(a)&&distance(a,target)<=1.5&&clear(lines,a,target));
+  if(cover){note(s,cover.name+' shields '+target.name+'.');target=cover}
   monsterMelee(s,f,target,M);
  }
  if(!actors)checkDefeat(s);
@@ -923,7 +1067,7 @@ function declarePlayer(s,lines,h,o){
  const b=s.battle,k=o.spell;
  check(typeof k==='string'&&own(h.slots,k)&&h.slots[k].n>0,'No use remaining.');
  const key=spellKey(k),ally=spells[key]||key==='protection from evil';
- const t=ally?member(s,o.target):group(s).find(p=>p.id===o.target);
+ const t=ally?allyById(s,o.target):group(s).find(p=>p.id===o.target);
  const c={id:h.id,key,spell:k,hp:h.hp,target:h.id,ct:castTime(k,h.slots[k].cls)};
  if(spells[key]||key==='magic missile'){
   check(!ally||t?.active,'Choose an expedition member.');
@@ -944,7 +1088,7 @@ function declarePlayer(s,lines,h,o){
 }
 function playerRelease(s,map,c){
  const b=s.battle,h=member(s,c.id),k=c.key,lines=barriers(map,s);
- const heal=spells[k],t=heal?member(s,c.target):group(s).find(f=>f.id===c.target);
+ const heal=spells[k],t=heal?allyById(s,c.target):group(s).find(f=>f.id===c.target);
  const miss=why=>note(s,h.name+' · '+spellTitle(k)+' lost · '+why);
  if(heal||k==='magic missile'){
   const why=targetReason(lines,b,h,t,heal?'heal':k);
@@ -958,7 +1102,7 @@ function playerRelease(s,map,c){
   }
   return;
  }
- const anchor=c.point||(k==='protection from evil'?member(s,c.target):t);
+ const anchor=c.point||(k==='protection from evil'?allyById(s,c.target):t);
  let plan=choices(s,lines,h,c.spell,anchor,!!c.point);
  if(c.ids){
   const slot=h.slots[c.spell],range=slot.cls==='cleric'?12:24;
@@ -1024,7 +1168,7 @@ function nextOpening(s,map){
    for(const c of b.casts)if(c.start==null)startOpeningSpell(b,c);
    b.foeTurn=group(s).filter(f=>!helplessFoe(s,f)&&!b.casts.some(c=>c.id===f.id)).map(f=>f.id);
   }
-  if(!b.queue.length&&!b.foeTurn.length&&!pending(b).some(c=>c.due===tick(b)||c.start===tick(b))){
+  if(!b.queue.length&&!b.foeTurn.length&&!company(s).some(a=>a.hp&&!held(s,a)&&b.seg>b.ambush.delays[a.owner])&&!pending(b).some(c=>c.due===tick(b)||c.start===tick(b))){
    note(s,'Surprise '+b.seg+' · no actions');continue;
   }
   const names=b.queue.map(id=>member(s,id).name);
@@ -1141,6 +1285,8 @@ function segmentNext(s,map,enc){
  if(b.queue.length&&group(s).length&&living(s).length)return;
  b.queue=[];
  note(s,dueText(tick(b),b)+' · resolve');
+ if(living(s).length&&group(s).length)actCompany(s,map);
+ interrupts(s);
  if(b.foeTurn.length)enemies(s,map,b.foeTurn);
  interrupts(s);
  const due=pending(b).filter(c=>c.due===tick(b));
@@ -1221,6 +1367,16 @@ const moveLimit=(b,h,plan)=>opening(b)?segmentSquares(h.move*10):plan?fullMove(h
 function act(s,map,enc,id,uid,o,leader){
  const battle=s.battle;
  const result=reduceOrder(s,map,enc,id,uid,o,leader);
+ for(const h of s.heroes)for(const a of h.company||[]){
+  if(battle&&!s.battle){
+   delete a.guard;
+   if(a.order!=='guard')a.target=null;
+  }
+  if(!h.active&&!a.hp){
+   a.hp=1;a.recovery=true;
+   note(s,a.name+' evacuated · seven days of recovery.');
+  }
+ }
  if(!s.battle&&(battle||o.kind==='stairs'||o.kind==='join')){
   for(const h of living(s))if(h.escort)h.trail=null;
   for(const h of living(s))placeEscort(s,map,h);
@@ -1237,6 +1393,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   return b.phase?segmentNext(s,map,enc):next(s,map,enc);
  }
  check(h?.active&&h.uid===uid,'Join the expedition first.');
+ if(o.kind==='command')return companyOrder(s,map,h,o);
  // Upgrade only a legacy stock expedition, after an explicit leader order.
  // The two new groups are the only HP rolls. All prior records remain in place.
  if(o.kind==='addWatch'){
@@ -1350,10 +1507,12 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   for(const t of path){
    if(!b){
     for(const p of living(s))if(p.trail&&distance(t,p.trail)<.7)p.trail=null;
-    if(h.escort)h.trail=pos(h);
+    if(h.escort&&!h.company?.length)h.trail=pos(h);
    }
+   const from=pos(h);
    Object.assign(h,t);
-   if(!b)for(const p of living(s))if(p.escort&&!p.trail)placeEscort(s,map,p);
+   if(!b)followCompany(s,map,h,from);
+   if(!b)for(const p of living(s))if(p.escort&&!p.company?.length&&!p.trail)placeEscort(s,map,p);
    if(!b&&(engage(s,map,enc,h)||!h.active))break;
   }
   if(opening(b)){
@@ -1366,12 +1525,18 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
  if(o.kind==='stairs'){
   check(!b&&id===leader,'Only the leader can take the party upstairs or downstairs.');
   const t=stairs(map,s).find(x=>distance(x,h)<2);
-  check(t&&living(s).every(p=>distance(t,p)<5),'Gather everyone within 25 ft of the stairs.');
+  check(t&&allies(s).every(p=>distance(t,p)<5),'Gather everyone within 25 ft of the stairs.');
   s.floor=t.levels.find(l=>l!==s.floor);s.entry=pos(t);
-  const party=s.heroes.filter(p=>p.active);party.forEach(p=>p.active=false);
+  const party=s.heroes.filter(p=>p.active);
+  for(const a of company(s)){a.x=-10;a.y=-10;}
+  party.forEach(p=>p.active=false);
   for(const p of party){
    const spot=paths(map,s,t,5).find(x=>![...s.heroes.filter(p=>p.active),...foes(s)].some(y=>distance(x,y)<.7));
    check(spot,'Landing blocked.');Object.assign(p,pos(spot),{active:true});
+   for(const a of p.company||[]){
+    const at=paths(map,s,p,5).find(x=>x.steps&&!company(s).some(z=>distance(z,x)<.7));
+    check(at,'No room for the company on the landing.');Object.assign(a,pos(at));
+   }
   }
   note(s,'Party entered '+level(map,s).name);return engage(s,map,enc);
  }
@@ -1408,7 +1573,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   const k=o.spell;check(typeof k==="string"&&own(spells,spellKey(k))&&own(h.slots,k)&&h.slots[k]?.n>0&&!b?.moved,'No use remaining or already moved.');
   const heal=spells[k];
   if(heal){
-   const p=member(s,o.target);
+   const p=allyById(s,o.target);
    check(p?.active,'Choose a party member.');
    const why=targetReason(lines,b,h,p,'heal');check(!why,why);
    const gain=Math.min(p.max-p.hp,ADNDMonsters.rollDice(heal[0]+'d8')+heal[1]);
@@ -1433,7 +1598,7 @@ function reflect(ctx,s,rev){
  const key=JSON.stringify([ctx.camp,ctx.pid,ctx.site]);
  const old=CUR._delves?.[key]||{};
  if(old.rev>=rev)return;
- const receipt={hp:h.hp,drank:h.drinks?.length||0,ammoSpent:h.ammoSpent||{},lostThrows:h.lostThrows||{},spent:h.spent,xp:h.xp,coins:h.coins,kills:h.kills,items:h.items.length,defeats:h.defeats,active:h.active};
+ const receipt={company:companyReceipt(h),hp:h.hp,drank:h.drinks?.length||0,ammoSpent:h.ammoSpent||{},lostThrows:h.lostThrows||{},spent:h.spent,xp:h.xp,coins:h.coins,kills:h.kills,items:h.items.length,defeats:h.defeats,active:h.active};
  const sig=JSON.stringify(receipt);
  if(old.sig===sig)return;
  const saved=allChars().find(c=>c._id===CUR._id);
@@ -1464,6 +1629,8 @@ function reflect(ctx,s,rev){
  c._payment='expedition-'+ctx.pid+'-'+ctx.site+'-'+rev;
  const before=structuredClone(CUR);
  try{
+ // saveRet compares the current payment stamp to disk. Keep it valid until the roster is saved.
+ if(h.active||old.active||h.defeats>(old.defeats||0))reflectCompany(receipt.company,old.company||[]);
  Object.assign(CUR,c);
  const records=saveChar(CUR,true);
  if(records){if(GCC.save)GCC.save(CHARS_KEY,records);else sj(CHARS_KEY,records)}
@@ -1534,8 +1701,8 @@ async function send(c,order){
  try{
   if(order.kind==='join'){
    check(!recovering()&&curHp()>0,'Recover before rejoining.');
-   order.profile=profile();
-   check(new TextEncoder().encode(JSON.stringify(order)).length<=6000,'Equipment and spells exceed the order limit. Stow spare items or prepare fewer spells.');
+   order.profile=profile(c.bench);
+   check(new TextEncoder().encode(JSON.stringify(order)).length<=6000,'Expedition profile too large. Leave a companion behind, stow spare items or prepare fewer spells.');
   }
   await c.db.runTransaction(async tx=>{
    const live=await tx.get(c.ref);
@@ -1660,7 +1827,7 @@ function previewAttack(s,map,h,f,lines,key){
   const reason=missileReason(s,lines,h,f);if(reason)return reason;
   const r=h.kit.shot;
   hit=r.hit+shotModifier(h,f,s,r);weapon=r.name;
-  if(living(s).some(p=>p!==h&&reaches(lines,p,f)))risk=' · Ally at risk';
+  if(allies(s).some(p=>p!==h&&reaches(lines,p,f)))risk=' · Ally at risk';
  }else if(charge){
   if(!available(s,lines,h,'charge'))return 'Charge blocked';
   const route=approach(s,map,h,f,fullMove(h)*2);
@@ -1803,7 +1970,7 @@ function render(c){
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
  story.map(p=>token(p,'watch','!')).join('')+
  stairs(c.map,s).map(t=>token({...t,name:t.name,id:''},'stairs','⇅')).join('')+
- escorts(s).map(p=>token(p,'pc','H')).join('')+seen.map(f=>token(f,'foe',has(s,f,'sleep')?'Zz':has(s,f,'hold person')?'Ⅱ':f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
+ company(s).map(a=>token(a,'companion',a.hp?a.name.slice(0,2):'✚')).join('')+escorts(s).map(p=>token(p,'pc','H')).join('')+seen.map(f=>token(f,'foe',has(s,f,'sleep')?'Zz':has(s,f,'hold person')?'Ⅱ':f.name.split(' ').pop())).join('')+pcs.map(p=>token(p,'pc',p.hp?p.name.slice(0,2):'✚')).join('')+
  '</div></div></section><aside>';
  const next=b&&member(s,b.queue[1]);
  const heading=active&&b?.phase?(declare?'Declare · ':step?'Resolve · ':'Act · ')+(turn===h?'Your turn':turn.name):!active?'Before you join':!h.hp?'Down · awaiting aid':b?(held(s,h)?'Held · '+h.name:mine?'Your turn · '+h.name:turn.name+' is acting'):'Exploring · '+h.name;
@@ -1818,10 +1985,28 @@ function render(c){
    (c.message?'<div role="alert">'+ESC(c.message)+'</div>':'')+
    '<div>'+ESC(prompt)+'</div>'+
    (b&&!b.phase?'<small>'+ESC(next?'Next · '+next.name:b.first?'Next · new initiative':'Next · enemy actions')+'</small>':'')+'</div>';
+ if(active&&h.company?.length){
+  const control=mine&&(!b||declare||surprise&&play);
+  html+='<div class="d125"><b>Companions</b><small>'+(control?'Free orders · act on the party segment. Select a foe to focus attacks.':b?'Orders lock after declaration.':'')+'</small>';
+  for(const a of h.company){
+   const r=a.kit.shot,t=allyById(s,a.target)||seen.find(f=>f.id===a.target);
+   html+='<div>'+btn('companion',a.name+' · '+a.hp+'/'+a.max+' HP',a.id)+
+     ESC(!a.hp?'Down':held(s,a)?'Held':commands[a.order]+(t?' → '+t.name:''))+
+     '<small>'+ESC('AC '+a.ac+' · '+a.weapon+(r?' · '+r.name+' × '+r.count:''))+'</small>';
+   if(control&&a.hp){
+    const order=(k,label,to='',off=false)=>action('command',label,JSON.stringify([a.id,k,to]),off);
+    html+=order('follow','Follow')+order('hold','Hold')+order('attack',target?'Attack marked':'Attack nearest',target?.id||'');
+    if(r)html+=order('shoot',target?'Shoot marked':'Shoot safely',target?.id||'',!r.count);
+    for(const who of living(s))html+=order('guard',who===h?'Guard me':'Guard '+who.name,who.id);
+   }
+   html+='</div>';
+  }
+  html+='</div>';
+ }
  if(active&&!b){
   html+=action('sneak',h.sneak?'Sneaking · resume walk':'Sneak · half speed','',!mine);
   if(h.sneak)html+='<small>'+ESC(awareness.odds(h.stealth,h.escort,h.lit,floor.dark&&!lights.some(l=>distance(l,h)<=l.r&&clear(lines,l,h))).text)+' · Doors and searches make noise.</small>';
-  if(h.escort)html+='<small>'+ESC(h.escort)+' · hired escort · stands back in combat</small>';
+  if(h.escort&&!h.company?.length)html+='<small>Legacy escort · leave and rejoin to bring your fighting companions.</small>';
   if(target){
    const why=openingReason(s,c.map,lines,h,target),r=h.kit?.shot,melee=reason(target,'attack');
    html+='<div class="d3target" aria-live="polite"><strong>'+ESC(target.name)+' · '+dist(target)+'</strong>'+
@@ -1916,7 +2101,7 @@ function render(c){
   }
   for(const x of pending(b)){
    const caster=x.spell?member(s,x.id):s.monsters.find(f=>f.id===x.id);
-   const target=member(s,x.target)||s.monsters.find(f=>f.id===x.target);
+   const target=allyById(s,x.target)||s.monsters.find(f=>f.id===x.target);
    const when=x.due!=null?dueText(x.start,b)+' → '+dueText(x.due,b):timing(x.key,x.spell?caster.slots[x.spell].cls:'cleric');
    html+='<div class="d3target"><strong>'+ESC(caster.name+(x.start<=tick(b)?' casting ':' prepares ')+spellTitle(x.key)+' → '+target.name)+'</strong><small>'+ESC(when)+(x.due===tick(b)?' · simultaneous':' · interrupt before it lands')+'</small>'+
     (x.spell?'':btn('foe','Select caster',x.id))+'</div>';
@@ -1924,7 +2109,7 @@ function render(c){
  }
  if(b&&!b.phase)for(const cast of b.casts||[]){
   if(cast.broken)continue;
-  const f=group(s).find(x=>x.id===cast.id),t=member(s,cast.target)||group(s).find(x=>x.id===cast.target);
+  const f=group(s).find(x=>x.id===cast.id),t=allyById(s,cast.target)||group(s).find(x=>x.id===cast.target);
   if(f&&t)html+='<div class="d3target"><strong>'+ESC(castingLine(f,cast.key,t))+'</strong><small>Resolves after party actions. Damage, sleep or hold the caster to interrupt.</small>'+btn('foe','Select caster',f.id)+'</div>';
  }
  if(active&&!b?.phase&&held(s,h)&&turn===h)html+=action('end','Wait one round');
@@ -1934,6 +2119,17 @@ function render(c){
    const usable=memList(CUR).filter(e=>own(spells,nkey(e.name))&&left(e));
    html+='<h4>Shared spells</h4><p>'+ESC(usable.map(e=>e.name+' × '+left(e)).join(', ')||'None ready. Use Shared only when preparing spells.')+'</p>';
    if(!b)html+=action('prepare','Review spells')+'<p>Reopen Party after reviewing your sheet.</p>';
+  }
+  if(!b){
+   const available=eligibleCompany();
+   if(available.length){
+    html+='<div class="d125"><b>Bring companions</b><small>HP and ammunition carry back to your roster.</small>';
+    for(const m of available){
+     const key=String(m.id),on=!c.bench?.has(key);
+     html+=action('bring',(on?'✓ Bring ':'Leave behind · ')+m.name+' · '+aHp(m)+'/'+aMax(m)+' HP',key);
+    }
+    html+='</div>';
+   }
   }
   html+=action('join','Join expedition','',!!b);
  }
@@ -1997,9 +2193,9 @@ function render(c){
   }
  }
  html+='<h4>Party · '+pcs.length+' joined</h4>';
- for(const p of pcs){
-  const status=caught(b,p)?'Surprised':b?.partyCasts?.some(x=>x.id===p.id&&!x.done&&!x.broken)?'Casting':!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
-  html+='<div class="d2row"><span>'+ESC(p.name+((p===h?' (you)':'')+(p.lit?' · lit':'')+(!p.hp&&p.arms?p.bound?' · stable':p.bleed>=10?' · needs recovery':' · bleeding '+p.bleed+'/10':''))+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
+ for(const p of [...pcs,...company(s)]){
+  const status=p.owner?(p.hp?(held(s,p)?'Held':commands[p.order]):'Down'):caught(b,p)?'Surprised':b?.partyCasts?.some(x=>x.id===p.id&&!x.done&&!x.broken)?'Casting':!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
+  html+='<div class="d2row"><span>'+ESC(p.name+(p.owner?' · '+member(s,p.owner).name:'')+((p===h?' (you)':'')+(p.lit?' · lit':'')+(!p.hp&&p.arms?p.bound?' · stable':p.bleed>=10?' · needs recovery':' · bleeding '+p.bleed+'/10':''))+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
   if(p.hp)html+=castButtons(['protection from evil'],p);
   if(active&&canCast&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
    const why=reason(p,'heal');
@@ -2029,7 +2225,18 @@ function render(c){
  d.innerHTML=html;
  if(guide)paintRange(c,h,lines,play&&canMove&&!b.moved&&!plan?.moved,plan,visible,focus);
  if(c.setupPlan){c.setupPlan();delete c.setupPlan}
- const view=d.querySelector('.d2view'),board=d.querySelector('.d2map'),at=h?.active?h:s.entry;
+ if(c.commandDraft&&!c.pending){
+  const draft=c.commandDraft;delete c.commandDraft;
+  if(declare&&mine&&draft.round===b.round){
+   for(const [id,value] of draft.fields){
+    const el=d.querySelector('#'+id);
+    if(el&&Array.from(el.options).some(o=>!o.disabled&&o.value===value)){el.value=value;el.onchange?.()}
+   }
+   if(draft.open&&d.querySelector('#d8alt'))d.querySelector('#d8alt').open=true;
+  }
+ }
+ const view=d.querySelector('.d2view'),board=d.querySelector('.d2map'),at=company(s).find(a=>a.id===c.centerOn)||(h?.active?h:s.entry);
+ c.centerOn=null;
  if(scroll&&!c.center&&c.floor===s.floor)view.scrollTo(...scroll);
  else view.scrollTo(board.clientWidth*at.x/c.map.cols-view.clientWidth/2,board.clientHeight*at.y/c.map.rows-view.clientHeight/2);
  d.querySelector('aside').scrollTop=!b&&target?0:side;c.center=false;c.floor=s.floor;
@@ -2041,6 +2248,7 @@ function click(c,e){
  if(k==='pause'){c.paused=!c.paused;return render(c)}
  if(k==='close')return stop();
  if(!current(c))return stop();
+ if(k==='companion'){c.centerOn=id;c.center=true;return render(c)}
  if(k==='pc'||k==='center'||k==='plus'||k==='minus'||k==='foe'){
   if(k==='foe')c.target=id;
   if(k!=='foe'){c.center=true;c.zoom=Math.min(2,Math.max(.55,c.zoom+(k==='plus'?.25:k==='minus'?-.25:0)))}
@@ -2065,6 +2273,17 @@ function click(c,e){
  }
  if(k==='addWatch'&&!confirm('Add Bell of the Watch to this expedition permanently? This updates the rampart paths and adds two encounters. Your party, doors, previous battles and rewards are retained.'))return;
  if(['pass','retreat'].includes(k)&&!confirm(k==='pass'?'Pass the current player’s turn?':'Withdraw all players? Downed PCs will need recovery.'))return;
+ if(k==='bring'&&!c.pending&&!c.state.battle){
+  c.bench??=new Set();
+  if(c.bench.has(id))c.bench.delete(id);else c.bench.add(id);
+  return render(c);
+ }
+ if(k==='command'){
+  const [unit,choice,target]=JSON.parse(id);
+  const draft=c.dialog.querySelector('#d8choice')?.closest('.d8plan');
+  if(draft)c.commandDraft={round:c.state.battle.round,fields:[...draft.querySelectorAll('select')].map(el=>[el.id,el.value]),open:!!draft.querySelector('details[open]')};
+  return send(c,{kind:k,unit,choice,target});
+ }
  if(k==='utility'){const [choice,value]=JSON.parse(id);return send(c,{kind:k,choice,value})}
  if(k==='plan'){
   const get=id=>c.dialog.querySelector('#d8'+id);

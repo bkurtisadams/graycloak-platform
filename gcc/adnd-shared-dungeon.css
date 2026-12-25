@@ -97,3 +97,9 @@
  :is(#vp,#d2) .combat-impact:before{display:none}
 }
 .combat-volume .combat-audio-hint{color:#ffde91;font:600 13px system-ui;cursor:pointer;padding:5px 2px}
+/* D12.5 */
+#d2 .d2token.companion{background:#255a47;border-color:#a8e7c3;border-radius:6px}
+#d2 aside .d125{margin:8px 0;padding:8px 10px;border-left:3px solid #80c8a0;background:#182823;overflow-wrap:anywhere}
+#d2 .d125>div{margin-top:5px;padding-top:5px;border-top:1px solid #48654f}
+#d2 .d125 button{font-size:14px;padding:5px 7px}
+#d2 .d125 button[data-d2=companion]{display:block;color:#b7f7d1;background:transparent;padding:2px 0;border:0;font-weight:bold}
