@@ -13,6 +13,7 @@ const trip = await arrive({ multi: true, seed: 7 });
 const { g, fid, players, bob, go, walk } = trip;
 const path = root + "/fights/" + fid;
 const header = () => g.read(path);
+let holdReply, accepted;
 const pages = new Map(),
   errors = [];
 function records(uid) {
@@ -38,8 +39,15 @@ async function player(uid, width, height) {
   page.on("pageerror", (e) => errors.push(e.stack));
   await page.exposeFunction("callService", async (name, data) => {
     const result = await g.request(uid, name, data);
+    if (name==="oddWorld" && data.op==="parley" && result.ok) {
+      for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
+    }
     if (name === "oddAction") {
       assert.ok(result.ok, result.error);
+      if (holdReply) {
+        accepted();
+        await holdReply;
+      }
       for (const [id, p] of pages)
         if (await p.evaluate(() => navigator.onLine))
           await p.evaluate((d) => window.updateDocs(d), records(id));
@@ -103,6 +111,11 @@ try {
   await synced(phone);
   await phone.locator("#connectionNotice").waitFor({ state: "hidden" });
   const before = header().rev;
+  await phone.locator("#autoToggle").click();
+  assert.match(await phone.locator("#autoSummary").innerText(), /Ada.*Goblin/);
+  assert.ok(await phone.locator("#autoSolo").isHidden());
+  await phone.locator("#autoCancel").click();
+  assert.equal(header().rev, before);
   await phone.locator("#phaseSubmitButton").click();
   await phone.waitForFunction((r) => window.playerApi.fight.rev > r, before);
   await synced(desktop);
@@ -192,6 +205,33 @@ try {
   await phone.locator("#fit").click();
   assert.equal(header().rev, before + 1);
   try {
+    // Bob controls two figures. Ann's submitted movement must stay untouched.
+    const round = header().round;
+    await desktop.locator("#autoToggle").click();
+    assert.match(await desktop.locator("#autoSummary").innerText(), /Brom.*Light Footman/);
+    assert.ok(await desktop.locator("#autoSolo").isHidden());
+    // Stop while the first approach is already accepted but its reply is in transit.
+    const revision = header().rev;
+    let release;
+    const committed = new Promise(resolve => { accepted = resolve; });
+    holdReply = new Promise(resolve => { release = resolve; });
+    try {
+      await desktop.locator("#autoRound").click();
+      await committed;
+      await desktop.locator("#autoCancel").click();
+      assert.equal(header().rev, revision + 1);
+    } finally {
+      holdReply = null;
+      release();
+    }
+    await synced(desktop);
+    await desktop.locator("#autoToggle").click();
+    assert.equal(header().rev, revision + 1);
+    await desktop.locator("#autoRound").click();
+    await desktop.locator("#autoPanel").waitFor({ state: "hidden", timeout: 6000 });
+    assert.equal(header().round, round + 1);
+    assert.deepEqual(header().waitingOn, ["ann", "bob"]);
+    await synced(phone);
     await playBattle(trip);
     await publish();
     await scene("aftermath", "#step");
@@ -256,9 +296,34 @@ try {
     await phone.locator("[data-visit=" + key + "]").click({ timeout: 3000 });
     await phone.locator("#wLeave").click({ timeout: 3000 });
   }
+  await go("enter", {place:"road"});
+  g.setDice(1,1);
+  await go("camp");
+  await go("move", {dir:"NE"});
+  g.setDice(6,3,2,5,5,1,2,3,4,3,4,5,6);
+  await go("camp");
+  assert.equal(trip.ch(bob).encounter.kind,"Goblins");
+  const adjust=await g.request("ref","oddWorld",{cid,op:"adjust",id:bob.id,number:1});
+  assert.ok(adjust.ok,adjust.error);
+  await publish();
+  await desktop.locator("[data-w-parley]:enabled").waitFor();
+  const balance=trip.ch(bob).coins.gp;
+  g.setDice(4,4);
+  await desktop.locator("[data-w-parley]").click();
+  await desktop.locator("[data-w-parley]").waitFor({state:"hidden"});
+  await publish();
+  await desktop.locator("[data-w-passage]").waitFor();
+  await phone.locator("[data-w-passage]").waitFor();
+  assert.ok(await phone.locator("[data-w-passage]").isDisabled());
+  assert.match(await desktop.locator("[data-w-passage]").innerText(),/10 gp/);
+  await desktop.locator("[data-w-passage]").click();
+  await desktop.locator("[data-w-passage]").waitFor({state:"hidden"});
+  await publish();
+  assert.equal(trip.ch(bob).coins.gp,balance-10);
+  assert.equal(trip.ch(trip.ann).encounter,null);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → aftermath → dungeon and wilderness cameras → party follow → town → reload",
+    "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → automatic round → aftermath → dungeon and wilderness cameras → party follow → town → reload → negotiated passage",
   );
 } finally {
   if (errors.length) console.error(errors);

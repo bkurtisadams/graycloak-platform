@@ -1,3 +1,4 @@
+import { chase, disposition, negotiate, passageTerms } from "./meeting.mjs";
 import { restoreDefenders } from "./aftermath.mjs";
 // odd/functions/delve-service.mjs — pass 18 (Nov 2026): exploring the dungeon levels, the players' side.
 //
@@ -233,7 +234,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       const forcers = (state.forcers ?? []).filter((id) => pt.members.some((c) => c.id === id)), wasted = rolled === "monsters" && forcers.length > 0 && forcers.length >= pt.members.length;
       const surprise = wasted ? null : rolled;
       const sight = U.sightingFeet(rng, surprise === "party"), feetOff = room ? Math.min(sight, Math.max(room.w, room.h) * 10) : sight;
-      const e = clean({ underground: true, lid, type: source, kind: monster.name, monsterKey: m?.key ?? monster.key ?? null, number, max: number, feet: feetOff, yards: null, surprise,
+      const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, monsterKey: m?.key ?? monster.key ?? null, number, max: number, feet: feetOff, yards: null, surprise,
         forcers: forcers.length ? forcers : null, room: key, turn: state.turn, monsterMove: m?.move?.ground ?? (man && man.cls !== "magic-user" ? 6 : 12), partyMove: rate, where: L.name, day: camp.day ?? 1, choice: null, outcome: null, log: [] });
       say(`${L.name}, turn ${state.turn}: ${who} ${source === "room" ? "came upon" : "met wandering"} ${monster.name} (${number}) at ${feetOff} feet. ${surprise === "party" ? "The party is surprised." : surprise === "monsters" ? "The party surprised them." : wasted ? "They were surprised, but the party was at the door and could not use it." : "Neither side is surprised."}`, null, "meeting");
       return e;
@@ -299,7 +300,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
         if (!ref) return refuse("forbidden", "the number is the referee's option");
         const number = Math.max(0, Math.min(500, Math.trunc(Number(data.number)) || 0));
         if (enc.room) doc.numbers[enc.room] = number;
-        every(() => ({ encounter: { ...enc, number, adjusted: true } })); save();
+        const adjusted = { ...enc, number, adjusted: true };
+        adjusted.terms = passageTerms(adjusted,pt.leader,now());
+        every(() => ({ encounter: adjusted })); save();
         say(`The referee makes it ${number} ${enc.kind}.`, [], "ruling");
         return done({ number });
       }
@@ -316,6 +319,14 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       const noFight = op === "delveStand" && (!enc.fid || camp.live?.fid !== enc.fid);
       if (enc.choice && !ref && !noFight) return refuse("bad-request", `the party already chose to ${enc.choice}`);
       if (op === "delveStand" && enc.fid && camp.live?.fid === enc.fid) return refuse("bad-request", "the fight is on already");
+      if (op === "delveParley" && data.offer != null) {
+        const deal = negotiate(enc,pt.leader,data.offer);
+        if (deal.error) return refuse("bad-request",deal.error);
+        if (enc.room) { doc.peace = { ...(doc.peace ?? {}), [enc.room]: true }; save(); }
+        every(deal.patch);
+        say(deal.text,null,"meeting");
+        return done({outcome:"friendly",reaction:"positive",text:deal.text});
+      }
       if (op === "delveParley" && enc.parleyed) return refuse("bad-request", "the party has hailed them already");
       if (op === "delveStand") {
         const fid = toBlows(st, enc);
@@ -326,10 +337,10 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       }
       if (op === "delveParley") {
         const m = monsterOf({ key: enc.monsterKey, name: enc.kind });
-        const r = rules.encounterReaction({ intelligence: m?.mind?.intelligence ?? (npcOf({ name: enc.kind }) ? "intelligent" : "average"), surprisedParty: enc.surprise === "party", monsterSurprised: enc.surprise === "monsters", distanceFeet: enc.feet ?? 60 }, () => (rollDie(6) - 0.5) / 6);
+        const r = rules.encounterReaction(disposition(enc, m?.mind?.intelligence ?? (npcOf({ name: enc.kind }) ? "intelligent" : "unknown")), () => (rollDie(6) - 0.5) / 6);
         const text = r.rolled ? `2d6 = ${r.dice.join("+")}${r.mods?.total ? ` ${r.mods.total > 0 ? "+" : ""}${r.mods.total}` : ""} = ${r.total}: ${r.result}` : `no roll: ${r.why}`;
         const reaction = { result: r.result, total: r.total ?? null, dice: r.dice ?? null, why: r.why ?? null }, ER = rules.EncounterReaction ?? {};
-        // the game reads the dice itself (Kurt: always): hostile, it is a fight; friendly, they let the party be; between, the party must run or stand
+        // the game reads the dice itself (Kurt: always): hostile, it is a fight; friendly, they let the party be; between, the party may negotiate, run or stand
         if (r.result === ER.NEGATIVE) {
           const fid = toBlows(st, enc);
           every(() => ({ encounter: { ...enc, choice: "parley", outcome: fid ? "attacked" : "parley", reaction, fid } }));
@@ -342,9 +353,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
           say(`${who} hail${solo} the ${enc.kind}. Reaction ${text}. They let the party be.`, null, "meeting");
           return done({ outcome: "friendly", reaction: r.result, text: `${text}. They let the party be.` });
         }
-        every(() => ({ encounter: { ...enc, parleyed: true, reaction } }));
-        say(`${who} hail${solo} the ${enc.kind}. Reaction ${text}. They stand wary: the party must run or stand.`, null, "meeting");
-        return done({ outcome: "wary", reaction: r.result, text: `${text}. They stand wary: run, or stand.` });
+        const wary = { ...enc, parleyed: true, reaction };
+        wary.terms = passageTerms(wary,pt.leader,now());
+        every(() => ({ encounter: wary }));
+        say(`${who} hail${solo} the ${enc.kind}. Reaction ${text}. They stand wary.${wary.terms ? " They will accept "+wary.terms.gp+" gp for passage." : ""}`, null, "meeting");
+        return done({ outcome: "wary", reaction: r.result, text: `${text}. They stand wary.` });
       }
       // evade: Book III, Avoiding Monsters
       if (!U.mayAvoid({ monstersSurprisedParty: enc.surprise === "party", feet: enc.feet ?? Infinity, monstersSurprised: enc.surprise === "monsters" })) {
@@ -353,12 +366,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
         say(`${who} ${solo ? "was" : "were"} surprised within ${U.NO_AVOID_FEET} feet of the ${enc.kind}: there is no getting away. ${fid ? `The fight is on.${crowd}` : waits()}`, null, "meeting");
         return done({ outcome: "caught", fid });
       }
-      const f = D.flightRoute(L, st.trail.map(([x, y]) => ({ x, y })), at, D.turnFeet(rate, { flight: true }) / D.SQUARE_FEET), lines = [];
-      let shaken = false;
-      for (const past of f.breaks) { const roll = d6(), on = U.pursuitContinues(roll, { past }); lines.push(`Past a ${past === "secret" ? "secret door" : past}: ${roll}, ${on ? "they keep on" : "they give up"}.`); if (!on) { shaken = true; break; } }
-      const caught = !shaken && (!f.route.length || (enc.monsterMove ?? 12) >= rate);
-      if (!shaken) lines.push(!f.route.length ? "Nowhere known to run." : caught ? `They are as fast as the party (${enc.monsterMove}" against ${rate}").` : `The party is faster (${rate}" against ${enc.monsterMove}") and draws out of sight.`);
-      const cut = st.trail.length - f.route.length - (f.route.length && st.trail.at(-1)?.[0] === at.x && st.trail.at(-1)?.[1] === at.y ? 1 : 0);
+      const trail=st.trail.map(([x,y])=>({x,y}));
+      const flight=D.flightRoute(L,trail,at,D.turnFeet(rate,{flight:true})/D.SQUARE_FEET);
+      const f=chase(flight.route,at,enc,rate,D,U,L,d6);
+      const {caught,lines}=f;
+      const cut=trail.length-f.route.length-(trail.at(-1)?.x===at.x && trail.at(-1)?.y===at.y ? 1 : 0);
       const next = { ...st, x: f.end.x, y: f.end.y, turn: st.turn + 1, spent: 0, sinceRest: st.sinceRest + 1, fled: true, rested: 0, viaDoor: false, trail: [...st.trail.slice(0, Math.max(0, cut)), [f.end.x, f.end.y]].slice(-TRAIL) };
       const fid = caught ? toBlows(next, { ...enc, feet: 10, room: null }) : null;
       setParty(pt, next, () => (caught ? { encounter: { ...enc, choice: "evade", outcome: "caught", feet: 10, fid, log: lines } } : { encounter: null, lastEncounter: { ...enc, choice: "evade", outcome: "escaped", log: lines } }));

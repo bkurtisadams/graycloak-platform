@@ -577,3 +577,43 @@ test("the world bible's places (6 Dec 2026): the hamlets are on the map; a rumou
   const r = await g.call("bob", { op: "rumour", id }); assert.equal(r.ok, true, r.error); assert.match(r.text, /Sceatha/);
   assert.equal(known()["2,-5"].place, "Sceatha's lair", "the rumour names the place, hidden or not"); assert.ok(known()["2,-5"].rumoured);
 });
+
+test("O8: a cautious band accepts only the server quote, once, from the leader", async () => {
+  const g=game(), id=await brom(g);
+  await walkDay(g,"bob",id,{dir:"NE"},[1],MEET);
+  const path="oddCampaigns/c1/characters/"+id, ch=()=>g.store.docs.get(path);
+  g.store.docs.set(path,{...ch(),coins:{gp:50,sp:7},encounter:{...ch().encounter,number:2}});
+  g.setDice(3,4);
+  const hail=await g.call("bob",{op:"parley",id});
+  assert.equal(hail.outcome,"wary");
+  const offer=ch().encounter.terms;
+  assert.equal(offer.gp,40);
+  assert.equal((await g.call("ann",{op:"parley",id,offer})).ok,false);
+  assert.equal((await g.call("bob",{op:"parley",id,offer:{...offer,gp:1}})).ok,false);
+  assert.equal(ch().coins.gp,50);
+  assert.equal((await g.call("bob",{op:"parley",id,offer})).outcome,"friendly");
+  assert.deepEqual(ch().coins,{gp:10,sp:7});
+  assert.equal(ch().lastEncounter.reaction.total,9);
+  assert.equal((await g.call("bob",{op:"parley",id,offer})).ok,false);
+  assert.equal(ch().coins.gp,10);
+});
+
+test("O8: surprised in woods starts at ten, speed modifiers still apply",()=>{
+  const ev=speed=>rules.wilderness.evasionChance({partySize:3,woods:true,surprise:"monsters",speed}).chance;
+  assert.equal(ev("even"),10);
+  assert.equal(ev("faster"),35);
+  assert.equal(ev("slower"),0);
+});
+
+test("O8: pursuit can exceed three hexes, and a faster pursuer can catch before double speed",async()=>{
+  const g=game({withFights:true}),id=await brom(g);
+  await walkDay(g,"bob",id,{dir:"NE"},[1],MEET);
+  const path="oddCampaigns/c1/characters/"+id, c=g.store.docs.get(path);
+  g.store.docs.set(path,{...c,encounter:{...c.encounter,partyMove:12,monsterMove:15,speed:"even"}});
+  g.setDice(100, 4,99,1, 1,99,1, 4,99,1, 1,99,1, 4,1,6);
+  const ev=await g.call("bob",{op:"evade",id});
+  assert.equal(ev.outcome,"caught",JSON.stringify(ev.log));
+  assert.equal(ev.restOwed,2.5);
+  assert.deepEqual(ev.end,{q:2,r:-1});
+  assert.deepEqual(g.store.docs.get("oddCampaigns/c1/fights/"+ev.fid).wild.hex,ev.end);
+});

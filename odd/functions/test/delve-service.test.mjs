@@ -704,3 +704,35 @@ test("a slain member stays recoverable without appearing on the map or slowing t
   const packs=await g.call("bob",{op:"fallen",id});
   assert.equal(packs.bodies[0].id,doran);
 });
+
+test("O8: wary dungeon passage preserves dice and cannot take unaffordable gold",async()=>{
+  const g=await game(),id=await g.make("bob","Brom");
+  await down(g,id);
+  const path=g.p.character(id);
+  const enc={underground:true,lid:"fosscraig-1",kind:"Goblins",monsterKey:"goblin",number:2,feet:30,surprise:null};
+  g.store.docs.set(path,{...g.ch(id),coins:{gp:19},encounter:enc});
+  g.setDice(4,4);
+  const r=await g.call("bob",{op:"delveParley",id});
+  assert.equal(r.outcome,"wary");
+  const offer=r.delve.parties[0].meeting.terms;
+  assert.equal(offer.gp,20);
+  assert.equal((await g.call("bob",{op:"delveParley",id,offer})).ok,false);
+  assert.equal(g.ch(id).coins.gp,19);
+  g.store.docs.set(path,{...g.ch(id),coins:{gp:20}});
+  const paid=await g.call("bob",{op:"delveParley",id,offer});
+  assert.equal(paid.outcome,"friendly");
+  assert.equal(g.ch(id).coins.gp,0);
+  assert.deepEqual(g.ch(id).lastEncounter.reaction.dice,[4,4]);
+  assert.equal(paid.delve.parties[0].meeting,null);
+});
+
+test("O8: the pursuit leash is over 90 feet, and a pursuer can catch before a corner",async()=>{
+  const {chase}=await import("../meeting.mjs");
+  const at={x:4,y:1},path=[{x:3,y:1},{x:2,y:1},{x:1,y:1}];
+  const run=(feet,speed,route=path)=>chase(route,at,{feet,monsterMove:speed},12,rules.delve,rules.underworld,LEVEL(),()=>assert.fail("unexpected obstacle roll"));
+  assert.equal(run(80,6,path.slice(0,2)).caught,true);
+  assert.equal(run(80,6).caught,false);
+  const caught=run(10,24,[path[0],{x:3,y:2}]);
+  assert.equal(caught.caught,true);
+  assert.deepEqual(caught.end,path[0]);
+});

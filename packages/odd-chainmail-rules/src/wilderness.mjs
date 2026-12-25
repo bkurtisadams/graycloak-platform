@@ -228,14 +228,14 @@ const ratioCol = (r) => (r <= 0.25 ? 0 : r <= 0.6 ? 1 : 2);
 /**
  * The chance of evading, 0-100: the party's size against the monsters' share of their possible number (metRatio,
  * 0-1; unknown counts as the middle column); surprise by the party doubles it, surprise by the monsters negates it
- * except in woods (10, plus the woods' 25); woods add 25; a party twice as fast gets 25 more, twice as slow 25 less.
+ * except in woods (10 instead of the usual bonus); woods add 25; a party twice as fast gets 25 more, twice as slow 25 less.
  */
 export function evasionChance({ partySize = 1, metRatio = null, surprise = null, woods = false, speed = "even" } = {}) {
   let base = EVASION[sizeRow(partySize)][metRatio == null ? 1 : ratioCol(metRatio)];
   const notes = [`party of ${partySize}, ${metRatio == null ? "their number unknown" : `they are ${Math.round(metRatio * 100)}% of their possible number`}: ${base}`];
   if (surprise === "party") { base *= 2; notes.push("you surprised them: doubled"); }
   if (surprise === "monsters") { base = woods ? 10 : 0; notes.push(woods ? "they surprised you: 10 in the woods" : "they surprised you: no evading"); }
-  if (woods) { base += 25; notes.push("woods +25"); }
+  if (woods && surprise !== "monsters") { base += 25; notes.push("woods +25"); }
   if (speed === "faster") { base += 25; notes.push("twice as fast +25"); }
   if (speed === "slower") { base -= 25; notes.push("half as fast -25"); }
   return { chance: Math.max(0, Math.min(100, base)), notes };
@@ -448,7 +448,7 @@ function runSelfTests() {
   ok(speedCompare(12, 24) === "slower" && speedCompare(12, 6) === "faster" && speedCompare(12, 18) === "even", "twice as fast or not");
   ok(evasionChance({ partySize: 2, metRatio: 0.5 }).chance === 70 && evasionChance({ partySize: 6, metRatio: 0.1 }).chance === 30 && evasionChance({ partySize: 30, metRatio: 0.9 }).chance === 35, "the evasion table");
   ok(evasionChance({ partySize: 2, metRatio: 0.5, surprise: "party" }).chance === 100 && evasionChance({ partySize: 2, metRatio: 0.5, surprise: "monsters" }).chance === 0, "surprise doubles or negates");
-  ok(evasionChance({ partySize: 2, metRatio: 0.5, surprise: "monsters", woods: true }).chance === 35 && evasionChance({ partySize: 2, metRatio: 0.5, woods: true, speed: "faster" }).chance === 100, "woods 10+25; speed +25");
+  ok(evasionChance({ partySize: 2, metRatio: 0.5, surprise: "monsters", woods: true }).chance === 10 && evasionChance({ partySize: 2, metRatio: 0.5, woods: true, speed: "faster" }).chance === 100, "surprised in woods 10; speed +25");
   ok(evasionChance({ partySize: 1, metRatio: null, speed: "slower" }).chance === 45, "unknown number: the middle column, half as fast -25");
   const ps = pursuitStep({ faster: true, dirD6: 2, catchD100: 40, onD6: 1 }); ok(ps.direction === "NE" && ps.caught && !ps.continues, "a faster monster catches on 50");
   ok(!pursuitStep({ faster: false, dirD6: 1, catchD100: 1, onD6: 2 }).caught && pursuitStep({ faster: false, dirD6: 1, catchD100: 1, onD6: 2 }).continues, "not faster: never caught; pursuit goes on on 1-3");

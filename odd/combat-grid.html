@@ -572,6 +572,13 @@ body.table.lobby #strip, body.table.lobby #subline, body.table.lobby #openSetup,
 .actionbar.docked .abx button.go { min-height: 38px; }
 .phase-submit { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 6px 10px; background: var(--card); border: 1px solid var(--ink); border-radius: 6px; }
 .phase-submit[hidden] { display: none; }
+#autoPanel:not([hidden]) {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 10px;background:var(--card);border-left:4px solid #b7822b;max-height:30dvh;overflow:auto}
+#autoSummary {font:14px/1.35 system-ui;flex:1 1 240px;overflow-wrap:anywhere}
+#autoPanel button,#autoToggle {min-height:42px;padding:4px 9px}
+#autoPanel [hidden],#autoToggle[hidden] {display:none!important}
+#autoPanel>div {display:flex;gap:5px;flex-wrap:wrap}
+#autoToggle[aria-expanded=true] {background:var(--ink);color:white}
+body.table #stage .map-col:has(#autoPanel[data-running=true]:not([hidden])) #actionbar {display:none}
 .phase-submit button { min-height: 40px; flex-shrink: 0; }
 .stage .map-wrap.phase-submit-room { height: min(680px, max(180px, calc(100dvh - var(--phase-map-top, 220px) - 68px))); min-height: 0; }
 @media (min-width: 701px) {
@@ -1150,7 +1157,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
       <button id="prevStep" class="stepnav" hidden>◀ Previous step</button>
       <button id="nextStepBtn" class="stepnav" hidden>Next step ▶</button>
       <button id="fightOn" class="done primary" hidden title="One click for the round: your figures close on the enemy if they are not in contact, keep their orders, and the round resolves">Fight round</button>
-      <button id="fightOut" class="done" hidden title="Keep fighting round after round on the same orders, until someone drops, breaks off or the fight ends">Fight to the end</button>
+      <button id="fightOut" class="done" hidden title="Repeat standing orders for at most five rounds">Up to 5 rounds</button>
       <button id="fightStop" class="done" hidden>Stop</button>
       <button id="undoBtn" class="stepnav" hidden>Undo</button>
       <label class="auto" title="Side B moves by each figure's behaviour profile"><input type="checkbox" id="autoB"> Side B by behaviour</label>
@@ -1196,7 +1203,14 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   </div>
   <div id="phaseSubmit" class="phase-submit" hidden>
     <span id="phaseSubmitFor" role="status" aria-live="polite"></span>
+    <button type="button" id="autoToggle" hidden aria-controls="autoPanel" aria-expanded="false">Auto</button>
     <button type="button" class="primary" id="phaseSubmitButton" aria-describedby="phaseSubmitFor"></button>
+  </div>
+  <div id="autoPanel" hidden>
+    <span id="autoSummary" role="status"></span>
+    <div><button type="button" id="autoRound" class="primary">Finish round</button>
+    <button type="button" id="autoSolo">Up to 5 rounds</button>
+    <button type="button" id="autoCancel">Cancel</button></div>
   </div>
   <div id="phaseConfirmation"></div>
   <div id="roundNote" role="status" hidden></div>
@@ -1320,6 +1334,7 @@ import {
 } from "../packages/odd-chainmail-rules/index.js";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
+import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance } from "./exploration-ui.mjs?v=1.1038.05";
 import { connectOnline } from "./online.mjs";
@@ -1866,6 +1881,7 @@ async function sendTracked(action, api) {
   }
 }
 function sendOnline(action) {
+  if (online.auto) stopAuto("Manual control resumed.");
   const api = online.api;
   if (!api?.fight) return { ok: false, error: "No online fight is open." };
   renderOnlineNote("Sending\u2026");
@@ -1964,6 +1980,7 @@ function recoverConnection() {
   showConnection();
 }
 function tableProblem(message) {
+  stopAuto("Connection lost. Review the board.");
   connection.message=message;
   connection.tableLost=true;
   online.api?.pauseCampaign(true);
@@ -1974,6 +1991,7 @@ function tableProblem(message) {
 }
 function tableConnection(ok) {
   if (!ok) {
+    stopAuto("Connection lost. Review the board.");
     if (!connection.tableLost) online.api?.pauseCampaign(true);
     connection.tableLost=true;
   } else if (connection.tableLost) {
@@ -1990,6 +2008,7 @@ function tableConnection(ok) {
 $("#connectionNotice button").onclick=recoverConnection;
 window.addEventListener("offline",()=>{
   if (!online.on) return;
+  stopAuto("Connection lost. Review the board.");
   if (TABLE) { connection.tableLost=true; online.api?.pauseCampaign(true); }
   else online.api?.pauseFight();
   showConnection();
@@ -2254,6 +2273,10 @@ function leaveFight() {
   $("#roundNote").hidden = $("#mercy").hidden = true;
   const returnTo = returnScene(online.api.fight.fid,myFigs()) ?? refereeDelveReturn(PLAYER, online.header, state, lobby.view, myFigs());
   online.api.closeFight();
+  online.auto=null;
+  online.autoPreview=null;
+  online.autoMessage="";
+  $("#autoPanel").hidden=true;
   online.phaseSync=null;
   if (trackerFloating()) setTrackerFloating(false, false);
   if (returnTo) {
@@ -2665,9 +2688,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml(villageEnv
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.05";
+const BUILD = "v1.1038.07";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.05";
+const SERVER_NEEDED = "v1.1038.07";
 const buildNo = (s) => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(s ?? ""); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3]) : 0; };
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
@@ -3133,10 +3156,21 @@ const aboutN = (n) => (n == null ? "unknown" : n === 1 ? "one" : n <= 3 ? `${n}`
 function encounterFacts(e) {
   return `<div class="w-fact"><span>sighted at</span><b>${esc(String(e.yards ?? "?"))} yards</b><span>how many</span><b>${esc(aboutN(e.number))}${e.adjusted ? " (the referee's say)" : ""}</b><span>surprise</span><b>${e.surprise === "monsters" ? "they have the drop on you" : e.surprise === "party" ? "they haven't seen you" : "neither side"}</b><span>their speed</span><b>${e.speed === "slower" ? "faster than you" : e.speed === "faster" ? "slower than you" : "much as yours"}</b></div>`;
 }
+function passageHtml(e,disabled,below=false) {
+  const r=e.reaction, t=e.terms, payer=t && charOf(t.payer);
+  const dice=r?.dice?.length ? r.dice.join(" + ")+" = "+r.total : r?.total ?? "";
+  const label=`Reaction ${esc(String(dice))} · Wary`;
+  if (!t) return `<div class="dv-facts">${label}. No deal. Flee or fight.</div>`;
+  const poor=payer && (payer.coins?.gp ?? 0)<t.gp;
+  const button=below ? 'data-dv="passage"' : "data-w-passage";
+  return `<div class="dv-facts">${label}. ${esc(payer?.name ?? "The leader")} can pay for passage (+${t.bonus} to 9).
+    <button type="button" ${button} ${disabled || poor ? "disabled" : ""}>Pay ${t.gp} gp</button>
+    ${poor ? "Not enough gold." : ""}</div>`;
+}
 function encounterPromptHtml(c, uid, hex) {
-  const e = c.encounter ?? {}, k = hexKeyOf(c);
-  const party = table.chars.filter((x) => x.status === "ready" && x.doing === "encounter" && hexKeyOf(x) === k), mine = party.filter((x) => rs.levelOf(x, uid) >= rs.OWNERSHIP.OWNER);
-  const head = `<h3>At day's end: ${esc(e.band ? `a ${e.kind} and his men` : e.kind ?? "something")} <small>${esc(e.type ?? "")} \u00b7 ${esc(e.terrain ?? hex.t)} \u00b7 day ${e.day ?? c.day}</small></h3>${encounterFacts(e)}${e.band ? `<div class="note">A ${esc(rs.CLASS_LABEL[e.band.leader.cls] ?? "")} of rank with ${e.band.men.length} armed men${e.band.mounted ? " on horseback" : ""}.</div>` : ""}`;
+  const e = c.encounter ?? {};
+  const party = partyFor(c.id)?.members.filter(m=>m.doing==="encounter") ?? [c];
+  const head = `${world.error ? `<div role="alert">${esc(world.error)}</div>` : ""}<h3>At day's end: ${esc(e.band ? `a ${e.kind} and his men` : e.kind ?? "something")} <small>${esc(e.type ?? "")} \u00b7 ${esc(e.terrain ?? hex.t)} \u00b7 day ${e.day ?? c.day}</small></h3>${encounterFacts(e)}${e.band ? `<div class="note">A ${esc(rs.CLASS_LABEL[e.band.leader.cls] ?? "")} of rank with ${e.band.men.length} armed men${e.band.mounted ? " on horseback" : ""}.</div>` : ""}`;
   const reacted = e.reaction ? ` Reaction: <b>${esc(e.reaction.result ?? "")}</b>${e.reaction.total != null ? ` (${e.reaction.total})` : e.reaction.why ? ` (${esc(e.reaction.why)})` : ""}.` : "";
   const cannot = !partyFor(c.id)?.walks;
   if (e.choice) {
@@ -3157,7 +3191,7 @@ function encounterPromptHtml(c, uid, hex) {
   const refTools = PLAYER ? "" : `<details class="note"><summary>Referee options</summary><div class="row"><button data-w-adjust="${esc(c.id)}">How many come</button><button data-w-resolve="${esc(c.id)}">Let them go on</button></div></details>`;
   return `${head}
     <div class="w-act"><h4>Evade</h4><div class="note">${evasion} A pursuit runs in a random direction and costs half a day’s rest per hex.</div><details class="note"><summary>Evasion modifiers</summary>${esc(ev.notes.join("; "))}</details><div class="row"><button class="done" data-w-evade ${cannot || world.busy ? "disabled" : ""}>${ev.chance > 0 ? "Slip away" : "Run for it"}</button></div></div>
-    ${e.parleyed ? `<div class="w-act"><h4>Parley</h4><div class="note">You hailed them.${reacted} They stand wary: run, or stand.</div></div>` : `<div class="w-act"><h4>Parley</h4><div class="note">Hail them: the reaction roll (2d6) says what they do. Hostile, they attack; friendly, they let you go on; between, they stand wary.</div><div class="row"><button data-w-parley ${cannot || world.busy ? "disabled" : ""}>Hail them</button></div></div>`}
+    ${e.parleyed ? `<div class="w-act"><h4>Parley</h4>${passageHtml(e,cannot || world.busy)}</div>` : e.canTalk===false ? '<div class="note">They will not negotiate. Flee or fight.</div>' : `<div class="w-act"><h4>Parley</h4><div class="note">2d6 · 2–5 attack, 6–8 wary, 9–12 safe passage.</div><div class="row"><button data-w-parley ${cannot || world.busy ? "disabled" : ""}>Hail them</button></div></div>`}
     <div class="w-act"><h4>Stand</h4><div class="note">The fight opens at once, with you on side A and them at this distance.</div><div class="row"><button class="red" data-w-stand ${cannot || world.busy ? "disabled" : ""}>Stand and fight</button></div></div>
     ${cannot ? `<div class="note">The party's leader answers for it; you're watching.</div>` : ""}${refTools}`;
 }
@@ -3308,6 +3342,11 @@ function bindHexMap(el, c, uid) {
   const met = sp?.encounter ? sp.members.map((m) => charOf(m.id)).find((x) => x?.doing === "encounter") : null;
   if (met) {
     el.querySelector("[data-w-evade]")?.addEventListener("click", async () => { const r = await worldOp("evade", { id: met.id }); if (r.ok) world.msg = r.outcome === "evaded" ? `Slipped away (${r.roll} against ${r.chance}).` : r.outcome === "escaped" ? `They chased you and gave up; half a day's rest owed for each hex run (${r.restOwed}).` : `They caught you. The referee opens the fight.`; renderLobbyStage(); });
+    el.querySelector("[data-w-passage]")?.addEventListener("click",async()=>{
+      const r=await worldOp("parley",{id:met.id,offer:met.encounter.terms});
+      if(r.ok) world.msg=r.text;
+      renderLobbyStage();
+    });
     el.querySelector("[data-w-parley]")?.addEventListener("click", async () => { const r = await worldOp("parley", { id: met.id }); if (r.ok) world.msg = `You hailed them: ${r.text}.`; renderLobbyStage(); });
     el.querySelector("[data-w-stand]")?.addEventListener("click", async () => { const r = await worldOp("stand", { id: met.id }); if (r.ok) world.msg = r.fid ? "You stand. The fight is on." : PLAYER ? "You stand, but the fight couldn't be opened: the referee can open it." : "The fight couldn't be opened: set it up by hand, or let them go on."; renderLobbyStage(); });
   }
@@ -3536,8 +3575,11 @@ function delveMeetingCard(sp) {
   const mayRun = uw.mayAvoid({ monstersSurprisedParty: m.surprise === "party", feet: m.feet, monstersSurprised: m.surprise === "monsters" });
   return `${start}${head}<div class="dv-choices">
     <button type="button" data-dv="evade" ${mayRun ? `${cannot} title="Back the way you came; they pursue while within 90 feet"` : 'disabled title="Surprised too close to get away"'}><span>Run for it</span><small>${mayRun ? "flee" : "too close"}</small></button>
-    ${m.parleyed ? `<div class="dv-facts">You hailed them. They stand wary: run, or stand.</div>` : `<button type="button" data-dv="parley" ${cannot} title="2d6 reaction: hostile, they attack; friendly, they let you be; between, they stand wary"><span>Hail them</span><small>2d6 reaction</small></button>`}
+    ${m.parleyed ? passageHtml(m,!!cannot,true) : !mayRun || m.canTalk===false ? '<div class="dv-facts">No chance to negotiate.</div>' : `<button type="button" data-dv="parley" ${cannot}><span>Hail them</span><small>2d6 reaction</small></button>`}
     <button type="button" class="red" data-dv="stand" title="The fight opens on this part of the level; the game runs the monsters." ${cannot}><span>Stand and fight</span><small>the fight opens</small></button></div>
+    <div class="dv-facts">${!mayRun ? "Surprised within 20 ft. Stand and fight." : "Flee along your trail. A chase doubles the next rest."}
+    ${mayRun && !m.parleyed && m.canTalk!==false ? "2d6 · 2–5 attack, 6–8 wary, 9–12 safe passage." : ""}</div>
+    ${delve.error ? `<div role="alert">${esc(delve.error)}</div>` : ""}
     ${sp.walks ? "" : `<div class="dv-facts">Waiting on ${esc(lead.name)}, who leads.</div>`}${refTools}${end}`;
 }
 /** What the party stands beside: doors to listen at or force, the stairs out. */
@@ -3697,6 +3739,7 @@ function bindDelve(el, V, sp, reach) {
       await loadWorld(true);
     },
     evade: async () => { const r = await delveOp("delveEvade", { id: sp.id }); if (r.ok) { delve.msg = r.outcome === "escaped" ? ["The party got away.", ...(r.log ?? []), "The next rest takes two turns."].join(" ") : `Caught. ${(r.log ?? []).join(" ")}`; renderLobbyStage(); } },
+    passage: () => delveOp("delveParley",{id:sp.id,offer:sp.meeting.terms}),
     parley: () => delveOp("delveParley", { id: sp.id }), stand: () => delveOp("delveStand", { id: sp.id }),
     adjust: () => delveOp("delveAdjust", { id: sp.id, number: Number($("#dvNum")?.value ?? 1) }),
     pass: () => delveOp("delveResolve", { id: sp.id }), cleared: () => delveOp("delveResolve", { id: sp.id, cleared: true }),
@@ -3951,7 +3994,7 @@ async function openOnline(cid, fid) {
   }
   followGame(cid, fid);
   online.phaseSync = { pending: 0, rev: 0 };
-  $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true; online.header = null; online.lastStep = null; online.auto = null; online.electSent = null;
+  $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true; online.header = null; online.lastStep = null; online.auto = null; online.autoPreview=null; online.autoMessage=""; online.electSent = null;
   // the log names figures from the fight's own list: entries that come in before the first view wait for it (on a reload the page still holds its sample figures)
   online.viewed = false; online.early = []; online.actFor = new Set();
   const entry = (e) => {
@@ -4177,19 +4220,40 @@ function sendReady(ids, opts = {}) {
   const figs = ids.map(byId).filter(Boolean);
   return doAll([...(opts.before ?? []), ...(isOrders() ? targetItems(figs) : []), { action: { type: "ready", ids } }], opts);
 }
-/** Why Fight on can't run this page's figures as they stand: each must have an order that does something or be idle on purpose, and one must be fighting. "" when it can. */
-function autoBlock() {
-  if (online.header?.aftermath || mineUp().some(f=>dangerArea(f)?.allies.length || (byId(f.target) && helpless(byId(f.target))))) return "Review allies at risk and helpless targets manually.";
-  const bad = mineUp().map((f) => orderCheck(f)).find((c) => c.state === "decide");
-  return bad ? `${bad.text} Give him his order first.` : "";
+function autoBlock(figs=mineUp()) {
+  if (state.cast || state.targetPick) return "Finish choosing a target first.";
+  if (online.header?.aftermath || figs.some(f=>dangerArea(f)?.allies.length || (byId(f.target) && helpless(byId(f.target)))))
+    return "Review allies at risk and helpless targets manually.";
+  const bad = figs.map(orderCheck).find(c=>c.state==="decide");
+  return bad?.text ?? "";
 }
-function stopAuto(why = "") { if (!online.auto) return; online.auto = null; if (why) $("#dragInfo").textContent = why; renderAutoButtons(); }
-function startAuto(mode) { online.auto = { mode, round: state.round, up: mineUp().length, sent: "", retried: "" }; driveAuto(); renderAutoButtons(); }
-/** A refused command under Fight on. Stale: the fight moved first, so nothing of ours ran; look again once and resend if it still applies. Anything else stops the run and says why. */
-function autoRefused(key, res, why) {
-  const a = online.auto; if (!a) return;
-  if (res.code === "stale" && a.retried !== key) { a.retried = key; a.sent = ""; setTimeout(driveAuto, 600); return; }
-  stopAuto(`Stopped: ${res.code === "stale" ? "the fight moved on twice under the same command; look at it and go on by hand." : why}`);
+function autoRisk(figs,close) {
+  if (close.some(c=>helpless(byId(c.targetId)))) return "Choose a conscious target.";
+  return autoBlock(figs);
+}
+const outstanding=()=>myFigs().filter(f=>needsReady(f) && !isReadyFig(f));
+function stopAuto(why="") {
+  if (!online.auto) return;
+  online.auto=null;
+  online.autoMessage=why;
+  if (why) $("#dragInfo").textContent=why;
+  renderAutoButtons();
+  renderPhaseSubmit();
+}
+function startAuto(mode) {
+  const fight=online.api?.fight;
+  if (!fight || online.auto || phaseUpdatePending() || connection.tableLost || state.phase!=="fight") return;
+  if (mode==="out" && !aloneInFight()) return;
+  if (TABLE && (!PLAYER || !outstanding().length || !tableHandoff() || $("#phaseConfirmation").childElementCount)) return;
+  online.autoPreview=null;
+  online.autoMessage="";
+  online.auto=beginRun(fight.fid,state.round,mineUp().map(f=>f.id),mode);
+  renderPhaseSubmit();
+  renderAutoButtons();
+  driveAuto();
+}
+function autoRefused(run,res,why) {
+  if (online.auto===run) stopAuto("Paused. "+why);
 }
 const mayCallHere = () => mayElectHere() && (PLAYER || refPlaysUid(rd.callerOf(state, state.init.winner)));
 /** The standing election (a setting): always first or always last, sent once a round when the call is this page's. */
@@ -4202,39 +4266,88 @@ function electByPref() {
   const key = `${state.round}:elect`; if (online.electSent === key) return; online.electSent = key;
   sendOnline({ type: "elect", side: state.init.winner, choice: electPref() === "last" ? "counter" : "move" });
 }
-/** One step of the round for this page's figures: the election (asked, unless the setting answers it), then Ready on each step, once per step. */
-function driveAuto() {
-  if (online.api?.fight?.ready === false || connection.tableLost) return;
-  const a = online.auto; if (!a) return;
-  if (!online.on || state.phase !== "fight") { stopAuto(); return; }
-  if (online.header?.aftermath) { stopAuto("All remaining enemies are helpless. Choose how to proceed."); return; }
-  if (state.round !== a.round) {
-    if (a.mode !== "out") { stopAuto(); return; }
-    if (mineUp().length < a.up) { stopAuto("Stopped: one of yours is down."); return; }
-    a.round = state.round;
+async function driveAuto() {
+  const run=online.auto;
+  if (!run || run.busy || phaseUpdatePending() || connection.tableLost) return;
+  if (!online.on || state.phase!=="fight") return stopAuto();
+  const fid=online.api?.fight?.fid;
+  const reason=runBoundary(run,{fid,round:state.round,ids:mineUp().map(f=>f.id),
+    solo:aloneInFight(),aftermath:online.header?.aftermath});
+  if (reason) {
+    stopAuto(reason==="Round complete."?"":reason);
+    if (state.step==="elect") electByPref();
+    return;
   }
-  const key = `${state.round}:${state.step}`; if (a.sent === key) return;
-  if (state.step === "elect") {
+  const figs=outstanding(), ids=figs.map(f=>f.id);
+  let election;
+  if (state.step==="elect") {
     if (!mayCallHere()) return;
-    if (electPref() === "ask") { $("#dragInfo").textContent = "Your side won the initiative: move first or last? The fight goes on when you choose."; return; }
-    a.sent = key; doAll([{ action: { type: "elect", side: state.init.winner, choice: electPref() === "last" ? "counter" : "move" } }], { auto: key }); return;
-  }
-  if (state.step.startsWith("move-") || state.step === "orders") {
-    const ids = myFigs().filter((f) => needsReady(f) && !isReadyFig(f)).map((f) => f.id); if (!ids.length) return;
-    const why = autoBlock(); if (why) { stopAuto(`Stopped: ${why}`); if (isOrders()) markReady(ids); return; }
-    a.sent = key; document.querySelector(".lastready")?.remove();
-    // before contact: each of ours on a melee order closes on his target, or the nearest enemy (Kurt, Dec 2026)
-    const before = isOrders() ? [] : ap.closeOrders(state, ids).map((c) => ({ action: { type: "close-on", id: c.id, targetId: c.targetId, charge: false }, soft: true }));
-    sendReady(ids, { auto: key, before });
+    if (electPref()==="ask") return stopAuto("Choose whether to move first or last.");
+    election={type:"elect",side:state.init.winner,choice:electPref()==="last"?"counter":"move"};
+  } else if (!movingSide() && !isOrders()) return;
+  const close=movingSide()?ap.closeOrders(state,ids).map(c=>({type:"close-on",...c,charge:false})):[];
+  const risk=autoRisk(figs,close);
+  const targets=isOrders()?targetItems(figs).map(item=>item.action):[];
+  const command=nextCommand({round:state.round,step:state.step,ids,election,close,targets,risk},run.sent);
+  if (command.pause) return stopAuto(command.pause);
+  if (command.wait) return;
+  try {
+    const result=await sendOnce(run,command,action=>doAll([{action}],{auto:run}));
+    if (online.auto!==run) return;
+    if (!result?.ok) return stopAuto("Review the battlefield before continuing.");
+    // The ready callback can run before sendTracked releases its pending flag.
+    // Yield between commands so Stop can cancel the rest of the run.
+    if (state.phase!=="fight" || state.round>run.last || online.header?.aftermath) return driveAuto();
+    setTimeout(()=>{ if(online.auto===run) driveAuto(); },180);
+  } catch (error) {
+    if (online.auto===run) stopAuto("Automatic combat paused. "+error.message);
   }
 }
+function renderProcedure(active,figure,warn) {
+  const toggle=$("#autoToggle"), panel=$("#autoPanel"), run=online.auto;
+  const fight=online.api?.fight;
+  const available=!!(active && PLAYER && figure && !warn && !online.header?.aftermath);
+  const key=[fight?.fid,state.round,state.step,state.rev].join(":");
+  if (!available || online.autoPreview!==key) online.autoPreview=null;
+  const preview=!!online.autoPreview;
+  toggle.hidden=!available || !!run;
+  toggle.disabled=phaseUpdatePending() || connection.tableLost;
+  toggle.setAttribute("aria-expanded",String(preview));
+  toggle.onclick=()=>{ online.autoPreview=preview?null:key; online.autoMessage=""; renderPhaseSubmit(); };
+  panel.hidden=!(PLAYER && TABLE && fight && state.phase==="fight" && (preview || run || online.autoMessage));
+  panel.dataset.running=String(!!run || preview);
+  if(panel.hidden)return;
+  const figs=outstanding();
+
+  const names=figs.map(f=>f.name).join(", ");
+  const close=preview && movingSide()?ap.closeOrders(state,figs.map(f=>f.id)):[];
+  const why=preview?autoRisk(figs,close):"";
+  const moves=close.map(c=>byId(c.id).name+" → "+byId(c.targetId).name).join(", ");
+  const assignments=preview && isOrders()?targetItems(figs).map(({action})=>byId(action.id).name+" → "+byId(action.target).name).join(", "):"";
+  const summary=preview ? why || (moves?"Close in: "+moves+". ":"")+
+    (assignments?"Target: "+assignments+". ":"")+
+    "Use standing orders for "+names+". Pause for decisions." :
+    run ? "Auto · Round "+state.round+" · "+(phaseUpdatePending()?"Updating…":figs.length?names:"Waiting for other turns") : online.autoMessage;
+  if($("#autoSummary").textContent!==summary) $("#autoSummary").textContent=summary;
+  $("#autoRound").hidden=!preview || !!why;
+  $("#autoSolo").hidden=!preview || !!why || !aloneInFight();
+  $("#autoRound").disabled=$("#autoSolo").disabled=toggle.disabled;
+  $("#autoCancel").textContent=run?"Stop":preview?"Cancel":"Dismiss";
+}
+$("#autoRound").onclick=()=>startAuto("round");
+$("#autoSolo").onclick=()=>startAuto("out");
+$("#autoCancel").onclick=()=>{
+  stopAuto();
+  online.autoMessage="";online.autoPreview=null;
+  renderPhaseSubmit();
+};
 function renderAutoButtons() {
   if (state.phase !== "fight") standIds.clear();
   const on = !!online.auto, base = online.on && state.phase === "fight" && !on && (state.step !== "elect" || mayElectHere()) && (state.step === "elect" || myFigs().some((f) => needsReady(f) && !isReadyFig(f)));
   const why = base ? autoBlock() : "", none = /^none of yours/.test(why), can = base && !why;
   for (const b of [$("#fightOn"), $("#fightOut")]) { b.dataset.tip ??= b.title; b.disabled = base && !!why; b.title = why && !none ? `Not yet: ${why}` : b.dataset.tip; }
   $("#fightOn").hidden = !base || none; $("#fightOut").hidden = !base || none || !aloneInFight();
-  $("#fightStop").hidden = !on || online.auto.mode !== "out";
+  $("#fightStop").hidden = !on;
   $("#step").classList.toggle("primary", !can && !on);
   const bar = $("#actionbar"); if (bar && !bar.hidden && bar.querySelector("[data-proxy]")) drawActionBar();
 }
@@ -4471,6 +4584,7 @@ function renderPhaseSubmit() {
     confirmation.replaceChildren();
     confirmation.dataset.phase = key;
   }
+  renderProcedure(active,figure,confirmation.childElementCount>0);
   dock.hidden = !active;
   const map = $("#wrap");
   map.classList.toggle("phase-submit-room", !!active);
@@ -4491,11 +4605,11 @@ function renderPhaseSubmit() {
     info.dataset.text = label + hint;
     info.innerHTML = `<b>${esc(label)}</b><small>${esc(hint)}</small>`;
   }
-  button.hidden = !figure || warn;
+  button.hidden = !figure || warn || !!online.auto || !!online.autoPreview;
   button.textContent = plan.select ? (mobile?.select || "Select") : decision?.[0] ?? phaseSubmitLabel();
   button.disabled = pending || warn || !figure || (!!state.cast && !state.cast.aim);
   button.onclick = () => {
-    if (!figure || phaseUpdatePending() || !tableHandoff() || currentTurn().actor?.id !== figure.id) return;
+    if (online.auto || online.autoPreview || !figure || phaseUpdatePending() || !tableHandoff() || currentTurn().actor?.id !== figure.id) return;
     if (state.cast && !plan.select) { if (state.cast.fid===figure.id && state.cast.aim) confirmCast(); return; }
     if (plan.select || state.selected !== figure.id) {
       setGroup([figure.id]); ensureVisible(byId(figure.id)); if (phoneTracker()) pingFig(byId(figure.id)); return;
@@ -5676,10 +5790,9 @@ const numWord = (n) => NUM_WORD[n] ?? String(n);
 const theName = (t) => (t.kind === "monster" && !t.charId && !/\d$/.test(t.name) ? `the ${t.name}` : t.name);
 /** The run buttons, drawn in the card: each stands for the control of the same id (kept out of sight in the strip) and clicks it. */
 function runGroupHtml(label) {
-  if (TABLE && online.api?.fight) return PLAYER && !$("#fightStop").hidden
-    ? '<button type="button" data-proxy="fightStop">Stop automatic combat</button>' : "";
+  if (TABLE && online.api?.fight) return "";
   const b = (id, text) => { const o = $(`#${id}`); return o.hidden ? "" : `<button type="button" data-proxy="${id}"${o.disabled ? " disabled" : ""}${o.title ? ` title="${esc(o.title)}"` : ""}>${text}</button>`; };
-  const run = b("fightOn", "Fight round") + b("fightOut", "Fight to the end") + b("fightStop", "Stop"), inner = run + b("undoBtn", "Undo");
+  const run = b("fightOn", "Fight round") + b("fightOut", "Up to 5 rounds") + b("fightStop", "Stop"), inner = run + b("undoBtn", "Undo");
   return inner ? `${run ? '<div class="abx-div"></div>' : ""}<div class="abx-grp">${run ? `<span>${esc(label)}</span>` : ""}<div>${inner}</div></div>` : "";
 }
 /** The card's one filled button when the selected figure has none of his own: the step's action. */
