@@ -187,6 +187,42 @@ try {
   await phone.locator("#autoCancel").click();
   assert.equal(header().rev, before);
   await phone.locator("#phaseSubmitFor [data-action-scene=combat][data-mode=act]").waitFor();
+  mark("mobile drawer and camera");
+  const frame=()=>phone.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  const checkMobile=async()=>{
+    await frame();
+    const dims=await phone.evaluate(()=>{
+      const box=s=>document.querySelector(s).getBoundingClientRect();
+      return {map:box("#map").height,submit:box("#phaseSubmitButton").bottom,
+        tabs:box("#logpanel").top,width:document.documentElement.scrollWidth,screen:innerWidth,
+        toolbar:box("#drawerToggle").right};
+    });
+
+    assert.ok(dims.map>=100 && dims.submit<=dims.tabs+1 && dims.width<=dims.screen+1 && dims.toolbar<=dims.screen+1,JSON.stringify(dims));
+  };
+  const drawer=phone.locator("#drawerToggle");
+  await drawer.waitFor();
+  await checkMobile();
+  assert.equal(await drawer.getAttribute("aria-expanded"),"false");
+  await drawer.click();
+  await phone.locator("#actionbar").waitFor();
+  await checkMobile();
+  await drawer.click();
+  await phone.locator("#moreTools").click();
+  await phone.locator("#touchTracker").waitFor();
+  await phone.locator("#moreTools").click();
+  await phone.locator("#focusFigure").click();
+  await phone.locator("#fit").click();
+  await phone.setViewportSize({width:844,height:390});
+  await checkMobile();
+  await drawer.click();
+  await checkMobile();
+  await drawer.click();
+  await phone.setViewportSize({width:320,height:640});
+  await checkMobile();
+  await phone.setViewportSize({width:390,height:844});
+  await checkMobile();
+  assert.equal(header().rev,before);
   await phone.locator("#phaseSubmitButton").click();
   await phone.waitForFunction((r) => window.playerApi.fight.rev > r, before);
   await synced(desktop);
@@ -332,6 +368,19 @@ try {
     await scene("aftermath", "#step");
     await desktop.locator("#step").click();
     await scene("delve", "#dvSvg");
+    const expandMap=async selector=>{
+      const toggle=phone.locator(".map-drawer-toggle");
+      const map=phone.locator(selector);
+      await toggle.waitFor();
+      const size=await map.boundingBox();
+      await toggle.click();
+      await frame();
+      assert.ok((await map.boundingBox()).height>size.height);
+      await toggle.click();
+      await frame();
+      assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+    };
+    await expandMap("#dvSvg");
     await camera("#dvSvg", "[data-view=all]", "[data-view=party]", "[data-view=in]");
     mark("dungeon supplies and stairs");
     for (const page of [desktop,phone]) {
@@ -368,6 +417,9 @@ try {
     null,
     { timeout: 3000 },
   );
+  await phone.locator(".map-drawer-toggle").click();
+  await phone.locator("#mapActionPanel").waitFor({state:"hidden"});
+  await phone.locator(".map-drawer-toggle").click();
   await camera("#wHexSvg", "#wFit", "#wCenter", "#wIn");
   assert.equal(await phone.locator("#pbEnter, #pbCamp").count(), 0);
   assert.match(await phone.locator(".pb-day").innerText(), /follow automatically/);

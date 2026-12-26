@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.16">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.16">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.16">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.16">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.17">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.17">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.17">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.17">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.16">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.17">
 </head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -65,7 +65,7 @@
  <div class="map-col">
   <div class="map-wrap" id="wrap"><svg class="map" id="map" role="img" aria-label="Dungeon map with figures"></svg>
     <div class="banner" id="banner" hidden><span class="banner-k" id="bannerK"></span><span id="bannerText"></span><a href="#log" id="bannerLog">Full log</a></div>
-    <div class="mapbar"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="fit" title="Zoom to the figures in the fight (the whole map before a fight)">Fit fight</button><button id="measure" title="Measure a distance: click a start and an end (M)">Measure</button><button id="groupMode" title="Tap figures to add or remove them from the group">Select group</button><button id="showTargets" aria-pressed="false" title="Show every figure's target line (otherwise: the selected figure, the one under the pointer, and chargers)">Show targets</button><button id="miniToggle" aria-pressed="true">Minimap</button><button type="button" id="touchTracker" aria-controls="trackerWindow" aria-expanded="false">Tracker</button></div>
+    <div class="mapbar"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><button id="fit" title="Zoom to the figures in the fight (the whole map before a fight)">Fit fight</button><button type="button" id="focusFigure" class="mobile-tool" aria-label="Focus on selected figure">Focus</button><button type="button" id="moreTools" class="mobile-tool" aria-expanded="false" aria-controls="measure groupMode showTargets miniToggle touchTracker">Tools</button><button type="button" id="drawerToggle" aria-controls="actionbar" hidden>Actions</button><button id="measure" title="Measure a distance: click a start and an end (M)">Measure</button><button id="groupMode" title="Tap figures to add or remove them from the group">Select group</button><button id="showTargets" aria-pressed="false" title="Show every figure's target line (otherwise: the selected figure, the one under the pointer, and chargers)">Show targets</button><button id="miniToggle" aria-pressed="true">Minimap</button><button type="button" id="touchTracker" aria-controls="trackerWindow" aria-expanded="false">Tracker</button></div>
     <div id="battleDoor" hidden></div>
     <details id="mercy" hidden></details>
     <div id="mini" title="Minimap: click to jump"><svg id="miniSvg" aria-label="Minimap"></svg></div>
@@ -204,27 +204,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.16";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.16";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.16";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.16";
+import { esc } from "./ui-text.mjs?v=1.1038.17";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.17";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.17";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.17";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.17";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.09";
-import {openHistory} from "./battle-history.mjs?v=1.1038.16";
+import {openHistory} from "./battle-history.mjs?v=1.1038.17";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.16";
-import { compareBuild } from "./build-version.mjs?v=1.1038.16";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.16";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.17";
+import { compareBuild } from "./build-version.mjs?v=1.1038.17";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.17";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.16";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.17";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.16";
+import * as vg from "./village-ui.mjs?v=1.1038.17";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -279,6 +280,7 @@ const awayUid = (u) => !(table.presence?.[u] && Date.now() - table.presence[u] <
 const refPlaysUid = (c) => c === "referee" || (online.on && !!c && c !== "game" && (online.actFor?.has(c) || awayUid(c)));
 const myFigs = () => state.figures.filter((f) => (PLAYER ? f.mine : refPlaysUid(controllerOfFig(f))));
 const $ = (s, el = document) => el.querySelector(s);
+const syncDrawer=battleDrawer($("#actionbar"),$("#drawerToggle"));
 const byId = (id) => state.figures.find((f) => f.id === id);
 const alive = (f) => f.hp == null || f.hp > 0;
 const GONE = ["fled", "surrendered", "petrified", "swallowed", "gaseous", "withdrew"];
@@ -1556,9 +1558,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.16";
+const BUILD = "v1.1038.17";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.16";
+const SERVER_NEEDED = "v1.1038.17";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2022,6 +2024,7 @@ function renderHexScene(el, c, uid) {
     renderLobbyStage();
     $(".road-ref summary")?.focus();
   });
+  if(sp && !sp.encounter && !journey && !world.busy) mapDrawer(el,".ps-dock:has(.road-body)","travel actions",lobby.view,[sp.id,sp.day,sp.spent,sp.left,sp.walks,sp.mustRest,sp.hex.q,sp.hex.r,world.error]);
   bindHexMap(el, c, uid);
 }
 /** The dock under the map: the selected party's members, the parties standing with it, the day, and Camp. */
@@ -2569,6 +2572,7 @@ function renderDelveStage(el, g, uid) {
       ${sp && !meeting && sp.members.some(m=>m.pack) ? `<button type="button" class="pack-open" ${busy}>Supplies · ${lightStatus(sp)}</button>${packPanel(sp,esc)}` : ""}
       ${formation}${chips}${others}</div></div>`;
   if (detailed) arrangeDelve(el,sp,below,here?.id ?? leadId);
+  if(sp && !meeting && !delve.busy) mapDrawer(el,".dv-dock","dungeon actions",delve,[sp.id,sp.day,sp.turn,sp.left,sp.at.x,sp.at.y,sp.walks,sp.restDue,delve.error]);
   if (delve.marching===sp?.id && el.querySelector(".march-edit")) el.querySelector(".march-edit").open=true;
   bindPartyStrip(el);
   bindDelve(el, V, sp, reach);
@@ -4554,7 +4558,7 @@ $("#tkFold").addEventListener("click", () => foldTracker(!$("#trackerWindow").cl
 if (typeof ResizeObserver === "function") new ResizeObserver(() => {
   if (phoneTracker() || !trackerPrefs.height) fitTracker();
 }).observe($("#wrap"));
-function phoneTracker() { return TABLE && window.matchMedia("(max-width: 700px)").matches; }
+function phoneTracker() { return TABLE && window.matchMedia(compactQuery).matches; }
 $("#touchTracker").onclick=()=>{
   if (trackerFloating()) setTrackerFloating(false,false);
   else setTrackerFloating(true,false);
@@ -4688,7 +4692,7 @@ function needsAgainst(f, t) {
 const abPlace = (() => { try { return JSON.parse(localStorage.getItem("odd-actionbar") || "{}"); } catch { return {}; } })();
 function saveAbPlace() { try { localStorage.setItem("odd-actionbar", JSON.stringify(abPlace)); } catch {} }
 function placeActionBar(el) {
-  const phone = window.matchMedia("(max-width: 700px)").matches;
+  const phone = window.matchMedia(compactQuery).matches;
   el.classList.toggle("mini", !!abPlace.mini && !phone);
   const free = !phone && abPlace.x != null;
   el.classList.toggle("free", free);
@@ -4698,7 +4702,7 @@ function placeActionBar(el) {
   el.style.top = `${Math.max(4, Math.min(H - Math.min(h, H) - 4, abPlace.y))}px`;
 }
 function gripActionBar(el) {
-  if (window.matchMedia("(max-width: 700px)").matches || el.hidden) return;
+  if (window.matchMedia(compactQuery).matches || el.hidden) return;
   const g = document.createElement("div"); g.className = "ab-grip";
   g.innerHTML = `<span class="ab-grip-dots" title="Drag to move the card · double-click to dock it">\u2817\u2817\u2817</span><button type="button" data-ab-fold title="${abPlace.mini ? "Unfold the card" : "Fold the card to a line"}">${abPlace.mini ? "\u25a2" : "\u2013"}</button>${abPlace.x != null ? `<button type="button" data-ab-dock title="Dock the card at the foot of the map">dock</button>` : ""}`;
   el.prepend(g);
@@ -4786,6 +4790,12 @@ function renderActionBar() {
   renderPhaseSubmit();
   if (!$("#sheetWin").hidden) titleSheet();
   const el = $("#actionbar");
+  const compact=phoneTracker() && el.classList.contains("docked") && state.phase==="fight";
+  syncDrawer({
+    available:compact && !el.hidden && !$("#phaseConfirmation").childElementCount && !online.auto,
+    key:JSON.stringify([online.api?.fight?.fid,state.round,state.step,state.selected,!!state.cast]),
+    moving:state.step?.startsWith("move-") && !state.cast && !el.classList.contains("inspecting") && !$("#phaseSubmit").hidden
+  });
   if (el.classList.contains("docked")) { el.classList.remove("mini", "free"); el.style.left = el.style.top = ""; }
   else { gripActionBar(el); placeActionBar(el); }
 }
@@ -4794,7 +4804,7 @@ function drawActionBar() {
   el.classList.toggle("inspecting",!!(f && tableHandoff() && currentTurn().select));
   const pickingTarget = !!targetPicker();
   const docked = TABLE && !!online.api?.fight && state.phase !== "setup";
-  const belowMap = docked || window.matchMedia("(max-width: 700px)").matches;
+  const belowMap = docked || window.matchMedia(compactQuery).matches;
   el.classList.toggle("docked", docked);
   const after = docked ? $("#phaseConfirmation") : wrap;
   if (belowMap && after.nextElementSibling !== el) after.after(el);
@@ -4951,7 +4961,7 @@ function drawActionBar() {
   el.querySelectorAll("[data-ready]").forEach((b) => (b.onclick = () => markReady([Number(b.dataset.ready)], b)));
   el.querySelectorAll("[data-unready]").forEach((b) => (b.onclick = () => runAction({ type: "unready", ids: [Number(b.dataset.unready)] })));
   // desktop order: who | move | actions | target
-  if (window.matchMedia("(min-width: 701px)").matches) { const tEl = el.querySelector(".ab-target"); if (tEl) el.appendChild(tEl); const ft = el.querySelector(":scope > .abx:not(:only-child)"); if (ft) el.appendChild(ft); }
+  if (!window.matchMedia(compactQuery).matches) { const tEl = el.querySelector(".ab-target"); if (tEl) el.appendChild(tEl); const ft = el.querySelector(":scope > .abx:not(:only-child)"); if (ft) el.appendChild(ft); }
   el.querySelector("#abDetails").onclick = (e) => { e.preventDefault(); if (f.charId && charOf(f.charId)) openCharSheet(f.charId); else openDrawer("figure"); };
   el.querySelectorAll("[data-elect]").forEach((b) => (b.onclick = () => elect(b.dataset.elect)));
   el.querySelectorAll("[data-tip]").forEach((t) => { const go = () => { abTip = abTip === t.dataset.tip ? null : t.dataset.tip; drawActionBar(); }; t.onclick = go; t.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; });
@@ -5924,7 +5934,7 @@ $("#miniToggle").onclick=()=>{
   miniPrefs[mode]=!miniPrefs[mode]; syncMini();
 };
 syncMini();
-window.matchMedia("(max-width: 700px)").addEventListener("change",()=>{
+window.matchMedia(compactQuery).addEventListener("change",()=>{
   phonePane(false);syncMini();renderActionBar();renderMap();
 });
 try { const v = localStorage.getItem("odd-empty-click"); if (v) $("#emptyClick").value = v; } catch {}
@@ -5938,6 +5948,7 @@ const {cam,BASE,ZMIN,ZMAX,viewSize,applyView,worldAt,zoomAt,fitBox,fitAll,boxOf}
   wrap, map:$("#map"), miniView:()=>$("#miniView"), columns:W, rows:H, cellSize:PX
 });
 /** Zoom to the figures in the fight, leaving room at the foot for the card (the whole map before a fight). */
+let phoneFit=null;
 function fitFight() {
   const figs = state.figures.filter((f) => f.placed && present(f));
   if (state.phase !== "fight" || !figs.length) { fitAll(); return; }
@@ -5951,6 +5962,7 @@ function fitFight() {
       applyView();
     }
   } else fitBox(x0, y0 - PX, x1, y1 + PX * 5, 2.2);
+  phoneFit=phoneTracker()?{...cam,fid:online.api?.fight?.fid}:null;
 }
 let fitSeen = null;
 /** Once for each fight this page comes to (opened here, or reopened): fit the map to it. */
@@ -5975,6 +5987,26 @@ $("#group").addEventListener("click", () => {
   const gs = clusters(state.figures.filter((f) => f.side === side && f.placed && present(f))); if (!gs.length) return;
   const [x0, y0, x1, y1] = boxOf(gs[groupIdx++ % gs.length]); fitBox(x0, y0, x1, y1);
 });
+$("#focusFigure").onclick=()=>{
+  phoneFit=null;
+  const f=cameraSubject(state.figures.filter(g=>g.placed && present(g)),state.selected,
+    tableHandoff()?currentTurn().actor?.id:null);
+  if(!f){fitFight();return;}
+  const point=centre(f);
+  cam.x=(point.x+.5)*PX; cam.y=(point.y+.5)*PX;
+  cam.z=Math.max(1.25,cam.z);
+  applyView();
+};
+const toolsButton=$("#moreTools");
+function mapTools(open){
+  toolsButton.setAttribute("aria-expanded",String(open));
+  toolsButton.textContent=open?"Back":"Tools";
+}
+toolsButton.onclick=()=>mapTools(toolsButton.getAttribute("aria-expanded")!=="true");
+toolsButton.parentElement.addEventListener("click",e=>{
+  if(e.target!==toolsButton && e.target.closest("button")) mapTools(false);
+});
+window.matchMedia(compactQuery).addEventListener("change",()=>mapTools(false));
 $("#zIn").addEventListener("click", () => zoomAt(1.25)); $("#zOut").addEventListener("click", () => zoomAt(0.8)); $("#fit").addEventListener("click", fitFight);
 $("#saveView").addEventListener("click", () => { try { localStorage.setItem(VIEW_KEY(), JSON.stringify({ x: cam.x, y: cam.y, z: cam.z })); $("#saveView").textContent = "View saved"; setTimeout(() => ($("#saveView").textContent = "Save view"), 1500); } catch {} });
 wrap.addEventListener("wheel", (e) => { if (e.target.closest("#lobbyStage")) return; e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
@@ -6304,7 +6336,7 @@ $("#mini").addEventListener("click", (e) => {
   const b = $("#miniSvg").getBoundingClientRect();
   cam.x = (e.clientX - b.left) / b.width * W * PX; cam.y = (e.clientY - b.top) / b.height * H * PX; applyView();
 });
-window.addEventListener("resize", () => { applyView(); renderActionBar(); if (!$("#sheetWin").hidden) placeSheet(); });
+window.addEventListener("resize", () => { if(!phoneFit || !window.ResizeObserver) applyView(); renderActionBar(); if (!$("#sheetWin").hidden) placeSheet(); });
 if(TABLE) {
   bindDesktop($("#stage"),$("#log"),$("#odLatest"),name=>{
     const matches=table.chars.filter(c=>c.name===name && (iRef() || rs.levelOf(c,meUid())>=2));
@@ -6332,7 +6364,12 @@ if (window.ResizeObserver) {
   measure.observe($("#strip"));
   measure.observe($("header.top"));
 }
-if (window.ResizeObserver) new ResizeObserver(() => applyView()).observe($("#wrap"));
+// Preserve Fit across rotation or drawer changes, but never undo a manual pan or zoom.
+if (window.ResizeObserver) new ResizeObserver(() => {
+  if(phoneFit && phoneTracker() && state.phase==="fight" && phoneFit.fid===online.api?.fight?.fid &&
+    phoneFit.x===cam.x && phoneFit.y===cam.y && phoneFit.z===cam.z) fitFight();
+  else { phoneFit=null; applyView(); }
+}).observe($("#wrap"));
 { let open = true; try { open = localStorage.getItem("odd.logOpen") !== "0"; } catch {} if (!open) { if (phoneTracker()) $("#stage").classList.add("log-closed"); else setLogOpen(false); } }
 
 state.walls = buildWalls("room");

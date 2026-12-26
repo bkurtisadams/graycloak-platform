@@ -111,7 +111,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
 .dg-mid:has(.dv-card details):not(:has(.dv-stock)) {align-items:flex-end}
 #stepText.victory b {color:#23613e}
 #touchTracker {display:none}
-@media (max-width:700px) {
+@media (max-width:700px), (max-width:1000px) and (max-height:500px) and (pointer:coarse) {
   body.table header.top {flex-wrap:wrap;gap:6px;padding:5px 9px}
   body.table header.top h1 {font-size:17px;white-space:nowrap}
   body.table header.top .crumb, body.table.online-fight #dayChip {display:none}
@@ -144,7 +144,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   body.table.online-fight #trackerWindow .fw-head button {min-width:40px;height:40px}
   body.table.online-fight #trackerWindow .tk-row {min-height:44px}
 }
-@media (max-width:700px) {
+@media (max-width:700px), (max-width:1000px) and (max-height:500px) and (pointer:coarse) {
   body.table.lobby #wrap:has(.dungeon) {height:max(590px,calc(100dvh - 150px))}
   #lobbyStage:has(.dungeon) {padding:4px}
   #lobbyStage .lcard.world.dungeon {padding:5px;gap:6px}
@@ -197,7 +197,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
   #lobbyStage .walking .dv-dock:has(.march-edit[open]) .mo-rank {display:none}
 }
 /* A phone keeps its map in view. Open one sidebar pane above the tab bar. */
-@media (max-width:700px) {
+@media (max-width:700px), (max-width:1000px) and (max-height:500px) and (pointer:coarse) {
  body.table {--tabs:calc(54px + env(safe-area-inset-bottom,0px))}
  body.table #stage {padding-bottom:var(--tabs);gap:0}
  body.table #stage #logpanel {
@@ -241,7 +241,7 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
  body.table.lobby #stage #wrap:has(.dungeon) {height:max(500px,calc(100dvh - var(--col-top,76px) - var(--tabs)))}
 }
 .pane-close {display:none}
-@media (max-width:700px) {
+@media (max-width:700px), (max-width:1000px) and (max-height:500px) and (pointer:coarse) {
  body.table #stage #logpanel.phone-open .sb-panes {display:flex}
  body.table #stage #logpanel.phone-open .sb-players:not([hidden]) {display:block}
  body.table #stage .phone-open .pane-close {min-height:44px}
