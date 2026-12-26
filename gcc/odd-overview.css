@@ -129,3 +129,15 @@ body:has(#page-content.oc) :is(.gcc-bar-in,.ftr-inner) {max-width:1180px}
 .oc .ol-list button:hover,.oc .ol-tools button:not([aria-pressed=true]):hover {background:var(--bg-card-hover)}
 .oc .ol-panel button:focus-visible {outline:3px solid #bd8526;outline-offset:-3px}
 .oc .ol-label {padding:9px 16px;border-top:1px solid var(--brd);font:700 15px var(--fsc);letter-spacing:1px;color:var(--tx2)}
+
+/* Adventure journal, above the existing manual session log */
+.oc .oj-meta,.oc .oj-foot {padding:0 19px 14px;color:var(--tx2)}
+.oc .oj-days h3 {display:flex;align-items:center;justify-content:space-between;background:var(--bg-section);color:var(--accent);font:700 18px var(--fd);padding:10px 19px;border-block:1px solid var(--brd)}
+.oc .oj-days .oc-item {align-items:baseline}
+.oc .oj-days .oc-day {flex:0 0 105px}
+.oc .oj-foot {padding-top:12px}
+.oc .oj-foot button {margin:auto}
+@media(max-width:520px){
+  .oc .oj-days .oc-item {display:grid;gap:4px}
+  .oc #oc-events .or-tools select {flex:1 1 115px}
+}

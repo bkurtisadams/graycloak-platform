@@ -101,7 +101,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
     };
     // Kurt (25 Nov 2026), by Book III's "what portion of a turn": a try at forcing a door, or listening at one, is a quarter turn
     const quarterOf = (turnFeet) => Math.max(D.SQUARE_FEET, Math.ceil(turnFeet / 4));
-    const say = (text, readers = null, kind = "event", extra = {}) => log(tx, p, camp, text, readers, { kind, ...extra });
+    let journalDay;
+    const say = (text, readers = null, kind = "event", extra = {}) => log(tx, p, camp, text, readers, { kind, journalDay, journalDungeon: true, ...extra });
     const owners = (list) => [...new Set(list.map((c) => c.owner).filter(Boolean))];
 
     // Only expose discovered stock to a party standing in that room.
@@ -184,7 +185,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       const d0 = camp.day ?? 1, fresh = pt.members.filter((m) => !m.expedition), dayAfter = (m) => (m.day ?? d0) + (m.expedition ? 0 : U_WEEK);
       const told = fresh.length ? ` The expedition takes a week${fresh.length < pt.members.length ? ` (${names(fresh)})` : ""}: it is day ${Math.max(...pt.members.map(dayAfter))}.` : "";
       for (const m of pt.members) put(m.id, { ...m, delveLight:null, restDays: 0, under: st, doing: "dungeon", where: L.name, encounter: null, day: dayAfter(m), expedition: true });
-      save(); say(`${names(pt.members)} went down the stairs into ${L.name}.${told}`, null, "travel", { arrive: L.name, owners: owners(pt.members) });
+      save(); say(`${names(pt.members)} went down the stairs into ${L.name}.${told}`, null, "travel", { journalDay: Math.max(d0, ...pt.members.map(dayAfter)), arrive: L.name, owners: owners(pt.members) });
       return done();
     }
 
@@ -214,11 +215,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       for (const id of affected) if (!Object.hasOwn(g.set,id)) put(id,byId(id));
       for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid, ...(st && ids.includes(id) ? { under: { ...st, lid } } : {}) });
       for (const m of joined) if ((byId(m.id).day ?? null) !== met) put(m.id, { ...byId(m.id), day: met }); // meeting below: whoever is behind is moved up to the later day
+      journalDay = met;
       say(target ? `${names(ids.map(byId))} joined ${target.leader.name}'s party.` : `${names(ids.map(byId))} went ${ids.length === 1 ? "his" : "their"} own way underground.`, null, "party");
       return done({ party: g.party });
     }
 
     const pt = partyOf(ids[0]); if (!pt) return refuse("bad-request", "he isn't exploring");
+    journalDay = Math.max(camp.day ?? 1, ...pt.members.map(m => m.day ?? 1));
     const walks = P.mayWalk(pt, uid, { referee: ref, owns });
     const st = stateOf(pt), at = { x: st.x, y: st.y }, rate = rateOf(pt), feet = D.turnFeet(rate);
     const enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;

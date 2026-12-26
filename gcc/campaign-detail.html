@@ -595,7 +595,7 @@ a.odd-new{border-style:dashed;align-items:center;justify-content:center;text-dec
 a.odd-new:hover{background:rgba(128,128,128,.08)}
 </style>
 <link rel="stylesheet" href="adnd-campaign-directory.css?v=192000">
-<link rel="stylesheet" href="odd-overview.css?v=1.1038.20">
+<link rel="stylesheet" href="odd-overview.css?v=1.1038.21">
 </head>
 <body>
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -1253,7 +1253,7 @@ async function render(){
   if(!camp&&!_roleResolved&&typeof GCCAuth!=='undefined'&&GCCAuth.getUser()){pageNote('Loading...');return}
   if(!camp){page.innerHTML=`<div class="not-found"><div class="not-found-title">Campaign Not Found</div><div>This campaign doesn't exist or has been deleted.</div><div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div></div>`;document.title='Not Found — GCC';return}
   const pm_=_isPlayerMode;
-  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.20');
+  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.21');
   const cleaned=dedupeCampaignData(camp);
   if(!pm_){
     const refsChanged=reconcileCharRefs(camp);
@@ -3282,7 +3282,7 @@ async function loadBattles(){
 function oddBase(){return /\/gcc\//.test(location.pathname)?'../odd/':'odd/'}
 function travBase(){return /\/gcc\//.test(location.pathname)?'../':''}
 let oddOverview,oddInitialTab=['history','tools'].includes(_tabParam)?_tabParam:null;
-let oddEvents=null,oddFailure=false,oddReader=null;
+let oddFeed=null,oddFailure=false,oddReader=null;
 let _fights=null,_game=null,_chars=null,_presence=null;
 const ODD_DOING={town:'in town',rest:'resting',road:'on the road',dungeon:'underground',encounter:'meeting monsters',fight:'in a fight',dead:'dead'};
 const ODD_RANK={fight:0,encounter:1,dungeon:2,road:3,rest:4,town:5};
@@ -3384,7 +3384,7 @@ function renderFightsRow(){
   }
   oddOverview.show({row,refresh:loadFights,limited,parties,fallen,fallenHtml,draftsHtml:draftsHtml+ownDrafts,needHtml,player:_isPlayerMode,user,people,members,refs,on,
     day:campDay,summary:[count(nRef,'referee'),count(nPl,'player'),...(_presence?[online+' online']:[])].join(' · '),
-    game,base:oddBase(),where:oddWhere,doing:ODD_DOING,cls,men:oddMen,href:fightHref,live,idle,over,events:oddEvents});
+    game,base:oddBase(),where:oddWhere,doing:ODD_DOING,cls,men:oddMen,href:fightHref,live,idle,over,feed:oddFeed,events:oddFeed?.loaded?oddFeed.events:null});
 }
 async function loadFights(){
   const camp=getCamp();if(!camp||camp.system!=='odd')return;
@@ -3406,9 +3406,11 @@ async function loadFights(){
     const [gd,fq,pq]=await Promise.all([base.get(),recent,base.collection('presence').get().catch(()=>null)]);
     _game=gd.exists?gd.data():null;
     const viewer=(_game?.refereeUid===user.uid||_game?.referees?.includes(user.uid)||!_isPlayerMode)?'referee':user.uid;
-    oddEvents=await base.collection('chat').doc(viewer).collection('entries').orderBy('at','desc').limit(30).get()
-      .then(q=>q.docs.map(d=>d.data()).filter(e=>e.uid==='world'&&typeof e.text==='string'&&e.text.trim()))
-      .catch(()=>null);
+    const feed=oddOverview.journalFeed(base.collection('chat').doc(viewer).collection('entries'),
+      ()=>GCCAuth.getUser()?.uid===user.uid&&oddReader===user.uid&&oddFeed===feed);
+    oddFeed=feed;
+    await feed.read().catch(()=>null);
+    if(oddFeed!==feed)return;
     _presence=pq?Object.fromEntries(pq.docs.map(d=>[d.id,(d.data()||{}).seen||0])):null;
     const cc=base.collection('characters');
     let cdocs;

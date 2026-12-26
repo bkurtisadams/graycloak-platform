@@ -65,7 +65,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.20";
+export const SERVER_BUILD = "v1.1038.21";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -394,7 +394,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
         const now2 = partyHolding(ids[0]), met = dayTogether(now2.members, day0);
         for (const m of now2.members) if ((m.day ?? null) !== met) put(m.id, { ...byId(m.id), day: met }); // they travel together from the later one's day
-        log(tx, p, camp, target ? `${nameList(movers)} joined ${now2.leader.name}'s party.` : movers.length === 1 ? `${movers[0].name} went his own way.` : `${nameList(movers)} set off as a party of their own, ${movers[0].name} leading.`, null, { kind: "party" });
+        log(tx, p, camp, target ? `${nameList(movers)} joined ${now2.leader.name}'s party.` : movers.length === 1 ? `${movers[0].name} went his own way.` : `${nameList(movers)} set off as a party of their own, ${movers[0].name} leading.`, null, { kind: "party", journalDay: met });
         return done({ ok: true, party: g.party });
       }
 
@@ -405,7 +405,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (!ref && !owns(party.leader, uid)) return refuse("forbidden", "only the leader's player hands the lead on");
         const g = P.lead(above(), ids[0], hk);
         for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
-        log(tx, p, camp, `${byId(ids[0]).name} leads the party now.`, null, { kind: "party" });
+        log(tx, p, camp, `${byId(ids[0]).name} leads the party now.`, null, { kind: "party", journalDay: dayTogether(party.members, day0) });
         return done({ ok: true, party: g.party });
       }
 
@@ -455,7 +455,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           if (!split.ok) return refuse("bad-request", split.error);
           for (const m of party.members) put(m.id, { ...m, party: split.set[m.id] ?? P.partyIdOf(m) });
           who = [byId(one.id)];
-          log(tx, p, camp, one.name + " left the party to travel independently.", null, { kind: "party" });
+          log(tx, p, camp, one.name + " left the party to travel independently.", null, { kind: "party", journalDay: dayOf(one, day0) });
         }
         for (const ch of who) put(ch.id, data.place === "road" ? { ...ch, hex: h, where: place ?? W.TERRAIN[map.hexes[W.key(h.q, h.r)]?.t ?? "clear"].label, doing: "road" } : { ...ch, hex: h, where: place, doing: "town" });
         return done({ ok: true });
@@ -672,7 +672,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         const met = dayTogether([ch, to], day0); giver = { ...giver, day: met }; taker = { ...taker, day: met }; // they met to do it: the one behind is moved up
         put(ch.id, giver); put(to.id, taker);
-        if ((ch.owner ?? null) !== (to.owner ?? null)) log(tx, p, camp, `${ch.name} gave ${to.name} ${what}.`, null, { kind: "party" });
+        if ((ch.owner ?? null) !== (to.owner ?? null)) log(tx, p, camp, `${ch.name} gave ${to.name} ${what}.`, null, { kind: "party", journalDay: met });
         return { ok: true, character: { id: ch.id, ...giver }, other: { id: to.id, ...taker }, gave: what };
       }
 
@@ -718,6 +718,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         const enc0 = met[0]?.encounter;
         if (!enc0) return refuse("bad-request", "no encounter waits");
+        const journalDay = enc0.day ?? dayTogether(met, day0);
         const names = nameList(met);
         const h0 = hexOf(met[0]), terrain = enc0.terrain ?? "clear";
         const every = (patch) => { for (const ch of met) put(ch.id, { ...ch, ...patch(ch) }); };
@@ -778,14 +779,14 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const deal = negotiate(enc0,party.leader,data.offer);
           if (deal.error) return refuse("bad-request",deal.error);
           every(ch=>({...deal.patch(ch),doing:"road"}));
-          log(tx,p,camp,deal.text,null,{kind:"meeting"});
+          log(tx,p,camp,deal.text,null,{kind:"meeting", journalDay});
           return done({ok:true,outcome:"friendly",reaction:"positive",text:deal.text});
         }
         if (op === "parley" && enc0.parleyed) return refuse("bad-request", "the party has hailed them already: run, or stand");
         if (op === "stand") {
           const b = toBlows(enc0);
           every((ch) => ({ encounter: { ...ch.encounter, ...b.got, choice: "stand", outcome: "stand", fid: b.fid, waits: b.fid ? null : b.why } }));
-          if (b.fid || enc0.choice !== "stand" || enc0.waits !== b.why) log(tx, p, camp, `${names} stand${sOf(met)} to meet the ${enc0.kind}. ${fightLine(b)}`, null, { kind: "meeting" });
+          if (b.fid || enc0.choice !== "stand" || enc0.waits !== b.why) log(tx, p, camp, `${names} stand${sOf(met)} to meet the ${enc0.kind}. ${fightLine(b)}`, null, { kind: "meeting", journalDay });
           return done({ ok: true, outcome: "stand", fid: b.fid });
         }
         if (op === "parley") {
@@ -797,17 +798,17 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           if (r.result === ER.NEGATIVE) {
             const b = toBlows(enc0);
             every((ch) => ({ encounter: { ...ch.encounter, ...b.got, choice: "parley", outcome: b.fid ? "attacked" : "parley", reaction, fid: b.fid, waits: b.fid ? null : b.why } }));
-            log(tx, p, camp, `${names} hail${sOf(met)} the ${enc0.kind}. Reaction ${text}. They attack: ${fightLine(b)}`, null, { kind: "meeting" });
+            log(tx, p, camp, `${names} hail${sOf(met)} the ${enc0.kind}. Reaction ${text}. They attack: ${fightLine(b)}`, null, { kind: "meeting", journalDay });
             return done({ ok: true, outcome: b.fid ? "attacked" : "parley", reaction: r.result, text: `${text}. They attack.`, fid: b.fid });
           }
           if (r.result === ER.POSITIVE) {
             every((ch) => ({ doing: "road", encounter: null, lastEncounter: { ...ch.encounter, choice: "parley", outcome: "friendly", reaction } }));
-            log(tx, p, camp, `${names} hail${sOf(met)} the ${enc0.kind}. Reaction ${text}. They let the party go on.`, null, { kind: "meeting" });
+            log(tx, p, camp, `${names} hail${sOf(met)} the ${enc0.kind}. Reaction ${text}. They let the party go on.`, null, { kind: "meeting", journalDay });
             return done({ ok: true, outcome: "friendly", reaction: r.result, text: `${text}. They let the party go on.` });
           }
           const terms = passageTerms({...enc0,parleyed:true,reaction},party.leader,now());
           every((ch) => ({ encounter: { ...ch.encounter, parleyed: true, reaction, terms } }));
-          log(tx, p, camp, `${names} hail${sOf(met)} the ${enc0.kind}. Reaction ${text}. They stand wary.${terms ? " They will accept "+terms.gp+" gp for passage." : ""}`, null, { kind: "meeting" });
+          log(tx, p, camp, `${names} hail${sOf(met)} the ${enc0.kind}. Reaction ${text}. They stand wary.${terms ? " They will accept "+terms.gp+" gp for passage." : ""}`, null, { kind: "meeting", journalDay });
           return done({ ok: true, outcome: "wary", reaction: r.result, text: `${text}. They stand wary.` });
         }
         // evade: Book III's table, then pursuit if it fails
@@ -817,7 +818,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const log2 = [`Evade: ${ev.notes.join("; ")} = ${ev.chance}%; rolled ${roll}: ${slipped ? "slipped away" : "they come after you"}.`];
         if (slipped) {
           every((ch) => ({ doing: "road", encounter: null, lastEncounter: { ...ch.encounter, choice: "evade", outcome: "evaded" } }));
-          log(tx, p, camp, `${names} evaded the ${enc0.kind}. ${log2[0]}`, null, { kind: "meeting" });
+          log(tx, p, camp, `${names} evaded the ${enc0.kind}. ${log2[0]}`, null, { kind: "meeting", journalDay });
           return done({ ok: true, outcome: "evaded", chance: ev.chance, roll });
         }
         let at = { ...h0 }, restOwed = 0, caught = false, steps = 0;
@@ -841,7 +842,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (caught) every((ch) => ({ outsideDungeon:null, hex: at, where, restOwed: (ch.restOwed ?? 0) + restOwed, encounter: { ...ch.encounter, ...b.got, choice: "evade", outcome: "caught", terrain: endHex?.t ?? terrain, yards: 10, log: log2, fid: b.fid, waits: b.fid ? null : b.why } }));
         else every((ch) => ({ outsideDungeon:null, hex: at, where, doing: "road", restOwed: (ch.restOwed ?? 0) + restOwed, encounter: null, lastEncounter: { ...ch.encounter, choice: "evade", outcome: "escaped", log: log2 } }));
         save();
-        log(tx, p, camp, `${names} ran from the ${enc0.kind}. ${log2.join(" ")}${caught ? ` ${fightLine(b)}` : ` Half a day's rest owed for each hex run (${restOwed}).`}`, null, { kind: "meeting" });
+        log(tx, p, camp, `${names} ran from the ${enc0.kind}. ${log2.join(" ")}${caught ? ` ${fightLine(b)}` : ` Half a day's rest owed for each hex run (${restOwed}).`}`, null, { kind: "meeting", journalDay });
         return done({ ok: true, outcome: caught ? "caught" : "escaped", chance: ev.chance, roll, end: at, restOwed, log: log2, fid: b?.fid ?? null });
       }
 
