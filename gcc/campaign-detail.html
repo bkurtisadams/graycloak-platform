@@ -595,7 +595,7 @@ a.odd-new{border-style:dashed;align-items:center;justify-content:center;text-dec
 a.odd-new:hover{background:rgba(128,128,128,.08)}
 </style>
 <link rel="stylesheet" href="adnd-campaign-directory.css?v=192000">
-<link rel="stylesheet" href="odd-overview.css?v=1.1038.18">
+<link rel="stylesheet" href="odd-overview.css?v=1.1038.19">
 </head>
 <body>
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -1253,7 +1253,7 @@ async function render(){
   if(!camp&&!_roleResolved&&typeof GCCAuth!=='undefined'&&GCCAuth.getUser()){pageNote('Loading...');return}
   if(!camp){page.innerHTML=`<div class="not-found"><div class="not-found-title">Campaign Not Found</div><div>This campaign doesn't exist or has been deleted.</div><div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div></div>`;document.title='Not Found — GCC';return}
   const pm_=_isPlayerMode;
-  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.18');
+  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.19');
   const cleaned=dedupeCampaignData(camp);
   if(!pm_){
     const refsChanged=reconcileCharRefs(camp);
@@ -3341,7 +3341,9 @@ function renderFightsRow(){
   const refs=new Set([g.refereeUid,...(g.referees||[])].filter(Boolean));
   const nRef=members.filter(u=>refs.has(u)).length,nPl=members.length-nRef,online=members.filter(on).length;
   const count=(n,w)=>n+' '+w+(n===1?'':'s');
-  const all=_chars||[];
+  const permission=c=>oddOverview.access(c,user.uid,_isPlayerMode);
+  const limited=(_chars||[]).filter(c=>permission(c)===1);
+  const all=(_chars||[]).filter(c=>permission(c)>=2);
   const cls=c=>`${ODD_CLASS[c.cls]||c.cls||'Adventurer'} · Level ${c.level||1}`;
   const fightHref=f=>!_isPlayerMode?page+'&fid='+encodeURIComponent(f.id):(Array.isArray(f.players)&&f.players.includes(user.uid)?page+'&fid='+encodeURIComponent(f.id)+'&player':'');
   const fightOf=c=>{const fid=c.encounter&&c.encounter.fid;return fid?_fights.find(f=>f.id===fid&&f.phase!=='over')||null:null};
@@ -3359,7 +3361,7 @@ function renderFightsRow(){
   const fallenHtml=fallen.length?`<details class="odd-fold"><summary>FALLEN (${fallen.length})</summary><ul>${fallen.sort(byName).map(c=>`<li><a href="${ESC(game+'&ch='+encodeURIComponent(c.id))}"><b>${ESC(c.name||'Unnamed')}</b></a> <small>${ESC(cls(c))} · ${ESC(pname(c))} · fell at ${ESC(oddWhere(c))} · ${c.heir&&c.heir.name?'heir: '+ESC(c.heir.name)+' ('+ESC(c.heir.relation||'relative')+')':'no heir named'}</small></li>`).join('')}</ul></details>`:'';
   const draftsHtml=(!_isPlayerMode&&drafts.length)?`<details class="odd-fold"><summary>BEING ROLLED (${drafts.length})</summary><ul>${drafts.sort(byName).map(c=>`<li><b>${ESC(c.name||'Unnamed')}</b> <small>${ESC(pname(c))}</small></li>`).join('')}</ul></details>`:'';
 
-  const ownDrafts=_isPlayerMode?drafts.filter(c=>c.owner===user.uid).map(c=>`<div class="oc-item"><b>${ESC(c.name||'Unnamed')}</b><a class="oc-btn" href="${ESC(game+'&new=1')}">Finish rolling</a></div>`).join(''):'';
+  const ownDrafts=_isPlayerMode?drafts.filter(c=>permission(c)===3).map(c=>`<div class="oc-item"><b>${ESC(c.name||'Unnamed')}</b><a class="oc-btn" href="${ESC(game+'&ch='+encodeURIComponent(c.id))}">Finish rolling</a></div>`).join(''):'';
   const liveFid=g.live&&g.live.fid,held=new Set(living.map(c=>c.encounter&&c.encounter.fid).filter(Boolean));
   const state=f=>f.phase==='over'?'over':(f.id===liveFid||held.has(f.id))?'live':'idle';
   const live=_fights.filter(f=>state(f)==='live'),idle=_fights.filter(f=>state(f)==='idle'),over=_fights.filter(f=>state(f)==='over');
@@ -3380,7 +3382,7 @@ function renderFightsRow(){
     }
     needHtml=need.length?`<div class="odd-need"><b>NEEDS THE REFEREE</b><ul>${need.map(x=>`<li><a href="${ESC(x.href)}">${ESC(x.text)}<span>${ESC(x.act)} ›</span></a></li>`).join('')}</ul></div>`:'';
   }
-  oddOverview.show({row,parties,fallen,fallenHtml,draftsHtml:draftsHtml+ownDrafts,needHtml,player:_isPlayerMode,user,people,members,refs,on,
+  oddOverview.show({row,refresh:loadFights,limited,parties,fallen,fallenHtml,draftsHtml:draftsHtml+ownDrafts,needHtml,player:_isPlayerMode,user,people,members,refs,on,
     day:campDay,summary:[count(nRef,'referee'),count(nPl,'player'),...(_presence?[online+' online']:[])].join(' · '),
     game,base:oddBase(),where:oddWhere,doing:ODD_DOING,cls,men:oddMen,href:fightHref,live,idle,over,events:oddEvents});
 }

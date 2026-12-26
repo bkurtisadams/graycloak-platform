@@ -1,5 +1,6 @@
 // Presentation only. Character visibility and player-specific fight queries stay on the campaign page.
-const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.19";
+export {access};
 const icon=id=>`<svg aria-hidden="true"><use href="odd-icons.svg#${id}"/></svg>`;
 const jump=(key,text)=>`<button class="oc-link" data-oc="${key}">${text} ${icon("chevron-right")}</button>`;
 const card=(symbol,title,body,link="")=>`<article class="oc-card"><h2>${icon(symbol)}${title}${link}</h2>${body}</article>`;
@@ -60,7 +61,7 @@ function preview(c,base,where) {
 }
 async function atlas(base,c,button) {
   try{
-    const a=await import(new URL(base+"atlas.mjs?v=1.1038.18",document.baseURI).href);
+    const a=await import(new URL(base+"atlas.mjs?v=1.1038.19",document.baseURI).href);
     const modal=document.createElement("dialog");
     modal.className="oc-atlas";
     document.body.append(modal);
@@ -76,30 +77,31 @@ async function atlas(base,c,button) {
     draw();modal.showModal();
   }catch{button.textContent="Atlas unavailable. Retry";}
 }
-export function show({row,parties,fallen,fallenHtml,draftsHtml,needHtml,player,user,people,members,refs,on,day,summary,game,base,where,doing,cls,men,href,live,idle,over,events}) {
+export function show({row,refresh,limited=[],parties,fallen,fallenHtml,draftsHtml,needHtml,player,user,people,members,refs,on,day,summary,game,base,where,doing,cls,men,href,live,idle,over,events}) {
   const clock=document.getElementById("oc-clock");
   clock.innerHTML=`<span>${icon("calendar")} Campaign day ${esc(day)} · Week ${Math.ceil(day/7)}</span><span>${icon("users-round")} ${esc(summary)}</span>`;
   const chars=parties.flatMap(p=>p.members.map(c=>({p,c}))).sort((a,b)=>Number(b.c.owner===user.uid)-Number(a.c.owner===user.uid));
   document.querySelector('[data-tab="party"]').textContent="Characters ("+chars.length+")";
-  const mine=c=>!player||c.owner===user.uid;
+  const mine=c=>access(c,user.uid,player)===3;
   const focus=chars.find(({c})=>mine(c))?.c;
   const character=({p,c})=>{
+    if(access(c,user.uid,player)<2)return note(c.name||"Unnamed");
     const owner=c.retainer?"Retainer of "+(c.retainer.ofName||"party"):people[c.owner]?.name||"Player";
-    const key=encodeURIComponent(c.id),fight=p.fight&&href(p.fight);
+    const key=encodeURIComponent(c.id),fight=mine(c)&&p.fight&&href(p.fight);
     const stat=(k,v)=>`<div><small>${k}</small><b>${v}</b></div>`;
     const solo=p.members.length===1 && (c.party||c.id)===c.id;
     return `<div class="oc-pc"><div class="oc-profile"><div class="oc-badge">${icon(c.cls==="magic-user"?"wizard":c.cls==="fighter"?"swords":"shield")}</div>
       <div><strong>${esc(c.name||"Unnamed")}</strong> <span class="oc-tag">${esc(doing[p.doing])}</span><br>${esc(cls(c))} · ${esc(owner)}</div>
       <div class="oc-place"><b>${icon("map-pin")} ${esc(where(c))}</b><br><small>${solo?"Solo":player&&!mine(p.leader)?"Party":esc(p.leader.name)+"’s party"} · Party day ${esc(p.day)}</small></div>
-      <div class="oc-buttons"><a class="oc-btn" href="${esc(game+"&ch="+key)}">${icon("scroll-text")} Character Sheet</a>
-      ${fight||player&&mine(c)?`<a class="oc-btn" href="${esc(fight||game+"&play="+key)}">${fight?"Join fight":"Play"}</a>`:""}</div></div>
-      ${mine(c)?`<div class="oc-stats">${stat("Hit points",esc(c.hp??"—")+" / "+esc(c.maxHp??"—")+(c.maxHp>0?` <meter min="0" max="${Number(c.maxHp)}" value="${Number(c.hp)}"></meter>`:""))}
-      ${stat("Experience",esc(c.xp??0)+" XP")}${stat("Gold",esc(c.coins?.gp??0)+" gp")}${stat("Men-at-arms",esc(men(c).count||"—"))}</div>`:""}</div>`;
+      <div class="oc-buttons"><a class="oc-btn" target="_blank" rel="noopener" title="Open full sheet in a new tab" href="${esc(game+"&ch="+key)}">${icon("scroll-text")} Character Sheet</a>
+      ${fight||player&&mine(c)&&!p.fight&&!c.retainer?`<a class="oc-btn" href="${esc(fight||game+"&play="+key)}">${fight?"Join fight":"Play"}</a>`:""}</div></div>
+      ${access(c,user.uid,player)>=2?`<div class="oc-stats">${stat("Hit points",esc(c.hp??"—")+" / "+esc(c.maxHp??"—")+(c.maxHp>0?` <meter min="0" max="${Number(c.maxHp)}" value="${Number(c.hp)}"></meter>`:""))}
+      ${stat("Experience",esc(c.xp??0)+" XP")}${stat("Gold",esc(c.coins?.gp??0)+" gp")}${stat("Men-at-arms",esc(men(c).count||"—"))}</div>${quickSheet(c)}`:""}</div>`;
   };
   const cards=chars.map(character);
   const empty=note(player?"No active adventurers visible yet.":"No active adventurers yet. Enter the world to get started.");
   const entry=player&&!draftsHtml?`<a class="oc-link oc-note" href="${esc(game+"&new=1")}">Roll a character</a>`:"";
-  const roster=cards.join("")||empty;
+
   const players=members.map(uid=>{
     const name=people[uid]?.name||"Player";
     return `<div class="oc-item"><span class="oc-avatar">${initials(name)}</span><b>${esc(name)}<small>${refs.has(uid)?"Referee":"Player"}${uid===user.uid?" · You":""}</small></b>
@@ -120,7 +122,7 @@ export function show({row,parties,fallen,fallenHtml,draftsHtml,needHtml,player,u
   const history=(n,more)=>card("swords","Battle History",battles.slice(0,n).join("")+totals,more?jump("history","View history"):"");
   const journal=(n,more)=>card("book-open","Adventure Journal",logs?.slice(0,n).join("")||blank,more?jump("sessions","Open journal"):"");
   document.getElementById("oc-history").innerHTML=history(battles.length,false);
-  document.getElementById("oc-roster").innerHTML=card("shield","Characters",roster+draftsHtml+entry+fallenHtml);
+  mountRoster(document.getElementById("oc-roster"),{refresh,parties,character,mine:c=>access(c,user.uid,true)===3,people,where,cls,entry,draftsHtml,fallenHtml,limited});
   document.getElementById("oc-events").innerHTML=journal(30,false);
   row.innerHTML=needHtml+`<div class="oc-grid"><div>
     ${card("shield","Active Adventurers",(cards.slice(0,3).join("")||empty)+(cards.length>3?note("Showing 3 of "+cards.length):"")+draftsHtml+entry,jump("party","View roster"))}
