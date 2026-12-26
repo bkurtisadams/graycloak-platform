@@ -1,5 +1,6 @@
+import {locations} from "./odd-locations.mjs?v=1.1038.20";
 // Presentation only. Character visibility and player-specific fight queries stay on the campaign page.
-import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.19";
+import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.20";
 export {access};
 const icon=id=>`<svg aria-hidden="true"><use href="odd-icons.svg#${id}"/></svg>`;
 const jump=(key,text)=>`<button class="oc-link" data-oc="${key}">${text} ${icon("chevron-right")}</button>`;
@@ -48,20 +49,9 @@ export function layout(page,{camp,game,player,banner,controls,status,tab,edit,ve
   };
   return active;
 }
-function preview(c,base,where) {
-  const {q,r}=c?.hex??{q:0,r:0};
-  const x=196+52.5*q,y=141+35*Math.sqrt(3)*(r+q/2);
-  const near=x>=18&&x<=398&&y>=18&&y<=204;
-  const px=near?x/416:(940.5+18.52*q-2.38*r)/1995;
-  const py=near?y/222:(854.5+12.22*q+24.21*r)/1473;
-  const pin=c && c.hex && px>=0 && px<=1 && py>=0 && py<=1?
-    `<span class="oc-pin" style="left:${px*100}%;top:${py*100}%">${esc((c.name||"?")[0])}</span>`:"";
-  return `<button class="oc-map" data-atlas-open aria-label="Open Westmark atlas"><img alt="" src="${near?"odd-langstead.svg":esc(base)+"maps/westmark-region-players.webp"}">${pin}</button>
-    <div class="oc-mapfoot">${icon("map-pin")}${c?`<b>${esc(c.name)}</b> · ${esc(where(c))}`:"Langstead region"}<small>${near?"5 miles per hex":"Regional map"}</small></div>`;
-}
 async function atlas(base,c,button) {
   try{
-    const a=await import(new URL(base+"atlas.mjs?v=1.1038.19",document.baseURI).href);
+    const a=await import(new URL(base+"atlas.mjs?v=1.1038.20",document.baseURI).href);
     const modal=document.createElement("dialog");
     modal.className="oc-atlas";
     document.body.append(modal);
@@ -84,6 +74,7 @@ export function show({row,refresh,limited=[],parties,fallen,fallenHtml,draftsHtm
   document.querySelector('[data-tab="party"]').textContent="Characters ("+chars.length+")";
   const mine=c=>access(c,user.uid,player)===3;
   const focus=chars.find(({c})=>mine(c))?.c;
+  const wilderness=locations({parties,base,where,doing,focus,atlas,refresh});
   const character=({p,c})=>{
     if(access(c,user.uid,player)<2)return note(c.name||"Unnamed");
     const owner=c.retainer?"Retainer of "+(c.retainer.ofName||"party"):people[c.owner]?.name||"Player";
@@ -127,9 +118,9 @@ export function show({row,refresh,limited=[],parties,fallen,fallenHtml,draftsHtm
   row.innerHTML=needHtml+`<div class="oc-grid"><div>
     ${card("shield","Active Adventurers",(cards.slice(0,3).join("")||empty)+(cards.length>3?note("Showing 3 of "+cards.length):"")+draftsHtml+entry,jump("party","View roster"))}
     ${journal(4,true)}${history(3,true)}</div><div>
-    ${card("map","The Westmark",preview(focus,base,where),'<button class="oc-link" data-atlas-open>Open Atlas '+icon("chevron-right")+'</button>')}
+    ${card("map","The Westmark",wilderness.html,'<button class="oc-link" data-atlas-open>Open Atlas '+icon("chevron-right")+'</button>')}
     ${card("users-round","Players",players||note("No members yet."),jump("players",player?"Roster":"Invite players"))}
     ${card("flame-kindling","Hall of the Fallen",`<div class="oc-totals"><div><b>${fallen.length}</b>Fallen</div><div><b>${chars.length}</b>Active</div></div>${fallenHtml}`)}
     </div></div>`;
-  row.querySelectorAll("[data-atlas-open]").forEach(b=>b.onclick=()=>atlas(base,focus,b));
+  wilderness.bind(row);
 }

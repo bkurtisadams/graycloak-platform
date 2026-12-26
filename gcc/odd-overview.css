@@ -111,3 +111,21 @@ body:has(#page-content.oc) :is(.gcc-bar-in,.ftr-inner) {max-width:1180px}
   .oc .or-sheet .oc-stats {grid-template-columns:repeat(3,1fr)}
   .oc .or-tools select {flex:auto}
 }
+
+/* Westmark preview. Numbered buttons correspond to visible parties only. */
+.oc .ol-frame {position:relative}
+.oc .ol-frame .oc-map {padding:0}
+.oc .ol-tools {display:flex;gap:5px;padding:9px 12px}
+.oc .ol-tools button,.oc .ol-list button {background:var(--bg-card);color:var(--accent);font:600 16px var(--fb);cursor:pointer;border:1px solid var(--brd-lt);padding:8px 11px;border-radius:6px}
+.oc .ol-tools button[aria-pressed=true],.oc .ol-list span,.oc .ol-frame .oc-pin[aria-pressed=true] {background:#193552;color:white}
+.oc .ol-tools [data-reload] {margin-left:auto}
+.oc .ol-frame .oc-pin {cursor:pointer;background:#fffaf0;color:#193552;border-color:#193552;box-shadow:0 2px 5px #17263855;padding:0}
+.oc .ol-frame .oc-pin[aria-pressed=true] {border-color:#f7cd7e;z-index:1}
+.oc .ol-list {max-height:255px;overflow:auto}
+.oc .ol-list button {display:flex;text-align:left;gap:12px;align-items:center;width:100%;border:0;border-top:1px solid var(--brd-lt);border-radius:0;font-weight:400;padding:10px 15px}
+.oc .ol-list button[aria-pressed=true] {box-shadow:inset 4px 0 #c49a47;background:var(--bg-section)}
+.oc .ol-list span {flex:none;width:28px;height:28px;display:grid;place-items:center;border-radius:50%}
+.oc .ol-list small {display:block}
+.oc .ol-list button:hover,.oc .ol-tools button:not([aria-pressed=true]):hover {background:var(--bg-card-hover)}
+.oc .ol-panel button:focus-visible {outline:3px solid #bd8526;outline-offset:-3px}
+.oc .ol-label {padding:9px 16px;border-top:1px solid var(--brd);font:700 15px var(--fsc);letter-spacing:1px;color:var(--tx2)}
