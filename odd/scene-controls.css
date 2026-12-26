@@ -94,3 +94,20 @@
 }
 #lobbyStage .hexscene .pb-scroll:has(.ps-ch:only-child):not(:has(.pb-near)) {overflow:visible}
 #lobbyStage .road-ref {z-index:6}
+
+/* Keep guidance next to the actions in each scene, including narrow docks. */
+:is(#lobbyStage,#phaseSubmit) .action-guide {
+  display:block; min-width:0; padding-inline-start:9px; border-inline-start:3px solid #287563;
+  font:14px/1.35 system-ui; color:#20384a; white-space:normal; overflow-wrap:anywhere;
+}
+:is(#lobbyStage,#phaseSubmit) .action-guide>b {display:block;font-weight:700}
+:is(#lobbyStage,#phaseSubmit) .action-guide:is([data-mode=blocked],[data-mode=rest]) {border-color:#b37714}
+:is(#lobbyStage,#phaseSubmit) .action-guide:is([data-mode=busy],[data-mode=wait]) {border-color:#78899a}
+#lobbyStage .action-guide[data-action-scene=encounter] {margin-block:7px}
+#lobbyStage .action-options button {min-height:40px;white-space:normal}
+#lobbyStage .action-options button.done {background:#192e40;color:#fff;border-color:#192e40}
+:is(#lobbyStage .action-options,#phaseSubmit,.dv-choices) button:focus-visible {outline:3px solid #bd8619;outline-offset:2px}
+@media(max-width:700px) {
+  :is(#lobbyStage,#phaseSubmit) .action-guide {font-size:13px;line-height:1.25;padding-inline-start:6px}
+  #lobbyStage .action-options button {min-height:44px}
+}

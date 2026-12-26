@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.15.1">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.15.1">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.15.1">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.15.1">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.16">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.16">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.16">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.16">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.15.1">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.16">
 </head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -74,7 +74,7 @@
     <div class="arrive" id="arrive" role="status" aria-live="polite"></div>
   </div>
   <div id="phaseSubmit" class="phase-submit" hidden>
-    <span id="phaseSubmitFor" role="status" aria-live="polite"></span>
+    <span id="phaseSubmitFor"></span>
     <button type="button" id="autoToggle" hidden aria-controls="autoPanel" aria-expanded="false">Auto</button>
     <button type="button" class="primary" id="phaseSubmitButton" aria-describedby="phaseSubmitFor"></button>
   </div>
@@ -204,27 +204,27 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.15.1";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.15.1";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.15.1";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.15.1";
+import { esc } from "./ui-text.mjs?v=1.1038.16";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.16";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.16";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.16";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
 import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.09";
-import {openHistory} from "./battle-history.mjs?v=1.1038.15.1";
+import {openHistory} from "./battle-history.mjs?v=1.1038.16";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.15.1";
-import { compareBuild } from "./build-version.mjs?v=1.1038.15.1";
-import { roadControls, roadBlocked, delveHint } from "./player-controls.mjs?v=1.1038.15.1";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.16";
+import { compareBuild } from "./build-version.mjs?v=1.1038.16";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.16";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
 import * as dmap from "./dungeon-map.mjs?v=1.1000.12";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.10";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.16";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.15.1";
+import * as vg from "./village-ui.mjs?v=1.1038.16";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1556,9 +1556,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.15.1";
+const BUILD = "v1.1038.16";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.15.1";
+const SERVER_NEEDED = "v1.1038.16";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2054,20 +2054,22 @@ function partyBarHtml(uid, sp, c) {
   const gear=sp.members.find(m=>m.id===sp.overloadedId && m.mine && charOf(m.id));
   const cost=cue.primaryEnter && into.kind==="dungeon"?expeditionCost(sp):"";
   const place=hexHere.place ? (into?.kind==="dungeon"?"Outside ":"")+hexHere.place : "Wilderness";
-  const hint=reach && !Object.keys(reach.hexes).length ? "No route within reach. "+cue.campLabel+" before travelling." : cue.hint;
+  const guide=journeyGuide(sp,cue,{gear,town:shortcut?visible[town].place:null,
+    noRoute:reach && !Object.keys(reach.hexes).length,busy:world.busy});
+  const emphasis=key=>guide.primary===key?"done":"";
   const result=lobby.view?.campResult;
   const quiet=result && result.key===JSON.stringify(roadSnapshot(sp)) && !sp.encounter && !world.busy;
   const dayLabel=cue.travelDay>sp.day ? "Next march · Day "+cue.travelDay : "Day "+sp.day;
   const controls=`<div class="road-body">
-    <div class="pb-day" role="status"><b>${esc(place)} · ${dayLabel}${cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""}</b>
-      <span>${quiet?esc(result.message)+" ":""}${esc(hint)}${cost?" · "+esc(cost):""}</span></div>
-    <div class="road-actions">
-      ${cue.camp && gear?`<button class="done" id="roadGear">Manage equipment</button>`:""}
-      ${shortcut?`<button class="done" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}
+    <div class="pb-day">${actionGuide("road",{...guide,hint:(quiet?result.message+" ":"")+guide.hint+(cost?" · "+cost:"")},
+      place+" · "+dayLabel+(cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""))}</div>
+    <div class="road-actions action-options" role="group" aria-label="Travel actions">
+      ${cue.camp && gear?`<button class="${emphasis("gear")}" id="roadGear">Manage equipment</button>`:""}
+      ${shortcut?`<button class="${emphasis("town")}" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}
       ${stops.length && (!shortcut || stops.length>1)?`<select id="roadDest" aria-label="Reachable destinations"><option value="">Choose destination</option>
         ${stops.map(k=>`<option value="${esc(k)}">${esc(visible[k].place)} · ${reach.hexes[k].path.length*5} mi</option>`).join("")}</select>`:""}
-      ${cue.camp?`<button id="pbCamp" class="${cue.primaryCamp?"done":""}">${cue.campLabel}<small>${cue.risk}</small></button>`:""}
-      ${cue.enter?`<button id="pbEnter" title="${esc(into.tip)}" class="${cue.primaryEnter?"done":""}">${cue.outside?"Return to dungeon":esc(into.label)}</button>`:""}
+      ${cue.camp?`<button id="pbCamp" class="${emphasis("camp")}">${cue.campLabel}<small>${cue.risk}</small></button>`:""}
+      ${cue.enter?`<button id="pbEnter" title="${esc(into.tip)}" class="${emphasis("enter")}">${cue.outside?"Return to dungeon":esc(into.label)}</button>`:""}
     </div></div>`;
   return `<div class="ps-dock"><div class="pb-scroll"><div class="pb-party">${chips}</div>${others ? `<div class="pb-near"><span class="pb-k">ALSO IN ${esc(hexNo(wl.key(sp.hex.q, sp.hex.r)))}</span>${others}</div>` : ""}</div>${controls}</div>`;
 }
@@ -2541,8 +2543,9 @@ function renderDelveStage(el, g, uid) {
   const chips = !sp ? "" : !multi ? sp.members.map(chip).join("") : byRank.filter(Boolean).map((row) => `<div class="mo-rank"><div class="mo-h">${esc(rankNames[row[0].rank ?? 0] ?? `Rank ${(row[0].rank ?? 0) + 1}`)}</div><div class="mo-row">${row.map(chip).join("")}</div></div>`).join("");
   const near = !sp ? [] : V.parties.filter((pt) => pt.id !== sp.id && pt.at.x === sp.at.x && pt.at.y === sp.at.y);
   const others = near.map((pt) => `<div class="pb-other"><span>${esc(pt.members.map((m) => m.name).join(", "))}</span><button type="button" data-dv-join="${esc(pt.id)}" ${free && !pt.meeting && sp.members.some((m) => m.mine) ? "" : "disabled"}>Join</button></div>`).join("");
-  const baseNote=sp?.meeting ? (sp.meeting.choice?"Waiting on the referee.":sp.walks?"Choose a response.":"Waiting on "+esc(delveLead(sp).name)) : esc(guidance(sp));
-  const note = PLAYER && sp?.walks && !sp.meeting ? esc(delve.busy ? "Updating the party…" : delveHint(sp, guidance(sp))) : baseNote;
+  const fallback=sp?.meeting ? (sp.meeting.choice?"Waiting on the referee.":sp.walks?"Choose a response.":"Waiting on "+delveLead(sp).name) : guidance(sp);
+  const guide=dungeonGuide(sp,delve.busy,fallback);
+  const note=actionGuide("dungeon",guide);
   const pace=sp?.members.filter(m=>m.move===sp.rate).map(m=>m.name).join(", ");
   const formation=mayOrder ? `<details class="march-edit"><summary>Marching order</summary>
     <small>Three abreast. The front rank forces doors and enters battle first. Changing position keeps the same leader.</small>
@@ -2554,25 +2557,17 @@ function renderDelveStage(el, g, uid) {
   const twoTurnRest = sp?.restTurns > 1;
   const restLabel = twoTurnRest ? "Rest a turn · 2 needed" : "Rest a turn";
   const restTip = twoTurnRest ? "The next rest takes two turns after pursuit. This action spends one turn." : "A whole turn motionless";
-  const acts = !sp || !sp.walks || sp.meeting ? "" : `<button type="button" data-dv="search" ${sp.spent > 0 || sp.restDue ? "disabled" : busy} title="Search this room for treasure and the walls for secret doors in one full turn: found on a 1 or 2, an elf on 1 to 4">Search · 1 turn</button><button type="button" data-dv="rest" class="${sp.restDue?"done":""}" ${sp.spent > 0 ? "disabled" : busy} title="${restTip}">${sp.restDue?"Rest · "+sp.restTurns+" left":restLabel}</button><button type="button" class="${sp.restDue?"":"done"}" data-dv="end" ${sp.restDue && !sp.spent?"disabled":busy} title="The turn ends: a d6 is thrown for wandering monsters, and a 6 brings them">End the turn</button>`;
+  const acts = !sp?.walks || sp.meeting ? "" : [
+    !sp.spent && !sp.restDue && ["search","Search · 1 turn","Search for treasure and secret doors in one full turn"],
+    !sp.spent && ["rest",sp.restDue?"Rest · "+sp.restTurns+" left":restLabel,restTip],
+    (!sp.restDue || sp.spent) && ["end","End turn","Check for wandering monsters on a roll of 6"]
+  ].filter(Boolean).map(([key,label,tip])=>
+    `<button type="button" data-dv="${key}" class="${guide.primary===key?"done":""}" ${busy} title="${esc(tip)}">${esc(label)}</button>`).join("");
   el.innerHTML = `<div class="lcard world dungeon walking"><div class="dg-stage dark">${dmap.delveSvg(V, { reach, sel: sp?.id ?? null, colourOfMember, detailed, activeId:here?.id ?? leadId })}<div class="dg-over">${top}${toast}<div class="dg-mid">${card}</div>${tools}</div><div class="dg-tip" id="dgTip" hidden></div>${meeting}</div>
-    <div class="dv-dock">${acts ? `<span class="dv-acts">${acts}</span>` : ""}
-      <span class="dv-note" ${PLAYER ? 'data-guide role="status"' : ""}>${note}${pace && !meeting && !PLAYER ? ` <b>${esc(pace)} · pace ${sp.rate}″</b>`:""}</span>
+    <div class="dv-dock">${acts ? `<span class="dv-acts action-options" role="group" aria-label="Dungeon actions">${acts}</span>` : ""}
+      <span class="dv-note" data-guide>${note}${pace && !meeting && !PLAYER ? ` <b>${esc(pace)} · pace ${sp.rate}″</b>`:""}</span>
       ${sp && !meeting && sp.members.some(m=>m.pack) ? `<button type="button" class="pack-open" ${busy}>Supplies · ${lightStatus(sp)}</button>${packPanel(sp,esc)}` : ""}
       ${formation}${chips}${others}</div></div>`;
-  if (PLAYER && sp?.walks && !sp.meeting) {
-    const remove = key => el.querySelector(`[data-dv="${key}"]`)?.remove();
-    if (sp.spent || sp.restDue) remove("search");
-    if (sp.spent) remove("rest");
-    else if (sp.restDue) remove("end");
-    if (sp.spent || !sp.restDue) {
-      const end = el.querySelector('[data-dv="end"]');
-      if (end) {
-        end.textContent = "End turn";
-        end.classList.toggle("done", !!sp.spent || sp.left < 10);
-      }
-    }
-  }
   if (detailed) arrangeDelve(el,sp,below,here?.id ?? leadId);
   if (delve.marching===sp?.id && el.querySelector(".march-edit")) el.querySelector(".march-edit").open=true;
   bindPartyStrip(el);
@@ -3520,13 +3515,13 @@ function renderPhaseSubmit() {
   const mobile=phoneTracker() ? phonePrompt(plan,isOrders()) : null;
   const label = pending ? (connection.fight==="saving" ? "Saving action…" : "Updating battlefield…") : mobile ? mobile.label : plan.label + left;
   const decision = selected && !plan.select ? decisionFor(selected) : null;
-  const hint = warn ? "Review this order below before committing." :
-    mobile && plan.select ? mobile.count :
-    PLAYER && selected && !isOrders() ? (selected.moved ? "Finish to lock in your move" : "Drag to move or hold position") + (plan.left > 1 ? " · "+plan.left+" left" : "") : decision?.[1] ?? plan.hint;
+  const guide=combatGuide({pending,warn,automatic:online.auto || online.autoPreview,select:plan.select,
+    actor:figure,orders:isOrders(),moved:selected?.moved,hint:decision?.[1] ?? plan.hint});
   const info = $("#phaseSubmitFor");
-  if (info.dataset.text !== label + hint) {
-    info.dataset.text = label + hint;
-    info.innerHTML = `<b>${esc(label)}</b><small>${esc(hint)}</small>`;
+  const signature=JSON.stringify([label,guide]);
+  if (info.dataset.text !== signature) {
+    info.dataset.text=signature;
+    info.innerHTML=actionGuide("combat",guide,label);
   }
   button.hidden = !figure || warn || !!online.auto || !!online.autoPreview;
   button.textContent = plan.select ? (mobile?.select || "Select") : decision?.[0] ?? phaseSubmitLabel();

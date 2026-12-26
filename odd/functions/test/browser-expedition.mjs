@@ -186,6 +186,7 @@ try {
   assert.ok(await phone.locator("#autoSolo").isHidden());
   await phone.locator("#autoCancel").click();
   assert.equal(header().rev, before);
+  await phone.locator("#phaseSubmitFor [data-action-scene=combat][data-mode=act]").waitFor();
   await phone.locator("#phaseSubmitButton").click();
   await phone.waitForFunction((r) => window.playerApi.fight.rev > r, before);
   await synced(desktop);
@@ -348,6 +349,7 @@ try {
     assert.equal(g.read(root).live, null);
     assert.equal(await desktop.locator("[data-dv=end]").count(), 1);
     assert.equal(await desktop.locator("[data-dv=search], [data-dv=rest]").count(), 0);
+    await phone.locator("[data-action-scene=dungeon][data-mode=wait]").waitFor();
     assert.match(await phone.locator("[data-guide]").innerText(), /Brom controls movement/);
     assert.equal(await phone.locator("[data-dv]").count(), 0);
   } finally {
@@ -421,6 +423,8 @@ try {
     { timeout: 3000 },
   );
   mark("settlement market and inn");
+  await phone.locator("[data-action-scene=town][data-mode=wait]").waitFor();
+  assert.equal(await phone.locator("#wLeaveScene.done").count(),0);
   await phone.locator(".vg-dock [data-visit=market]").click();
   await phone.locator(".tr-panel [data-visit=inn]").click();
   await phone.locator("#innDays").fill("0");
@@ -491,10 +495,12 @@ try {
     g.setDice(...(danger?[6,3,2,5,5,1,2,3,4,3,4,5,6]:[1]));
     await desktop.reload();
     await desktop.locator("#pbCamp.done").waitFor();
+    await desktop.locator("[data-action-scene=road][data-mode=rest]").waitFor();
     const beforeCamp=campRequests;
     await desktop.locator("#pbCamp").evaluate(b=>{b.click();b.click()});
     if(danger) {
       await desktop.locator("[data-w-parley]:enabled").waitFor();
+      await desktop.locator("[data-action-scene=encounter][data-mode=act]").waitFor();
       assert.equal(await desktop.locator("#pbCamp").count(),0);
     } else {
       await desktop.locator(".pb-day").filter({hasText:"A quiet night"}).waitFor();

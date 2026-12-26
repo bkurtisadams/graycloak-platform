@@ -66,3 +66,63 @@ test("skip camp review only after exhausting movement, never for full-day rest",
   assert.equal(roadControls({...p,spent:0,left:3,mustRest:true}).travelDay,42);
   assert.equal(roadControls({...p,spent:1,left:2}).travelDay,42);
 });
+
+import {actionGuide, townGuide, journeyGuide, dungeonGuide, encounterGuide, combatGuide} from "../player-controls.mjs";
+
+test("town prioritizes the leader, then load, recovery and departure",()=>{
+  const travel={id:"b",members:[{name:"Ada"},{id:"b",name:"Brom"}],overloaded:"Ada",walks:false};
+  const env={travel,place:{market:true,inn:true}}, c={hp:1,maxHp:5};
+  assert.match(townGuide(env,c).hint,/Brom leads/);
+  assert.equal(townGuide(env,c).primary,null);
+  travel.walks=true;
+  assert.equal(townGuide(env,c).primary,"market");
+  delete travel.overloaded;
+  assert.equal(townGuide(env,c).primary,"inn");
+  assert.equal(townGuide(env,{hp:5,maxHp:5}).primary,"leave");
+  assert.equal(townGuide({...env,busy:true},c).primary,null);
+});
+
+test("wilderness recommends one available action when several options compete",()=>{
+  const p={...party,outsideDungeon:"Fosscraig",day:42,spent:1};
+  const guide=(state,options)=>journeyGuide(state,roadControls(state,dungeon),options);
+  assert.equal(guide(p,{town:"Langstead"}).primary,"town");
+  assert.equal(guide(p,{noRoute:true}).primary,"camp");
+  assert.equal(guide({...p,overloaded:"Ada"},{gear:true}).primary,"gear");
+  assert.equal(guide({...p,walks:false},{town:"Langstead"}).primary,null);
+});
+
+test("partial turns must end before mandatory rest, followers cannot commit",()=>{
+  const p={...party,restDue:true,spent:10};
+  assert.equal(dungeonGuide(p,false,"End first").primary,"end");
+  assert.equal(dungeonGuide({...p,spent:0},false,"Rest").primary,"rest");
+  assert.equal(dungeonGuide({...p,walks:false},false,"Wait").primary,null);
+  assert.equal(dungeonGuide(p,true,"End first").mode,"busy");
+});
+
+test("encounter instructions respect surprise, payment and control",()=>{
+  assert.doesNotMatch(encounterGuide({canTalk:false},"Ada",true,false).hint,/hail/i);
+  assert.match(encounterGuide({terms:{gp:10}},"Ada",true,false).hint,/price/);
+  assert.match(encounterGuide({},"Ada",true,false,false).hint,/close range/);
+  const html=actionGuide("encounter",encounterGuide({},"<Brom>",false,false));
+  assert.match(html,/&lt;Brom&gt;/);
+  assert.doesNotMatch(html,/<Brom>/);
+});
+
+test("combat selection, confirmation and connection status supersede movement",()=>{
+  const p={actor:{name:"Ada"},select:true,hint:"Orders"};
+  assert.match(combatGuide(p).hint,/Select Ada/);
+  assert.equal(combatGuide({...p,warn:true}).mode,"blocked");
+  assert.equal(combatGuide({...p,pending:true,warn:true}).mode,"busy");
+  assert.equal(combatGuide({...p,actor:null}).mode,"wait");
+  assert.equal(combatGuide({...p,orders:true,select:false}).hint,"Orders");
+});
+
+test("a referee controlling a party sees the same recovery suggestion as its leader",async()=>{
+  const {villageDockHtml}=await import("../village-ui.mjs");
+  const c={id:"b",name:"Brom",hp:2,maxHp:5};
+  const env={view:{},place:{inn:"The Oak"},dayOf:()=>4,clsAbbr:()=>"FM",travel:{id:"b",members:[c],walks:true}};
+  const draw=player=>villageDockHtml({...env,player},c,[c],"Langstead");
+  assert.equal(draw(false),draw(true));
+  assert.match(draw(false),/data-visit="inn" class="done"/);
+  assert.equal(draw(false).match(/class="done"/g).length,1);
+});

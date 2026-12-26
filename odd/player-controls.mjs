@@ -1,7 +1,8 @@
+import {esc} from "./ui-text.mjs?v=1.1038.16";
 // Presentation only. The world service validates every action.
 export function roadBlocked(p) {
   if (p.encounter) return "Resolve the encounter before travelling.";
-  if (!p.walks) return p.members[0].name + " leads. You follow automatically.";
+  if (!p.walks) return (p.members.find(m=>m.id===p.id) ?? p.members[0]).name + " leads. You follow automatically.";
   if (p.overloaded) return p.overloaded + " is overloaded. Lighten the load to march.";
   if (!p.spent && p.mustRest) return "Rest a day before marching.";
   if (!p.left) return p.spent ? "No movement remaining. Make camp to end the day." : "Rest a day before marching.";
@@ -40,4 +41,61 @@ export function delveHint(p, fallback) {
   return p.spent
     ? "Choose another gold square or end the turn for a wandering check."
     : "Choose a gold square to preview a walk. Search and rest each take a turn.";
+}
+
+// Shared live instruction. Button handlers and authority stay with the scene.
+export function actionGuide(scene, cue, title="") {
+  return `<span class="action-guide" data-action-scene="${esc(scene)}" data-mode="${esc(cue.mode)}" role="status" aria-atomic="true">${title?`<b>${esc(title)}</b>`:""}<span>${esc(cue.hint)}</span></span>`;
+}
+
+function cue(mode,hint,primary=null) { return {mode,hint,primary}; }
+const updating=()=>cue("busy","Updating the party…");
+
+export function townGuide({busy,travel,place},c,firstVisit) {
+  if(busy) return updating();
+  if(travel && !travel.walks) {
+    const leader=travel.members.find(m=>m.id===travel.id) ?? travel.members[0];
+    return cue("wait",leader.name+" leads. Follow automatically, or leave the party to stay or travel alone.");
+  }
+  if(travel?.overloaded) return cue("blocked",travel.overloaded+" is overloaded. Reduce the load before marching.",place?.market?"market":null);
+  if(place?.inn && (travel?.mustRest || c.hp<c.maxHp))
+    return cue("rest",travel?.mustRest?"Rest at the inn before marching.":"Visit the inn to recover HP.","inn");
+  return cue("act",firstVisit?"Take the road northeast to Fosscraig.":"Choose a building or take the road.","leave");
+}
+
+export function journeyGuide(p,controls,{gear,town,noRoute,busy}) {
+  if(busy) return updating();
+  if(!controls.camp) return cue("wait",controls.hint);
+  if(p.overloaded) return cue("blocked",controls.hint,gear?"gear":controls.enter?"enter":null);
+  if(controls.primaryEnter) return cue("act",controls.canTravel?"Enter here or select another highlighted hex.":"Enter here or "+controls.campLabel.toLowerCase()+".","enter");
+  if(controls.primaryCamp || noRoute) return cue("rest",noRoute?"No route within reach. "+controls.campLabel+" before travelling.":controls.hint,"camp");
+  return cue("act",town?"Preview the route to "+town+" or select a highlighted hex.":controls.hint,town?"town":null);
+}
+
+export function dungeonGuide(p,busy,fallback) {
+  if(busy) return updating();
+  if(!p || p.meeting || !p.walks) return cue("wait",fallback);
+  if(p.restDue) return cue("rest",fallback,p.spent?"end":"rest");
+  if(!p.feet) return cue("blocked",fallback);
+  const hint=delveHint(p,fallback);
+  const doorCost=p.quarter ?? Math.max(10,Math.ceil(p.feet/4));
+  const end=p.left<10 || (p.stock ? p.spent : p.doors?.length && p.left<doorCost);
+  return cue("act",hint,end?"end":null);
+}
+
+export function encounterGuide(e,leader,walks,busy,mayRun=true) {
+  if(busy) return updating();
+  if(!walks) return cue("wait",(leader || "The party leader")+" chooses the response. You follow automatically.");
+  if(!mayRun) return cue("blocked","Surprised at close range. Stand and fight.");
+  if(e.terms) return cue("act","Review the price of passage, flee or fight.");
+  return cue("act",e.parleyed || e.canTalk===false?"Choose whether to flee or fight.":"Flee, hail them or stand and fight.");
+}
+
+export function combatGuide({pending,warn,automatic,select,actor,orders,moved,hint}) {
+  if(pending) return cue("busy","Wait for the battlefield to update.");
+  if(warn) return cue("blocked","Review this order below before committing.");
+  if(automatic) return cue("wait","Review automatic play in Auto.");
+  if(!actor) return cue("wait",hint);
+  if(select) return cue("act","Select "+actor.name+(orders?" to give orders.":" to move."));
+  return cue("act",orders?hint:moved?"Finish movement to lock in this position.":"Drag to move or hold position.");
 }

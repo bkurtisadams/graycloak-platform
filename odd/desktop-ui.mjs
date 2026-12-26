@@ -193,7 +193,7 @@ export function arrangeDelve(el,p,below,activeId) {
   if(actions && waiting) {
     actions.querySelectorAll("button:disabled:not([data-dv=rest])").forEach(b=>b.remove());
     actions.querySelector("[data-dv=rest]").textContent="Rest one turn";
-    note.textContent=(p.restTurns>1?"Double rest · ":"")+p.restTurns+" turn"+(p.restTurns===1?"":"s")+" remaining";
+    if(!note.hasAttribute("data-guide")) note.textContent=(p.restTurns>1?"Double rest · ":"")+p.restTurns+" turn"+(p.restTurns===1?"":"s")+" remaining";
   } else if(actions && !note.hasAttribute("data-guide") && !p.spent && !p.restDue && p.feet) {
     note.textContent="Party movement · Rest in "+p.restIn+" turn"+(p.restIn===1?"":"s")+" · Pace "+p.rate+"″";
   }

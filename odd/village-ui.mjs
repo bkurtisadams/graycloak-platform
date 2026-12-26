@@ -1,3 +1,4 @@
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.16";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -212,21 +213,15 @@ export function villageDockHtml(env, c, g, placeName) {
   const fosscraigLead = placeName === "Langstead" && !c.expedition
     ? "<b>Fosscraig</b> · Leave by the road, then follow the track east to the ruin on the wilderness map.<br>"
     : "";
-  if (env.player) {
+  if (env.player || env.travel?.walks) {
+    const guide=townGuide(env,c,!!fosscraigLead);
     const visits = ["inn", "market"].filter(k => env.place?.[k]).map(k =>
-      `<button type="button" data-visit="${k}">${k === "inn" ? "Inn" : "Market"}</button>`).join("");
+      `<button type="button" data-visit="${k}" class="${guide.primary===k?"done":""}">${k === "inn" ? "Inn" : "Market"}</button>`).join("");
     const leader=env.travel?.members.find(m=>m.id===env.travel.id);
     const follows=leader && !env.travel.walks;
-    const hurt=c.hp<c.maxHp, burden=env.travel?.overloaded;
-    const hint=burden?esc(burden)+" is overloaded. Sell gear or store it at the inn.":
-      follows?esc(leader.name)+" leads. You follow automatically. Staying in town leaves the party.":
-      env.travel?.mustRest && env.place?.inn?"Rest at the inn before marching.":
-      hurt && env.place?.inn?"Rest at the inn to recover HP.":
-      fosscraigLead?"Follow the track northeast to Fosscraig.":"Choose a building or take the road.";
-    const status=`<b>${esc(placeName)} · Day ${env.dayOf(c)}</b><br>`;
     return `<div class="ps-strip dv-dock vg-dock">${chips}${env.view.at ? "" :
-      `<span class="dv-note" role="status">${status}${env.busy ? "Updating the party…" : hint}</span>
-      ${free ? `<span class="dv-acts">${visits}${follows?'<button type="button" id="wStay">Stay in town</button>':""}<button type="button" class="done" id="wLeaveScene">${follows?"Leave party and travel alone":env.travel?.members.length>1?"Travel with party":"Leave by the road"}</button></span>` : ""}`}</div>`;
+      `<span class="dv-note">${actionGuide("town",guide,placeName+" · Day "+env.dayOf(c))}</span>
+      ${free ? `<span class="dv-acts action-options" role="group" aria-label="Town actions">${visits}${follows?'<button type="button" id="wStay">Stay in town</button>':""}<button type="button" class="${guide.primary==="leave"?"done":""}" id="wLeaveScene">${follows?"Leave party and travel alone":env.travel?.members.length>1?"Travel with party":"Leave by the road"}</button></span>` : ""}`}</div>`;
   }
   return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${fosscraigLead}${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
 }
