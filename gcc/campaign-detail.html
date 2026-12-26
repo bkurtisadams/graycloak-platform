@@ -595,6 +595,7 @@ a.odd-new{border-style:dashed;align-items:center;justify-content:center;text-dec
 a.odd-new:hover{background:rgba(128,128,128,.08)}
 </style>
 <link rel="stylesheet" href="adnd-campaign-directory.css?v=192000">
+<link rel="stylesheet" href="odd-overview.css?v=1.1038.18">
 </head>
 <body>
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -1252,6 +1253,7 @@ async function render(){
   if(!camp&&!_roleResolved&&typeof GCCAuth!=='undefined'&&GCCAuth.getUser()){pageNote('Loading...');return}
   if(!camp){page.innerHTML=`<div class="not-found"><div class="not-found-title">Campaign Not Found</div><div>This campaign doesn't exist or has been deleted.</div><div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div></div>`;document.title='Not Found — GCC';return}
   const pm_=_isPlayerMode;
+  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.18');
   const cleaned=dedupeCampaignData(camp);
   if(!pm_){
     const refsChanged=reconcileCharRefs(camp);
@@ -1311,7 +1313,7 @@ async function render(){
     }
   }
 
-  const oddHtml=camp.system==='odd'?`<div class="sec-hdr"><div class="sec-title">OD&amp;D GAME</div></div><div class="odd-game" id="fights-row"><span class="battles-note">loading…</span></div>`:'';
+  const oddHtml=camp.system==='odd'?'<div id="fights-row"></div>':'';
   const overviewHtml=`${oddHtml}${descHtml}<div class="details-grid">${dr('WORLD',camp.world)}${dr('GENRE',camp.genre)}${dr(gml.toUpperCase(),camp.gm)}${dr('PLAYERS',playersStr)}${dr('SCHEDULE',camp.schedule)}${dr('PLAY MODE',pm+(camp.vttLabel?' ('+camp.vttLabel+')':''))}${dr('XP METHOD',camp.xpMethod)}${dr('STARTED',camp.startDate?formatDate(camp.startDate):(camp.created?formatDate(camp.created):''))}${nextStr?`<div class="detail-row"><span class="detail-label">NEXT SESSION</span><span class="detail-value" style="color:var(--accent);font-weight:700">${ESC(nextStr)}</span></div>`:''}${dr('RULEBOOKS',camp.rulebooks)}${camp.houseRules?`<div class="detail-row detail-full"><span class="detail-label">HOUSE RULES</span><span class="detail-value">${ESC(camp.houseRules)}</span></div>`:''}</div>${rulesHtml}${buildToolsHtml(tools)}${battlesHdrHtml(tools)}<div class="battles-list" id="battles-row"><span class="battles-note">loading…</span></div>`;
 
   // Party tab — helper to build a single entity card
@@ -1492,6 +1494,15 @@ async function render(){
     <div class="tab-panel${currentTab==='players'?' active':''}" data-panel="players">${playersTabHtml}</div>
     <div class="tab-panel${currentTab==='notes'?' active':''}" data-panel="notes">${notesHtml}</div>
   </div></div>`;
+  if(camp.system==='odd'){
+    currentTab=oddOverview.layout(page,{camp,game:oddBase()+'index.html?c='+encodeURIComponent(campId),
+      player:pm_,banner:bannerSrc,controls:bannerControls,status:statusLabel(status),
+      tab:oddInitialTab||currentTab,vehicles:!pm_&&!!vehs.length,
+      edit:vttBtn+(pm_?'':'<button class="camp-btn" id="btn-edit-camp">Edit campaign</button>')});
+    oddInitialTab=null;
+    const footer=document.querySelector('.ftr-inner span:last-child');
+    if(footer)footer.textContent=[pm?pm+' campaign':'OD&D',camp.startDate||camp.created?'Started '+formatDate(camp.startDate||camp.created):''].filter(Boolean).join(' · ');
+  }
   wireEvents();
   // GM mode: debounce push shared data to Firestore after edits (only after initPage confirms GM)
   if(render._gmConfirmed){clearTimeout(render._pushTimer);render._pushTimer=setTimeout(()=>{const c=getCamp();if(c&&GCCAuth?.getUser())pushSharedSanitized(campId,c)},2000)}
@@ -1919,7 +1930,7 @@ async function loadPlayerChars(){
   // Recount + empty state
   const n=grid.querySelectorAll('.entity-card:not([data-replaced])').length;
   const tab=document.querySelector('[data-tab="party"]');
-  if(tab)tab.textContent='PARTY ('+n+')';
+  if(tab&&camp.system!=='odd')tab.textContent='PARTY ('+n+')';
   const cnt=document.getElementById('roster-count');if(cnt)cnt.textContent=String(n);
   const empty=document.getElementById('roster-empty');
   if(empty){if(n){grid.style.display='';empty.style.display='none'}else{grid.style.display='none';empty.style.display=''}}
@@ -3270,6 +3281,8 @@ async function loadBattles(){
 // on graycloak.net (Pages assembles gcc/odd/).
 function oddBase(){return /\/gcc\//.test(location.pathname)?'../odd/':'odd/'}
 function travBase(){return /\/gcc\//.test(location.pathname)?'../':''}
+let oddOverview,oddInitialTab=['history','tools'].includes(_tabParam)?_tabParam:null;
+let oddEvents=null,oddFailure=false,oddReader=null;
 let _fights=null,_game=null,_chars=null,_presence=null;
 const ODD_DOING={town:'in town',rest:'resting',road:'on the road',dungeon:'underground',encounter:'meeting monsters',fight:'in a fight',dead:'dead'};
 const ODD_RANK={fight:0,encounter:1,dungeon:2,road:3,rest:4,town:5};
@@ -3310,22 +3323,26 @@ function oddParties(chars){
 function renderFightsRow(){
   const row=document.getElementById('fights-row');if(!row)return;
   const user=(typeof GCCAuth!=='undefined')?GCCAuth.getUser():null;
-  if(!user){row.innerHTML='<span class="battles-note">Sign in to see the game.</span>';return}
+  const message=text=>{
+    for(const target of [row,...document.querySelectorAll('#oc-events,#oc-history,#oc-roster')])
+      target.innerHTML='<p class="oc-note">'+text+'</p>';
+  };
+  if(!user){message('Sign in to see the game.');return}
   const cidQ=encodeURIComponent(campId),page=oddBase()+'combat-grid.html?cid='+cidQ,game=oddBase()+'index.html?c='+cidQ;
-  if(_fights===null){row.innerHTML='<div class="odd-head"><span class="battles-note">loading…</span></div>';return}
-  const g=_game||{},people=g.people||{},members=g.members||[],now=Date.now(),campDay=g.day||1;
-  const on=u=>u===user.uid||(_presence&&_presence[u]&&now-_presence[u]<3*60*1000);
+  if(oddReader&&oddReader!==user.uid)return;
+  if(oddFailure){
+    message('Unable to load game records. <button class="oc-btn" data-odd-retry>Retry</button>');
+    document.querySelectorAll('[data-odd-retry]').forEach(b=>b.onclick=()=>{message('Loading game records…');loadFights()});
+    return;
+  }
+  if(_fights===null||user.uid!==oddReader){row.innerHTML='<div class="odd-head"><span class="battles-note">loading…</span></div>';return}
+  const g=_game||{},people=g.people||{},members=g.members||[],now=Date.now(),campDay=oddOverview.calendar(g,now);
+  const on=u=>u===user.uid||(_presence===null?null:!!_presence[u]&&now-_presence[u]<3*60*1000);
   const refs=new Set([g.refereeUid,...(g.referees||[])].filter(Boolean));
   const nRef=members.filter(u=>refs.has(u)).length,nPl=members.length-nRef,online=members.filter(on).length;
   const count=(n,w)=>n+' '+w+(n===1?'':'s');
-  const CAL_TIP='The campaign\u2019s calendar. It follows real time: a week for a week (Book III).';
-  const PARTY_TIP='This party\u2019s own day: time is kept for each player (Book III). On the road it runs on its own count and may be ahead of or behind the calendar; back in town it catches up if it was behind.';
-  const partyDay=d=>`<span title="${ESC(PARTY_TIP)}">Party day ${ESC(String(d))}</span>`;
-  const head=`<div class="odd-head"><span class="odd-day"><span title="${ESC(CAL_TIP)}">Campaign calendar: Day ${ESC(String(campDay))}</span> · ${count(nRef,'referee')} · ${count(nPl,'player')} · ${online} online</span></div>`;
-
-  const all=_chars||[],sees=c=>!_isPlayerMode||c.owner===user.uid;
-  const cls=c=>`${ODD_CLASS[c.cls]||c.cls||''} ${c.level||1}`;
-  const who=u=>{const p=people[u]||{},here=on(u);return `<span class="odd-dot${here?'':' off'}" style="${here?'background':'border-color'}:${ESC(p.color||'#888')}" title="${ESC((p.name||'Player')+(here?': online':': offline'))}"></span>${ESC(p.name||'Player')}`};
+  const all=_chars||[];
+  const cls=c=>`${ODD_CLASS[c.cls]||c.cls||'Adventurer'} · Level ${c.level||1}`;
   const fightHref=f=>!_isPlayerMode?page+'&fid='+encodeURIComponent(f.id):(Array.isArray(f.players)&&f.players.includes(user.uid)?page+'&fid='+encodeURIComponent(f.id)+'&player':'');
   const fightOf=c=>{const fid=c.encounter&&c.encounter.fid;return fid?_fights.find(f=>f.id===fid&&f.phase!=='over')||null:null};
   const dayOf=c=>c.day==null?campDay:(!c.under&&(c.doing==='road'||c.doing==='encounter'))?c.day:Math.max(c.day,campDay);
@@ -3337,33 +3354,16 @@ function renderFightsRow(){
     return Object.assign(pt,{fight,doing,day:Math.max(...pt.members.map(dayOf)),men:pt.members.reduce((s,m)=>s+oddMen(m).count,0)});
   }).sort((a,b)=>(ODD_RANK[a.doing]-ODD_RANK[b.doing])||(b.members.length-a.members.length)||String(a.leader.name||'').localeCompare(String(b.leader.name||'')));
 
-  const rows=parties.map(pt=>{
-    const n=pt.members.length,href=pt.fight?fightHref(pt.fight):'';
-    const pill=href?`<a class="odd-st" href="${ESC(href)}" title="Open this fight">${ESC(ODD_DOING.fight)}${pt.fight.round?' · round '+ESC(String(pt.fight.round)):''}</a>`:`<span class="odd-st${pt.doing==='fight'||pt.doing==='encounter'?' hot':''}">${ESC(ODD_DOING[pt.doing])}</span>`;
-    const meta=[_isPlayerMode?'':n>1?n+' characters':'alone',pt.men?count(pt.men,'hired man').replace('mans','men'):''].filter(Boolean).map(ESC).concat(partyDay(pt.day)).join(' · ');
-    const headRow=`<tr class="odd-party"><td colspan="6"><b>${ESC(pt.leader.name||'Unnamed')}${n>1?'’s party':''}</b><span class="odd-at">${ESC(oddWhere(pt.leader))}</span>${pill}<span class="odd-meta">${meta}</span></td></tr>`;
-    let last=null;
-    return headRow+pt.members.map(c=>{
-      const men=oddMen(c),own=sees(c);
-      const pl=c.retainer?`<i>retainer of ${ESC(c.retainer.ofName||'')}</i>`:(c.owner===last?'':who(c.owner));
-      if(!c.retainer)last=c.owner;
-      return `<tr><td class="ch"><a href="${ESC(game+'&ch='+encodeURIComponent(c.id))}" title="Open ${ESC(c.name||'this character')} in the game">${ESC(c.name||'Unnamed')}</a><small>${ESC(cls(c))}</small></td><td class="pl">${pl}</td><td class="num">${ESC(String(c.hp))}/${ESC(String(c.maxHp))}</td><td class="num">${own?ESC(String(c.xp||0)):'—'}</td><td class="num">${own?ESC(String((c.coins&&c.coins.gp)||0)):'—'}</td><td class="num"${men.count?` title="${ESC(men.list)}"`:''}>${men.count||'—'}</td></tr>`;
-    }).join('');
-  }).join('');
-  const empty=all.length?'No living characters.':(_isPlayerMode?'No characters you can see yet.':'No characters yet. Players roll their own in the game.');
-  const tbl=`<div class="odd-tblwrap"><table class="odd-tbl"><thead><tr><th>CHARACTER</th><th>PLAYER</th><th class="num">HP</th><th class="num">XP</th><th class="num">GOLD</th><th class="num">MEN</th></tr></thead><tbody>${rows||`<tr><td colspan="6" class="battles-note">${empty}</td></tr>`}</tbody></table></div>`;
-
   const byName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''));
   const pname=c=>c.retainer?'retainer of '+(c.retainer.ofName||''):((people[c.owner]||{}).name||'Player');
   const fallenHtml=fallen.length?`<details class="odd-fold"><summary>FALLEN (${fallen.length})</summary><ul>${fallen.sort(byName).map(c=>`<li><a href="${ESC(game+'&ch='+encodeURIComponent(c.id))}"><b>${ESC(c.name||'Unnamed')}</b></a> <small>${ESC(cls(c))} · ${ESC(pname(c))} · fell at ${ESC(oddWhere(c))} · ${c.heir&&c.heir.name?'heir: '+ESC(c.heir.name)+' ('+ESC(c.heir.relation||'relative')+')':'no heir named'}</small></li>`).join('')}</ul></details>`:'';
-  const draftsHtml=drafts.length?`<details class="odd-fold"><summary>BEING ROLLED (${drafts.length})</summary><ul>${drafts.sort(byName).map(c=>`<li><b>${ESC(c.name||'Unnamed')}</b> <small>${ESC(pname(c))}</small></li>`).join('')}</ul></details>`:'';
+  const draftsHtml=(!_isPlayerMode&&drafts.length)?`<details class="odd-fold"><summary>BEING ROLLED (${drafts.length})</summary><ul>${drafts.sort(byName).map(c=>`<li><b>${ESC(c.name||'Unnamed')}</b> <small>${ESC(pname(c))}</small></li>`).join('')}</ul></details>`:'';
 
+  const ownDrafts=_isPlayerMode?drafts.filter(c=>c.owner===user.uid).map(c=>`<div class="oc-item"><b>${ESC(c.name||'Unnamed')}</b><a class="oc-btn" href="${ESC(game+'&new=1')}">Finish rolling</a></div>`).join(''):'';
   const liveFid=g.live&&g.live.fid,held=new Set(living.map(c=>c.encounter&&c.encounter.fid).filter(Boolean));
   const state=f=>f.phase==='over'?'over':(f.id===liveFid||held.has(f.id))?'live':'idle';
-  const link=f=>{const href=fightHref(f),label=ESC(f.title||f.id)+(f.phase==='fight'&&f.round?' · round '+ESC(String(f.round)):'');return href?`<a class="battle-lnk" href="${ESC(href)}">${label}</a>`:`<span>${label}</span>`};
   const live=_fights.filter(f=>state(f)==='live'),idle=_fights.filter(f=>state(f)==='idle'),over=_fights.filter(f=>state(f)==='over');
-  const old=[idle.length?`${idle.length} left standing`:'',over.length?`${over.length} finished`:''].filter(Boolean).join(' · ');
-  const fights=`<div class="odd-fights"><span class="battles-note">Fights now:</span>${live.map(link).join('')||'<span class="battles-note">none</span>'}</div>`+(old?`<details class="odd-fold"><summary>OLDER FIGHTS (${ESC(old)})</summary><div>${idle.concat(over).map(link).join('')}</div>${!_isPlayerMode&&idle.length?'<div class="battles-note" style="margin-top:6px">A fight left standing has no party in it. Open it and delete it from the referee’s list of fights.</div>':''}</details>`:'');
+  let needHtml="";
   if(!_isPlayerMode){
     // what waits on the referee, read off the characters and the fights each time: a meeting the party has answered that no
     // fight has taken up, and a referee's own fight that is over and not yet settled. A meeting still unanswered is the players'.
@@ -3378,43 +3378,48 @@ function renderFightsRow(){
       else if(enc.choice==='parley')need.push({href:go,text:`${name} hailed the ${kind}${enc.reaction&&enc.reaction.result?', reaction '+enc.reaction.result:''} (${at})`,act:'Settle the meeting'});
       else if(enc.choice)need.push({href:go,text:`${name} ${enc.outcome==='caught'?'ran from the '+kind+' and '+(pt.members.length>1?'were':'was')+' caught':(pt.members.length>1?'stand':'stands')+' to meet the '+kind} (${at})`,act:'Open the fight'});
     }
-    const needHtml=need.length?`<div class="odd-need"><b>NEEDS THE REFEREE</b><ul>${need.map(x=>`<li><a href="${ESC(x.href)}">${ESC(x.text)}<span>${ESC(x.act)} ›</span></a></li>`).join('')}</ul></div>`:'';
-    row.innerHTML=head+needHtml+tbl+fights+fallenHtml+draftsHtml;return;
+    needHtml=need.length?`<div class="odd-need"><b>NEEDS THE REFEREE</b><ul>${need.map(x=>`<li><a href="${ESC(x.href)}">${ESC(x.text)}<span>${ESC(x.act)} ›</span></a></li>`).join('')}</ul></div>`:'';
   }
-  // a player's page: his own characters first, a card each, then who else is about
-  const mine=c=>c.owner===user.uid,roll=game+'&new=1';
-  const cards=parties.flatMap(pt=>pt.members.filter(mine).map(c=>{
-    const f=fightOf(c),fh=f?fightHref(f):'',doing=f?'fight':(ODD_RANK[c.doing]!=null?c.doing:'town'),men=oddMen(c);
-    const withs=pt.members.filter(m=>m!==c).map(m=>m.name||'Unnamed');
-    const stats=['HP '+c.hp+'/'+c.maxHp,'XP '+(c.xp||0),((c.coins&&c.coins.gp)||0)+' gp',men.count?count(men.count,'hired man').replace('mans','men'):''].filter(Boolean).join(' · ');
-    return `<div class="odd-card"><div class="odd-card-top"><a class="odd-card-name" href="${ESC(game+'&ch='+encodeURIComponent(c.id))}" title="Open the character sheet">${ESC(c.name||'Unnamed')}</a><span class="odd-st${doing==='fight'||doing==='encounter'?' hot':''}">${ESC(ODD_DOING[doing])}</span></div><small>${ESC(cls(c))}${c.retainer?' · retainer of '+ESC(c.retainer.ofName||''):''}</small><div class="odd-card-stats"${men.count?` title="${ESC(men.list)}"`:''}>${ESC(stats)}</div><div class="odd-card-at">${ESC(oddWhere(c))} · ${partyDay(dayOf(c))}</div>${withs.length?`<small>With ${ESC(withs.join(', '))}</small>`:''}<a class="odd-play" href="${ESC(fh||game+'&play='+encodeURIComponent(c.id))}">${fh?'Join the fight':'Play'}</a></div>`;
-  }));
-  const myDrafts=drafts.filter(mine).map(c=>`<div class="odd-card draft"><div class="odd-card-top"><span class="odd-card-name">${ESC(c.name||'Unnamed')}</span><span class="odd-st">rolling</span></div><small>Not finished yet</small><a class="odd-play" href="${ESC(roll)}">Finish rolling</a></div>`);
-  const newCard=myDrafts.length?'':`<a class="odd-card odd-new" href="${ESC(cards.length?roll:game)}">+ Roll a ${cards.length?'new':'first'} character</a>`;
-  const mineHtml=`<div class="odd-sub">YOUR CHARACTERS</div><div class="odd-mine">${cards.join('')}${myDrafts.join('')}${newCard}</div>`;
-  const whoHtml=`<div class="odd-who">${members.map(u=>`<span>${who(u)}${refs.has(u)?' <small>referee</small>':''}</span>`).join('')}</div>`;
-  const others=parties.map(pt=>pt.members.filter(c=>!mine(c)).map(c=>`<tr><td class="ch"><a href="${ESC(game+'&ch='+encodeURIComponent(c.id))}">${ESC(c.name||'Unnamed')}</a><small>${ESC(cls(c))}</small></td><td class="pl">${c.retainer?`<i>retainer of ${ESC(c.retainer.ofName||'')}</i>`:who(c.owner)}</td><td>${ESC(oddWhere(c))}</td><td><span class="odd-st">${ESC(ODD_DOING[pt.doing])}</span></td></tr>`).join('')).join('');
-  const othersHtml=others?`<div class="odd-sub">ALSO IN THE CAMPAIGN</div><div class="odd-tblwrap"><table class="odd-tbl"><thead><tr><th>CHARACTER</th><th>PLAYER</th><th>WHERE</th><th>DOING</th></tr></thead><tbody>${others}</tbody></table></div>`:'';
-  row.innerHTML=head+whoHtml+mineHtml+fights+othersHtml+fallenHtml;
+  oddOverview.show({row,parties,fallen,fallenHtml,draftsHtml:draftsHtml+ownDrafts,needHtml,player:_isPlayerMode,user,people,members,refs,on,
+    day:campDay,summary:[count(nRef,'referee'),count(nPl,'player'),...(_presence?[online+' online']:[])].join(' · '),
+    game,base:oddBase(),where:oddWhere,doing:ODD_DOING,cls,men:oddMen,href:fightHref,live,idle,over,events:oddEvents});
 }
 async function loadFights(){
   const camp=getCamp();if(!camp||camp.system!=='odd')return;
   try{
     const db=(typeof firebase!=='undefined'&&firebase.firestore)?firebase.firestore():null;
     const user=(typeof GCCAuth!=='undefined')?GCCAuth.getUser():null;
-    if(!db||!user){_fights=[];renderFightsRow();return}
+    if(!db||!user)throw Error('Sign in to load game records');
+    oddFailure=false;
+    oddReader=user.uid;
     const base=db.collection('oddCampaigns').doc(campId);
     // the game record (members read it), the characters (the referee all of them; a player those he may see), who's here, the fights
-    const [gd,fq,pq]=await Promise.all([base.get(),(_isPlayerMode?base.collection('fights').where('players','array-contains',user.uid):base.collection('fights')).get(),base.collection('presence').get().catch(()=>null)]);
+    const fights=base.collection('fights');
+    const query=_isPlayerMode?fights.where('players','array-contains',user.uid):fights;
+    const recent=query.orderBy('createdAt','desc').limit(20).get().catch(e=>{
+      // Older campaigns may still be building the O15 player index.
+      if(!_isPlayerMode||e.code!=='failed-precondition'||!/index/i.test(e.message))throw e;
+      return query.get();
+    });
+    const [gd,fq,pq]=await Promise.all([base.get(),recent,base.collection('presence').get().catch(()=>null)]);
     _game=gd.exists?gd.data():null;
+    const viewer=(_game?.refereeUid===user.uid||_game?.referees?.includes(user.uid)||!_isPlayerMode)?'referee':user.uid;
+    oddEvents=await base.collection('chat').doc(viewer).collection('entries').orderBy('at','desc').limit(30).get()
+      .then(q=>q.docs.map(d=>d.data()).filter(e=>e.uid==='world'&&typeof e.text==='string'&&e.text.trim()))
+      .catch(()=>null);
     _presence=pq?Object.fromEntries(pq.docs.map(d=>[d.id,(d.data()||{}).seen||0])):null;
     const cc=base.collection('characters');
     let cdocs;
     if(_isPlayerMode){const [a,b]=await Promise.all([cc.where('viewers','array-contains',user.uid).get(),cc.where('viewers','array-contains','*').get()]);const m=new Map();[...a.docs,...b.docs].forEach(d=>m.set(d.id,d));cdocs=[...m.values()]}
     else cdocs=(await cc.get()).docs;
-    _chars=cdocs.map(d=>Object.assign({id:d.id},d.data()));
-    _fights=fq.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20);
-  }catch(e){console.warn('[GCC] game load failed:',e);_fights=_fights||[];_chars=_chars||[]}
+    _chars=cdocs.map(d=>({...d.data(),id:d.id}));
+    const held=new Set([_game?.live?.fid,..._chars.map(c=>c.encounter?.fid)].filter(Boolean));
+    const recentDocs=fq.docs.slice().sort((a,b)=>(b.data().createdAt||0)-(a.data().createdAt||0)).slice(0,20);
+    for(const d of recentDocs)held.delete(d.id);
+    const extra=await Promise.all([...held].filter(id=>typeof id==='string'&&!id.includes('/'))
+      .map(id=>fights.doc(id).get().catch(()=>null)));
+    _fights=recentDocs.concat(extra.filter(d=>d?.exists)).map(d=>({...d.data(),id:d.id}));
+  }catch(e){console.warn('[GCC] game load failed:',e);oddFailure=true}
   renderFightsRow();
 }
 // render() rebuilds the overview innerHTML, emptying #battles-row — repopulate
@@ -3497,7 +3502,11 @@ window.addEventListener('storage',e=>{
 });
 window.addEventListener('gcc-sync-ready',()=>{render();resolveRole()});
 // Keep the signed-in account chip current if auth resolves/changes after first render
-if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange){GCCAuth.onAuthChange(()=>{const el=document.getElementById('camp-acct');if(el)el.outerHTML=acctChipHtml()});}
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange){GCCAuth.onAuthChange(()=>{const el=document.getElementById('camp-acct');if(el)el.outerHTML=acctChipHtml();
+  if(oddReader&&GCCAuth.getUser()?.uid!==oddReader&&document.getElementById('fights-row')){
+    document.querySelector('.oc-atlas')?.remove();
+    pageNote('Account changed','Reload this campaign to view it with the current account.');
+  }});}
 
 // ═══ TABLE FEED (chat + dice) ═══
 // Tray UI, styles, and live Firestore feed are owned by gcc-table-feed.js.

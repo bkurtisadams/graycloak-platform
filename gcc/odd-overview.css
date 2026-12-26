@@ -1,0 +1,99 @@
+/* Graycloak OD&D campaign overview. The surrounding site supplies theme and fonts. */
+.oc .main-in {max-width:1180px}
+.oc .oc-hero,.oc .oc-grid,.oc .oc-card {font:17px/1.35 var(--fb);overflow-wrap:anywhere}
+.oc :is(.oc-card,.oc-hero,#tabs) svg {width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+.oc .oc-hero {display:flex;gap:16px;align-items:flex-end;position:relative;isolation:isolate;background:#1c3751 url(odd-westmark.webp) right center/cover no-repeat;color:white;margin-top:20px;border-radius:10px;min-height:184px;padding:28px 30px;overflow:hidden}
+.oc .oc-hero img,.oc .oc-hero:after {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.oc .oc-hero:after {content:"";background:linear-gradient(90deg,#10294299,#10294266 49%,transparent 76%);z-index:-1}
+.oc .oc-hero:has(img):after {background:linear-gradient(90deg,#102942ed,#10294299 60%,#10294233)}
+.oc .oc-hero:is(:hover,:focus-within) .camp-banner-controls {opacity:1}
+.oc .oc-title {flex:1;align-self:center}
+.oc .oc-kicker,.oc .oc-day,.oc .oc-stats small,.oc .oc-tag {font:700 15px var(--fsc);letter-spacing:1px}
+.oc .oc-kicker {color:#f1ce94}
+.oc .oc-kicker:before {content:"";display:inline-block;vertical-align:middle;width:32px;height:1px;background:currentColor;margin-right:10px}
+.oc .oc-hero h1 {font:700 clamp(28px,3.5vw,43px)/1.18 var(--fd);margin:10px 0;color:white}
+.oc .oc-line,.oc #oc-clock,.oc .oc-btn,.oc .oc-link,.oc .oc-item,.oc .oc-card h2,.oc .oc-profile,.oc .oc-mapfoot,.oc .oc-buttons {display:flex;align-items:center;gap:10px}
+.oc .oc-line,.oc #oc-clock,.oc .oc-buttons {flex-wrap:wrap}
+.oc #oc-clock:not(:empty) {padding-left:14px;border-left:1px solid #ffffff70}
+.oc .oc-dot {display:inline-block;border-radius:50%;width:9px;height:9px;background:#39824f;margin-right:6px}
+.oc .oc-hero .oc-dot {background:#81d39c}
+.oc .oc-hero .oc-dot.off {background:#aaa}
+.oc .oc-btn,.oc .oc-link,.oc .oc-card a {color:var(--accent);text-decoration:none;cursor:pointer;font:700 16px var(--fb)}
+.oc .oc-btn {background:var(--bg-card);border:1px solid var(--brd-lt);padding:8px 13px;border-radius:6px;justify-content:center;white-space:nowrap}
+.oc .oc-link {gap:4px;border:0;background:transparent}
+.oc .oc-btn:hover {background:var(--bg-section)}
+.oc .oc-link:hover,.oc .oc-card a:hover {text-decoration:underline}
+.oc .oc-hero .oc-enter {color:#183149;background:#fff7e5;border:none;font-size:19px;padding:12px 22px;box-shadow:0 2px 10px #0b21344d}
+.oc .oc-hero .oc-enter:hover {background:white}
+.oc #tabs {gap:clamp(8px,1.6vw,26px);align-items:center;margin-top:5px;flex-wrap:wrap;overflow:visible}
+.oc #tabs .tab {padding:15px 0;color:var(--tx2);font-size:16px;letter-spacing:.65px}
+.oc #tabs .tab:is(.active,:hover) {color:var(--accent);border-color:var(--accent)}
+.oc #tabs [data-tab=tools] {margin-left:auto}
+.oc .oc-grid {display:grid;grid-template-columns:minmax(0,1.84fr) minmax(340px,1fr);gap:18px}
+.oc .oc-card,.oc .odd-need {background:var(--bg-card);border:1px solid var(--brd);border-radius:9px;margin:0 0 17px;overflow:hidden;box-shadow:var(--card-shadow)}
+.oc .odd-need {padding:14px;font-size:17px;border-left:4px solid var(--amber)}
+.oc .oc-card h2 {padding:14px 19px;border-bottom:1px solid var(--brd);font:700 19px var(--fd);flex-wrap:wrap}
+.oc .oc-card svg {color:var(--accent)}
+.oc .oc-card h2 .oc-link,.oc .oc-end,.oc .oc-mapfoot small,.oc .oc-place {margin-left:auto}
+.oc .oc-profile {padding:17px 19px;gap:15px;flex-wrap:wrap}
+.oc .oc-profile strong {font-size:25px}
+.oc .oc-card small,.oc .oc-note {color:var(--tx2);font:16px var(--fb)}
+.oc .oc-tag {color:var(--tx);background:var(--bg-section);border-radius:5px;padding:2px 9px}
+.oc .oc-badge,.oc .oc-avatar {display:grid;place-items:center;border-radius:50%;height:36px;width:36px;background:var(--bg-section);font:bold 15px var(--fb);color:var(--accent);flex:none}
+.oc .oc-badge {width:64px;height:64px;background:#193653;border:3px double #ecc785}
+.oc .oc-badge svg {color:#f3d995;width:36px;height:36px}
+.oc .oc-stats,.oc .oc-totals {display:flex;background:var(--bg-card-hover);padding:14px 18px;border-top:1px solid var(--brd)}
+.oc .oc-stats>div,.oc .oc-totals>div {flex:auto}
+.oc .oc-stats>div+div,.oc .oc-totals>div+div {border-left:1px solid var(--brd);padding-left:18px}
+.oc .oc-stats small {font:700 14px var(--fsc)}
+.oc .oc-stats b,.oc .oc-totals b {display:block;font-size:20px}
+.oc .oc-stats meter {width:60px;vertical-align:middle}
+.oc .oc-totals {text-align:center;border:none;padding:20px 0}
+.oc .oc-totals b {font:700 24px var(--fd)}
+.oc .oc-item {padding:12px 0;margin:0 18px;gap:14px;min-height:58px}
+.oc .oc-item+.oc-item,.oc .oc-pc+.oc-pc {border-top:1px solid var(--brd)}
+.oc .oc-item small {display:block;font-weight:400}
+.oc .oc-item .oc-day {min-width:56px;color:var(--tx2)}
+.oc .oc-map {display:block;width:100%;border:0;position:relative;cursor:zoom-in;background:var(--bg)}
+.oc .oc-map img {display:block;width:100%;filter:saturate(.78)}
+.oc .oc-pin {position:absolute;transform:translate(-50%,-50%);border:2px solid #f7cd7e;border-radius:50%;background:#193552;color:white;width:34px;height:34px;display:grid;place-items:center;font:700 17px var(--fb)}
+.oc .oc-mapfoot {padding:10px 16px;gap:6px;flex-wrap:wrap}
+.oc .oc-note,.oc .odd-fold {display:block;padding:12px 18px}
+.oc .odd-fold summary {color:var(--accent);font-size:15px}
+.oc .odd-fold li {font-size:16px}
+.oc [data-panel=party]>details>summary {cursor:pointer;color:var(--accent);font:bold 16px var(--fb)}
+.oc-atlas {background:none;border:0;width:100%;height:100%;max-width:100%;max-height:100%;color:#132d40}
+@media(max-width:950px){
+ .oc .oc-grid {grid-template-columns:minmax(0,1fr);gap:0}
+ .oc .oc-hero {background-position:70% center;flex-direction:column;align-items:flex-start;padding:24px}
+ .oc .oc-title {align-self:flex-start}
+ .oc .oc-hero:after {background:#10294288}
+ .oc #tabs {gap:0 19px}
+ .oc #tabs .tab {padding:8px 0}
+ .oc #tabs [data-tab=tools] {margin-left:0}
+ .oc .camp-banner-controls {opacity:1}
+}
+@media(max-width:620px){
+ .oc .main {padding:0 10px 24px}
+ .oc .oc-hero {padding:30px 15px 15px;margin-top:10px}
+ .oc #oc-clock:not(:empty) {border:0;padding:0;gap:5px}
+ .oc .oc-hero .oc-enter {width:100%}
+ .oc .oc-place,.oc .oc-card h2 .oc-link {margin-left:0}
+ .oc .oc-profile,.oc .oc-card h2 {padding:12px;gap:9px}
+ .oc .oc-badge {width:48px;height:48px}
+ .oc .oc-stats {display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px}
+ .oc .oc-stats>div:nth-child(odd) {padding:0;border:0}
+ .oc .oc-item {gap:8px;margin:0 11px;flex-wrap:wrap}
+ .oc .oc-item>div {flex:1 1 145px}
+ .oc .oc-btn,.oc .oc-link {min-height:42px}
+ .oc .oc-card h2 {font-size:17px}
+}
+body:has(#page-content.oc) :is(.gcc-bar-in,.ftr-inner) {max-width:1180px}
+.oc #oc-clock>span {display:inline-flex;align-items:center;gap:7px}
+.oc .oc-card .oc-btn {font-size:15px}
+@media(max-width:700px){
+ .oc #tabs {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:5px 0;gap:18px}
+ .oc #tabs .tab {white-space:nowrap;min-height:44px}
+ .oc #tabs>* {flex:none}
+}
+.oc .oc-badge svg:has(use[href$="#wizard"]) {width:48px;height:48px}
