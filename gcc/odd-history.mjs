@@ -1,5 +1,5 @@
 // Read campaign headers only. A report never opens a board or settles a fight.
-import {esc} from "./odd-roster.mjs?v=1.1038.28";
+import {esc} from "./odd-roster.mjs?v=1.1038.29";
 const visible=(f,uid)=>!uid||Array.isArray(f.players)&&f.players.includes(uid);
 const header=d=>({...d.data(),id:d.id});
 export function battleReader(fights,uid,allowed){

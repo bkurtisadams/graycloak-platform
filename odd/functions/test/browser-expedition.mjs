@@ -55,7 +55,7 @@ async function player(uid, width, height) {
   await page.exposeFunction("callService", async (name, data) => {
     if(name==="oddWorld" && data.op==="camp") campRequests++;
     const result = await g.request(uid, name, data);
-    if (name==="oddWorld" && ["delveStairs","delveLight","parley","move","enter","camp","rest","lead","party","delveParty","delveLead"].includes(data.op) && result.ok) {
+    if (name==="oddWorld" && ["companySave","delveStairs","delveLight","parley","move","enter","camp","rest","lead","party","delveParty","delveLead"].includes(data.op) && result.ok) {
       for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
     }
     if (name === "oddAction") {
@@ -521,8 +521,38 @@ try {
     await phone.waitForFunction(() => document.querySelector(".ps-dock")?.innerText.includes("follow automatically"));
     assert.equal(trip.ch(ada).party, bob.id);
     assert.equal(await phone.locator("#pbCamp").count(),0);
+    mark("assemble two PCs under one login and reload");
+    const act=async (name,fields)=>{
+      const result=await g.request("bob",name,{cid,...fields});
+      assert.ok(result.ok,result.error);
+      return result;
+    };
+    await act("oddWorld",{op:"enter",id:bob.id,place:"Langstead",alone:true});
+    const {character:newPC}=await act("oddCharacter",{op:"roll"});
+    await act("oddCharacter",{op:"basics",id:newPC.id,name:"Rook"});
+    await act("oddCharacter",{op:"buy",id:newPC.id,key:"sword"});
+    await act("oddCharacter",{op:"finish",id:newPC.id});
+    const company=async()=>{
+      await desktop.reload();
+      await desktop.locator(".vgscene").waitFor();
+      await desktop.locator('[data-sbtab="party"]').click();
+      await desktop.locator("#acCompany").click();
+      await desktop.locator("#coName").waitFor({timeout:5000});
+    };
+    await company();
+    await desktop.locator("#coName").fill("The Watch");
+    await desktop.locator("#coLead").selectOption(newPC.id);
+    await desktop.locator("#coSave").click();
+    await desktop.locator("#dlgWin").waitFor({state:"hidden",timeout:5000});
+    assert.equal(trip.ch(bob).party,newPC.id);
+    await company();
+    assert.equal(await desktop.locator("#coName").inputValue(),"The Watch");
+    assert.equal(await desktop.locator("#coLead").inputValue(),newPC.id);
+    assert.equal(await desktop.locator("#companyForm input:checked").count(),2);
+    await desktop.setViewportSize({width:390,height:844});
+    assert.ok(await desktop.locator("#companyForm").evaluate(n=>n.scrollWidth<=n.clientWidth));
     assert.deepEqual(errors, []);
-    console.log("PASS follower departs independently, reloads and rejoins on the road");
+    console.log("PASS saved company reload and follower departs independently, reloads and rejoins on the road");
   } else {
   await desktop.locator("#wLeaveScene").click();
   await scene("wilderness","#wHexSvg");

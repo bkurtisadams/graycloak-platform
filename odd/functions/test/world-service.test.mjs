@@ -675,3 +675,46 @@ test("O13 transfer survives reconnect, blocks stale actions and permits referee 
   assert.ok((await g.call("bob",{op:"party",ids:[b]})).ok);
   assert.equal(g.store.docs.get(g.p.character(a)).party,a);
 });
+
+test("a saved company survives a split, resumes with the chosen leader and never moves another player's PC", async()=>{
+  const g=game(), a=await brom(g), b=await brom(g,"bob","Brin"), other=await brom(g,"ann","Ada");
+  const read=async(uid="bob")=>(await g.call(uid,{op:"companyRead"})).company;
+  const start=await read(), save={op:"companySave",name:"The Watch",ids:[b,a],stamp:start.stamp};
+  assert.equal((await g.call("bob",{...save,ids:[a,other]})).code,"forbidden");
+  const r=await g.call("bob",save);
+  assert.ok(r.ok,r.error);assert.equal(r.party,b);
+  assert.deepEqual((await read()).ids,[b,a]);
+  assert.equal((await read("ann")).name,"");
+  assert.equal((await g.call("bob",save)).code,"stale");
+  assert.ok((await g.call("bob",{op:"party",ids:[a]})).ok);
+  const split=await read();
+  assert.equal(split.name,"The Watch");
+  assert.deepEqual(split.ids,[b,a]);
+  assert.equal(new Set(split.members.map(m=>m.party)).size,2);
+  assert.ok((await g.call("bob",{...save,stamp:split.stamp})).ok);
+  assert.ok((await g.call("bob",{op:"enter",id:b,place:"road"})).ok);
+  for(const id of [a,b])assert.equal(g.store.docs.get(g.p.character(id)).doing,"road");
+  assert.equal(g.store.docs.get(g.p.character(other)).doing,"town");
+  assert.equal((await g.call("bob",{...save,stamp:(await read()).stamp})).ok,false);
+  assert.ok((await g.call("bob",{op:"companyForget",stamp:(await read()).stamp})).ok);
+  assert.equal((await read()).name,"");
+  assert.equal(g.store.docs.get(g.p.character(a)).party,b);
+});
+
+test("company limit is per player, referee configured and enforced on ordinary joins", async()=>{
+  const g=game(),ids=[];
+  for(const name of ["One","Two","Three","Four","Five"])ids.push(await brom(g,"bob",name));
+  const other=await brom(g,"ann","Ada");
+  const read=async()=> (await g.call("bob",{op:"companyRead"})).company;
+  const save={op:"companySave",ids,name:"Five",stamp:(await read()).stamp};
+  assert.equal((await read()).limit,4);
+  assert.equal((await g.call("bob",save)).ok,false);
+  for(const op of ["party","move","camp"])assert.equal((await g.call("bob",{op,ids})).code,"full");
+  assert.ok((await g.call("bob",{...save,ids:ids.slice(0,4)})).ok);
+  assert.ok((await g.call("ann",{op:"party",ids:[other],with:ids[0]})).ok);
+  assert.equal((await g.call("bob",{op:"party",ids:[ids[4]],with:ids[0]})).code,"full");
+  assert.equal((await g.call("bob",{op:"companyLimit",limit:5})).code,"forbidden");
+  assert.ok((await g.call("kurt",{op:"companyLimit",limit:5})).ok);
+  assert.equal((await read()).limit,5);
+  assert.ok((await g.call("bob",{op:"party",ids:[ids[4]],with:ids[0]})).ok);
+});

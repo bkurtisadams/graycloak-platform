@@ -42,6 +42,7 @@ const U_WEEK = 7;
 export const ABREAST = 3;
 export const marching = (members) => members.map((m, i) => [m, i]).sort((a, b) => (a[0].march ?? 1e6) - (b[0].march ?? 1e6) || a[1] - b[1]).map(([m]) => m);
 
+import { overLimit, limitOf } from "./company.mjs";
 import { sealed, ring, ossuaryCard } from "./ossuary.mjs";
 import { flooded, searchWarrens, warrensCard } from "./warrens.mjs";
 import { muster, payrollLocked, roomCard } from "./barracks.mjs";
@@ -212,6 +213,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const target = data.with != null && ID.test(data.with) ? partyOf(data.with) : null;
       if (data.with != null && !target) return refuse("not-found", "no such party");
       if (ids.some(id => partyOf(id)?.members.some(m => m.encounter)) || target?.members.some((m) => m.encounter)) return refuse("bad-request", "a meeting waits: the party stays as it is until it's settled");
+      if(overLimit(camp,[...ids.map(byId),...(target?.members??[])]))return refuse("full","Each player may field up to "+limitOf(camp)+" adventurers in a party.");
       const g = P.regroup(below(), ids, target ? target.id : null, cellKey);
       if (!g.ok) return refuse("bad-request", g.error.replace("hex", "square"));
       const st = target ? stateOf(target) : null;

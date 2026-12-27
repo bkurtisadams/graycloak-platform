@@ -688,6 +688,7 @@ test("rest blocks door actions, and a reordered front rank enters combat under i
 
 test("a slain member stays recoverable without appearing on the map or slowing the party",async()=>{
   const g=await game(),ids=[];
+  assert.ok((await g.call("kurt",{op:"companyLimit",limit:5})).ok);
   for (const name of ["Wag","Kef","Brod","Doran","Aren"]) ids.push(await g.make("bob",name));
   await down(g,...ids);
   const id=ids[0], doran=ids[3];
@@ -1046,4 +1047,26 @@ test("Ossuary bells restart after discord and preserve the unlocked reliquary",a
   assert.ok(chest.stock);
   assert.deepEqual((await search(50)).stock,chest.stock);
   assert.ok(!(await g.call("ann",{op:"delve",lid})).delve.parties[0].ossuary);
+});
+
+test("one player retains combat control of four distinct adventurers", async()=>{
+  const g=await game(),ids=[];
+  for(const name of ["Brom","Ansel","Kef","Doran"])ids.push(await g.make("bob",name));
+  await down(g,...ids);
+  const act=(op,data={})=>g.call("bob",{op,id:ids[0],...data});
+  for(const x of [4,7])await act("delveMove",{to:{x,y:1}});
+  g.setDice(2);
+  await act("delveDoor",{at:{x:8,y:1},act:"force"});
+  g.setDice(4,4,4);
+  await act("delveMove",{to:{x:10,y:2}});
+  const r=await act("delveStand");
+  assert.ok(r.ok,r.error);
+  const p=fightPaths("c1",r.fid);
+  const st=rules.fightStore.fromStored(g.store.docs.get(p.state));
+  assert.deepEqual(g.store.docs.get(p.fight).players,["bob"]);
+  for(const id of ids){
+    const figure=st.figures.find(f=>f.charId===id);
+    assert.ok(figure?.placed);
+    assert.equal(st.control[figure.id],"bob");
+  }
 });

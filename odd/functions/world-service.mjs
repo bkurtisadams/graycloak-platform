@@ -51,6 +51,7 @@ import { isReferee, campaignDay } from "./campaign-service.mjs";
 import { createDungeonOps, DUNGEONS, dungeonPath } from "./dungeon-service.mjs";
 import { createDelveOps } from "./delve-service.mjs";
 
+import { companyView, limitOf, overLimit } from "./company.mjs";
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 export const worldPaths = (cid) => ({
@@ -65,7 +66,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.28";
+export const SERVER_BUILD = "v1.1038.29";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -156,6 +157,12 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       if (!ref && !(camp.members ?? []).includes(uid)) return refuse("forbidden", "you are not in this game");
       if (String(op ?? "").startsWith("delve")) return delves ? delves.handle(tx, { op, data, cid, uid, ref, camp, p, log }) : refuse("bad-request", "exploring isn't deployed");
       if (String(op ?? "").startsWith("dungeon")) return dungeons ? dungeons.handle(tx, { op, data, cid, ref }) : refuse("bad-request", "the dungeon levels aren't deployed");
+      if(op==="companyLimit"){
+        if(!ref)return refuse("forbidden","Only the referee sets the company limit.");
+        if(!Number.isInteger(data.limit)||data.limit<1||data.limit>12)return refuse("bad-request","Choose a limit from 1 to 12.");
+        tx.set(p.campaign,{...stored,companyLimit:data.limit});
+        return {ok:true};
+      }
       const { map, known, seeded } = await loadMaps(tx, p);
       const save = () => { if (seeded) { tx.set(p.map, clean(map)); } tx.set(p.known, clean(known)); };
       const all = ((await tx.list(p.characters)) ?? []).filter((c) => c && ID.test(c.id ?? ""));
@@ -338,9 +345,42 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         return done({ ok: true, character: byId(ch0.id), changed: said });
       }
 
+      // Company writes and party changes share this transaction. A stale
+      // window cannot silently overwrite a roster saved on another device.
+      let company=null;
+      if (["companyRead","companySave","companyForget"].includes(op)) {
+        const path=p.campaign+"/companies/"+encodeURIComponent(uid);
+        const saved=await tx.get(path);
+        const view=companyView({uid,all,owns,partyHolding,camp,saved});
+        if(op==="companyRead")return {ok:true,company:view};
+        if(data.stamp!==view.stamp)return refuse("stale","The roster changed. Reopen Company to review it.");
+        const revision=(saved?.revision??0)+1;
+        if(op==="companyForget"){
+          tx.set(path,{revision,ids:[],name:""});
+          return {ok:true};
+        }
+        const name=typeof data.name==="string"?data.name.trim().replace(/\s+/g," "):"";
+        if(!name || name.length>48)return refuse("bad-request","Use a company name of 1 to 48 characters.");
+        const selected=data.ids;
+        if(!Array.isArray(selected)||!selected.length||selected.length>view.limit||new Set(selected).size!==selected.length)
+          return refuse("bad-request","Choose 1 to "+view.limit+" different adventurers.");
+        const followers=[];
+        for(const id of selected){
+          const member=view.members.find(m=>m.id===id);
+          if(!member)return refuse("forbidden","Choose your own living adventurers.");
+          if(!member.available || member.where!==view.members.find(m=>m.id===selected[0]).where)
+            return refuse("bad-request","Gather the selected adventurers in the same settlement.");
+          for(const m of partyHolding(id).members){
+            if(m.retainer && selected.includes(m.retainer.of) && owns(m,uid))followers.push(m.id);
+            else if(m.owner!==uid && !m.retainer)return refuse("bad-request","Leave the multiplayer party before assembling your company.");
+          }
+        }
+        if(camp.live)return refuse("bad-request","Finish the active fight before assembling.");
+        company={path,record:{revision,name,ids:selected},movers:[...new Set([...selected,...followers])]};
+      }
       // the characters this op is about
       const many = ["move", "camp", "evade", "stand", "party"].includes(op);
-      const ids = many && Array.isArray(data.ids) ? [...new Set(data.ids.filter((x) => ID.test(x ?? "")))].slice(0, 12) : ID.test(data.id ?? "") ? [data.id] : [];
+      const ids = company ? company.movers : many && Array.isArray(data.ids) ? [...new Set(data.ids.filter((x) => ID.test(x ?? "")))].slice(0, 12) : ID.test(data.id ?? "") ? [data.id] : [];
       if (!ids.length) return refuse("bad-request", "which character?");
       const own = ["rest", "rumour", "shop", "give", "party", "stow", "fetch", "heir", "notice", "hire", "dismiss", "seek", "offer", "release"].includes(op);
       for (const id of ids) {
@@ -378,14 +418,17 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const nameList = (list) => list.map((c) => c.name).join(", ");
       const leaderSays = "the party's leader walks it; take your own out of the party to go your own way";
 
-      if (op === "party") {
+      if (op === "party" || company) {
+        if(company && data.with!=null)return refuse("bad-request","Assemble a separate company.");
         const movers = ids.map(byId), target = data.with != null && ID.test(data.with) ? partyHolding(data.with) : null;
         if (data.with != null && !target) return refuse("not-found", "no such party");
         if (movers.some(c => partyHolding(c.id)?.members.some(m => m.doing === "encounter")) || target?.members.some((c) => c.doing === "encounter")) return refuse("bad-request", "an encounter waits on the referee: the party stays as it is until it's settled");
         if ([...movers, ...(target?.members ?? [])].some(m => m.doing !== movers[0].doing))
           return refuse("bad-request", "Meet in town or on the road before joining.");
+        if(overLimit(camp,[...movers,...(target?.members??[])]))return refuse("full","Each player may field up to "+limitOf(camp)+" adventurers in a party.");
         const g = P.regroup(above(), ids, target ? target.id : null, hk);
         if (!g.ok) return refuse("bad-request", g.error);
+        if(company)tx.set(company.path,company.record);
         // Each owner subscribes to their own characters. Notify the remaining
         // members too, even when their leader and position did not change.
         const affected = new Set([...ids, ...(target ? [target.id] : [])]
@@ -394,7 +437,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
         const now2 = partyHolding(ids[0]), met = dayTogether(now2.members, day0);
         for (const m of now2.members) if ((m.day ?? null) !== met) put(m.id, { ...byId(m.id), day: met }); // they travel together from the later one's day
-        log(tx, p, camp, target ? `${nameList(movers)} joined ${now2.leader.name}'s party.` : movers.length === 1 ? `${movers[0].name} went his own way.` : `${nameList(movers)} set off as a party of their own, ${movers[0].name} leading.`, null, { kind: "party", journalDay: met });
+        log(tx, p, camp, company ? `${company.record.name} assembled under ${movers[0].name}. ${nameList(movers)}.` : target ? `${nameList(movers)} joined ${now2.leader.name}'s party.` : movers.length === 1 ? `${movers[0].name} went his own way.` : `${nameList(movers)} set off as a party of their own, ${movers[0].name} leading.`, null, { kind: "party", journalDay: met });
         return done({ ok: true, party: g.party });
       }
 
@@ -851,6 +894,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         let band = party;
         if (ids.length > 1 && !ids.every((id) => band.members.some((m) => m.id === id))) {
           if (!ref && ids.some((id) => !owns(byId(id), uid))) return refuse("forbidden", "not your character");
+          if(overLimit(camp,ids.map(byId)))return refuse("full","Each player may field up to "+limitOf(camp)+" adventurers in a party.");
           // A combined travel request may form a new band, never silently split an existing one.
           if (ids.some(id => partyHolding(id)?.members.some(m => !ids.includes(m.id))))
             return refuse("bad-request", "Leave your current party before forming another travel group.");
