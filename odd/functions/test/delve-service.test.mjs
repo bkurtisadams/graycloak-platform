@@ -1083,3 +1083,21 @@ test("recovered coin follows retainer terms independently of XP and carrier",asy
     assert.equal(g.ch(g.ids[1]).shareIncome.gp,terms==="wages"?0:30);
   }
 });
+test("cancel dungeon combat releases the party without applying results", async () => {
+  const g = await game(); const brom = await g.make("bob", "Brom"), ann = await g.make("ann", "Ansel"); await down(g, brom, ann);
+  await g.call("bob", { op: "delveMove", id: brom, to: { x: 4, y: 1 } }); await g.call("bob", { op: "delveMove", id: brom, to: { x: 7, y: 1 } });
+  g.setDice(2); await g.call("bob", { op: "delveDoor", id: brom, at: { x: 8, y: 1 }, act: "force" });
+  g.setDice(4, 4, 4); await g.call("bob", { op: "delveMove", id: brom, to: { x: 10, y: 2 } });
+  const s = await g.call("bob", { op: "delveStand", id: brom });
+  assert.equal(s.ok, true, s.error); assert.ok(s.fid);
+  assert.equal(g.store.docs.get("oddCampaigns/c1").live.fid, s.fid, "every page is pulled into it");
+  const p = fightPaths("c1", s.fid), h = g.store.docs.get(p.fight);
+  const before=[brom,ann].map(id=>structuredClone(g.ch(id)));
+  const r=await g.fights.act({uid:"kurt",data:{cid:"c1",fid:s.fid,rev:h.rev,rules:rules.fightStore.RULES_VERSION,action:{type:"cancel"}}});
+  assert.ok(r.ok,r.error);
+  for(const [i,id] of [brom,ann].entries()){
+    assert.equal(g.ch(id).encounter,null);
+    for(const key of ["under","hp","xp","gp","gear"]) assert.deepEqual(g.ch(id)[key],before[i][key]);
+  }
+  assert.equal(g.store.docs.get("oddCampaigns/c1").live,null);
+});

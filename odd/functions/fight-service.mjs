@@ -254,7 +254,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const initial = await tx.get(p.initial);
     if (!initial) return refuse("no-undo", "this fight was opened before Undo existed; open a new fight to use it");
     const recs = (await tx.list(p.actions)).sort((a, b) => a.rev - b.rev);
-    const live = recs.filter((r) => !r.undone && r.action?.type !== "undo");
+    const live = recs.filter((r) => r.rev > (header.restartRev ?? 0) && !r.undone && r.action?.type !== "undo");
     const last = live.at(-1);
     if (!last) return refuse("nothing", "nothing to undo");
     const state = fightStore.fromStored(initial);
@@ -426,6 +426,35 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       }
       if (camp?.live?.fid && camp.live.fid !== fid)
         return refuse("closed", "Another fight is live. Return to the campaign.");
+      if(action.type==="restart" || action.type==="cancel"){
+        if(!who.referee)return refuse("forbidden","Only a referee can restart or cancel a fight.");
+        if(camp?.live?.fid!==fid)return refuse("closed","Only the current live fight can be changed.");
+        const next=header.rev+1,at=now();
+        if(action.type==="restart"){
+          const initial=await tx.get(p.initial);
+          if(!initial)return refuse("missing","The opening snapshot is unavailable. Cancel or settle this fight instead.");
+          const opening=fightStore.fromStored(initial);
+          writeFight(tx,p,opening,[],{rev:next,uid,action:{type:"restart"},
+            header:{...header,restartRev:next,restartedAt:at}});
+          return {ok:true,rev:next};
+        }
+        // The live board is speculative until settlement. Remove only the
+        // encounter links to this fight, never write combat inventory or XP.
+        const path="oddCampaigns/"+cid+"/characters";
+        const linked=(await tx.list(path)).filter(c=>c.encounter?.fid===fid);
+        for(const ch of linked){
+          tx.set(path+"/"+ch.id,clean({...ch,encounter:null,updatedAt:at,
+            doing:ch.doing==="encounter"?(ch.under?"dungeon":"road"):ch.doing}));
+        }
+        state.phase="over";
+        state.winner=null;
+        state.disposition=null;
+        writeFight(tx,p,state,[],{rev:next,uid,action:{type:"cancel"},
+          header:{...header,cancelled:true,settled:{result:"Cancelled",at,by:uid,day:camp.day??1,
+            awards:[],note:"Cancelled by the referee. No combat results applied."}}});
+        tx.set(p.campaign,clean({...camp,live:null,lastCancelledFid:fid}));
+        return {ok:true,rev:next,cancelled:true};
+      }
       if (action.type === "undo") return who.referee ? undo(tx, p, uid, camp, header) : refuse("forbidden", "only the referee undoes");
       if (action.type === "settle") return who.referee || (header.auto && state.phase === "over") ? settle(tx, p, cid, uid, camp, header, state, fid) : refuse("forbidden", header.auto ? "the fight isn't over yet" : "only the referee settles a fight");
       const r = applyFight(state, who, action, header);

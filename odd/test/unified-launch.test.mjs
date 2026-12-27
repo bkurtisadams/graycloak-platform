@@ -90,7 +90,7 @@ test("a fight's viewer is the player himself or the referee", () => {
 
 test("a fight the game opened: found by the monster's key, and anyone in it goes back to the dungeon when it is over", () => {
   assert.ok(grid.includes("MONSTERS.find((x) => x.key === e.monsterKey)"));
-  assert.ok(grid.includes('function autoOver() { return !!(online.on && online.header?.auto && state.phase === "over"); }'));
+  assert.ok(grid.includes('function autoOver() { return !!(online.on && online.header?.auto && !online.header?.cancelled && state.phase === "over"); }'));
   assert.ok(grid.includes('if (autoOver()) { finishAutomaticFight(); return; }'));
   assert.ok(delveMeetingCard({meeting:{type:"room",kind:"Rats",feet:30},members:[{name:"Kef"}],walks:true},{player:true}).includes("The fight opens on this part of the level; the game runs the monsters."));
 });
@@ -479,12 +479,14 @@ test("a partial victory keeps Kef active and names casualties separately from ca
 test("Back to dungeon restores the saved survivor ahead of the first party member",()=>{
   const lobby={},delve={lid:"level"}, storage={getItem:()=>JSON.stringify({id:"Kef",lid:"level"}),removeItem(){}};
   const back=new Function("sessionStorage","table","meUid","lobby","delve","PLAYER","alive","charOf",
-    body("returnScene")+"\nreturn returnScene;")(storage,{cid:"c"},()=>"bob",lobby,delve,true,f=>f.hp>0,()=>({under:{lid:"level"}}));
+    body("returnScene")+"\nreturn returnScene;")(storage,{cid:"c",game:{lastCancelledFid:"cancelled"}},()=>"bob",lobby,delve,true,f=>f.hp>0,()=>({under:{lid:"level"}}));
   const figs=[{charId:"Wag",hp:5},{charId:"Kef",hp:1},{charId:"Doran",hp:0}];
   assert.deepEqual(back("rats",figs),{id:"Kef",delve:"level"});
   assert.equal(lobby.afterFid,"rats");
   figs[1].hp=0;
   assert.equal(back("rats",figs).id,"Wag");
+  assert.equal(back("cancelled",figs).id,"Kef");
+  assert.equal(lobby.afterFid,null);
 });
 
 test("ordinary board clicks never become heir IDs and an explicit heir is preserved", async () => {

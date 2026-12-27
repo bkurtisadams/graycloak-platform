@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.32">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.32">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.32">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.32">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.32.1">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.32.1">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.32.1">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.32.1">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.32">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.32.1">
 <style>
 #dlgWin:has(#companyForm){z-index:60;max-height:calc(100dvh - 32px);box-sizing:border-box}
 #companyForm{display:grid;gap:10px;overflow-wrap:anywhere}
@@ -69,9 +69,10 @@
       <label class="auto" title="Side B moves by each figure's behaviour profile"><input type="checkbox" id="autoB"> Side B by behaviour</label>
       <hr>
       <button id="openSetup">Setup</button>
-      <a id="toLobby" class="btn" hidden href="#" title="End the fight: everyone goes back to the table between fights">End the fight</a>
+      <a id="toLobby" class="btn" hidden href="#" title="End the fight: everyone goes back to the table between fights">End and settle fight</a>
       <hr>
-      <button id="reset" class="danger" disabled>Reset the fight</button>
+      <button id="reset" class="danger" disabled>Restart fight</button>
+      <button id="cancelFight" class="danger" disabled>Cancel fight</button>
     </div>
   </div>
 </header>
@@ -238,28 +239,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.32";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.32";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.32";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.32";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.32";
+import { esc } from "./ui-text.mjs?v=1.1038.32.1";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.32.1";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.32.1";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.32.1";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.32.1";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.32";
-import {openHistory} from "./battle-history.mjs?v=1.1038.32";
-import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.32";
-import { compareBuild } from "./build-version.mjs?v=1.1038.32";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.32";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.32.1";
+import {openHistory} from "./battle-history.mjs?v=1.1038.32.1";
+import { connectOnline } from "./online.mjs?v=1.1038.32.1";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.32.1";
+import { compareBuild } from "./build-version.mjs?v=1.1038.32.1";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.32.1";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.32";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.32";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.32.1";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.32.1";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.32";
+import * as vg from "./village-ui.mjs?v=1.1038.32.1";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1068,8 +1069,11 @@ function returnScene(fid,figs) {
   let saved;
   try { saved=JSON.parse(sessionStorage.getItem(key)); sessionStorage.removeItem(key); } catch {}
   const controlled=figs.filter(f=>f.charId && (PLAYER || charOf(f.charId)?.owner===meUid()));
-  const chosen=controlled.find(f=>f.charId===(saved?.id ?? lobby.view?.id) && alive(f)) ?? controlled.find(alive);
-  if (controlled.length) {lobby.afterFid=fid;delve.msg="";}
+  // The campaign listener can see cancellation before the terminal board arrives.
+  const cancelled=table.game?.lastCancelledFid===fid;
+  const eligible=f=>cancelled || alive(f);
+  const chosen=controlled.find(f=>f.charId===(saved?.id ?? lobby.view?.id) && eligible(f)) ?? controlled.find(eligible);
+  if (controlled.length) {lobby.afterFid=cancelled?null:fid;delve.msg="";}
   if (!chosen) return null;
   const ch=charOf(chosen.charId), lid=ch?.under?.lid ?? online.header?.delve?.lid;
   lobby.lastChar=chosen.charId;
@@ -1189,7 +1193,7 @@ function leaveFight() {
       lid: returnTo.delve, view: null, vb: null, userVb: false, error: "", msg: "",
     });
   }
-  if (!PLAYER) resetFight(); else { Object.assign(state, { phase: "setup", figures: [], selected: null }); render(); }
+  if (!PLAYER) resetFight(); else { clearFightInteraction(); Object.assign(state, { phase: "setup", figures: [], selected: null }); render(); }
   $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true;
   refreshOpenSheet(); loadTableFights();
   if (lobby.view?.delve) loadDelve(true);
@@ -1756,9 +1760,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.32";
+const BUILD = "v1.1038.32.1";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.32";
+const SERVER_NEEDED = "v1.1038.32.1";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -3175,8 +3179,10 @@ async function openOnline(cid, fid) {
   online.phaseSync = { pending: 0, rev: 0 };
   $("#log").innerHTML = ""; $("#log").dataset.follow="yes"; $("#odLatest").hidden=true; online.header = null; online.lastStep = null; online.auto = null; online.autoPreview=null; online.autoMessage=""; online.electSent = null;
   // the log names figures from the fight's own list: entries that come in before the first view wait for it (on a reload the page still holds its sample figures)
+  localOpening=null;
   online.viewed = false; online.early = []; online.actFor = new Set();
   const entry = (e) => {
+    if(e.rev < (online.header?.restartRev ?? 0)) return;
     const phase = e.events.find((x) => x.type === "melee" || x.type === "missiles");
     if (phase) { state.events = []; state.fx = []; }
     renderEvents(e.events);
@@ -3187,7 +3193,16 @@ async function openOnline(cid, fid) {
   if (!PLAYER) { $("#playerLink").value = `${location.origin}${location.pathname}?player&cid=${encodeURIComponent(cid)}&fid=${encodeURIComponent(fid)}`; $("#playerLinkBox").hidden = false; }
   api.openFight({
     cid, fid, viewer,
-    onHeader: (h) => { online.header = h; },
+    onHeader: (h) => {
+      if (h.restartRev && h.restartRev!==online.header?.restartRev) {
+        clearFightInteraction();
+        escapeReturns.delete(cid+"/"+fid);
+        online.phaseSync={pending:0,rev:0};
+        logAppend('<div class="round-head">Fight restarted · opening positions restored</div>');
+      }
+      if(h.cancelled) stopAuto();
+      online.header=h;
+    },
     onStatus: value => {
       connection.fight=value;
       if (value==="offline" || value==="disconnected") stopAuto("Disconnected. Check the board before continuing.");
@@ -3602,6 +3617,7 @@ function markReady(ids, anchor) {
   placeReadyBox(box, anchor);
 }
 /** Local play's Undo (online, the server keeps the record): the fight as it stood before each action. */
+let localOpening=null, localStepTimer=null;
 const localUndo = [];
 function localUndoPush() { if (state.phase === "setup") return; localUndo.push(fightStore.toStored(state)); if (localUndo.length > 60) localUndo.shift(); }
 function localUndoPop() {
@@ -4006,7 +4022,7 @@ $("#cid").addEventListener("change", () => { refreshRefFights(); loadRoster(); }
 $("#toLobby").addEventListener("click", async (e) => {
   const cid = online.api?.fight?.cid ?? $("#cid").value.trim(); if (!cid) return;
   e.preventDefault();
-  if (TABLE) { await endLiveFight(); return; } // the table leaves the fight in place, and only once it is settled
+  if (TABLE) { if (confirm("End the fight and apply casualties, expenses and rewards to the campaign?")) await endLiveFight(); return; } // the table leaves the fight in place, and only once it is settled
   // the referee going back to the lobby takes everyone with him
   if (!PLAYER && online.api?.fight) {
     if (!confirm("End the fight and apply its results to the characters?")) return;
@@ -4081,6 +4097,7 @@ function startFight() {
   if (wrong.length) { $("#dragInfo").innerHTML = `<span class="bad">${esc(wrong.join("; "))}.</span>`; return; }
   const seed = Math.trunc(Number($("#seed").value)) || 1;
   localUndo.length = 0;
+  localOpening={setup:structuredClone(fightStore.toStored(state)),seed,autoB:$("#autoB").checked};
   state.saved = state.figures.map((f) => ({ id: f.id, x: f.x, y: f.y, facing: f.facing }));
   // the opening rolls (hit points, carried coins, languages) live in the rules package; online, the server rolls them again
   const opened = fightStart.openFight(state, seed); state.rng = opened.rng;
@@ -4128,17 +4145,43 @@ function afterStepChange() {
   }
   render();
   if (state.step?.startsWith("move-")) { const side = state.step.slice(5); if (!state.figures.some((f) => f.side === side && f.placed && present(f) && onScreen(f))) focusSide(side); }
-  if (!online.on && state.phase === "fight" && state.step === "move-B" && $("#autoB").checked) setTimeout(() => { behave("B"); nextStep(); }, 250);
+  clearTimeout(localStepTimer);
+  if (!online.on && state.phase==="fight" && state.step==="move-B" && $("#autoB").checked)
+    localStepTimer=setTimeout(()=>{
+      if (!online.on && state.phase==="fight" && state.step==="move-B" && $("#autoB").checked) { behave("B"); nextStep(); }
+    },250);
 }
 /** Is there anything for the missile-and-spell step to do this round? */
 function missileStepNeeded() { return fightRunner.missileStepNeeded(state); }
+function clearFightInteraction() {
+  clearTimeout(localStepTimer);
+  if(state.measure?.on) toggleMeasure(false);
+  state.groupMode=false;
+  localUndo.length=0;
+  Object.assign(online,{auto:null,autoMessage:"",autoPreview:null,electSent:null,lastStep:null});
+  Object.assign(state,{selected:null,hover:null,group:new Set(),targetPick:null,cast:null,castHover:null,
+    fx:[],events:[],banner:null,box:null,tokenDrag:null,dragged:false,skipMissiles:false});
+  $("#roundNote").hidden=$("#mercy").hidden=$("#autoPanel").hidden=true;
+  $("#dragInfo").textContent="";
+  $("#loot").style.display="none";
+  $("#flightPanel")?.remove();
+  $("#log").innerHTML="";
+  $("#odLatest").hidden=true;
+}
 function resetFight() {
-  if (online.on) { online.api?.closeFight(); online.notice = ""; online.header = null; online.lastStep = null; $("#fid").value = newFightId(); renderOnlineNote(); }
-  for (const s of state.saved ?? []) Object.assign(byId(s.id) ?? {}, { x: s.x, y: s.y, facing: s.facing });
-  for (const f of state.figures) { if (f.startWeaponId !== undefined) f.weaponId = f.startWeaponId; f.weaponBroken = false; }
-  for (const f of state.figures) { if (f.origSide) f.side = f.origSide; f.charmed = false; f.pfe = false; f.holdTargets = []; f.hp = undefined; f.maxHp = undefined; f.target = null; f.moved = 0; f.status = null; }
-  Object.assign(state, { phase: "setup", round: 0, step: "init", contacts: new Map(), winner: null, selected: null });
-  logAppend(`<div class="card note">Reset. Same seed, same positions and same moves replay the same fight.</div>`);
+  if (online.on) { online.api?.closeFight(); online.notice = ""; online.header = null; $("#fid").value = newFightId(); renderOnlineNote(); }
+  if (localOpening) {
+    const back=fightStore.fromStored(localOpening.setup);
+    for (const k of Object.keys(state)) if (!fightStore.CLIENT_KEYS.includes(k) && !(k in back) && typeof state[k] !== "function") delete state[k];
+    Object.assign(state,back);
+    $("#seed").value=localOpening.seed;
+    $("#autoB").checked=localOpening.autoB;
+    localOpening=null;
+  } else {
+    Object.assign(state,{figures:[],nextId:1,chests:[],contacts:new Map()});
+  }
+  Object.assign(state,{phase:"setup",round:0,step:"init",winner:null,saved:null,rng:null});
+  clearFightInteraction();
   render();
 }
 
@@ -4557,7 +4600,7 @@ function renderDetail() {
 /* ---------- phase strip, figure chips, action bar, drawer ---------- */
 const LAYOUT_NAME = { corridor: "10' corridor", room: "40' room with corridors", open: "Open floor" };
 /** A fight the game opened itself, now over: anyone in it sends the party back to its scene. */
-function autoOver() { return !!(online.on && online.header?.auto && state.phase === "over"); }
+function autoOver() { return !!(online.on && online.header?.auto && !online.header?.cancelled && state.phase === "over"); }
 function needsReplacement() {
   if (!PLAYER || !table.charsLoaded) return false;
   const mine = myChars(meUid());
@@ -5974,7 +6017,8 @@ function render() {
   renderMap(); renderSide("A"); renderSide("B"); renderDetail(); renderStrip(); renderChips(); renderActionBar(); renderBanner(); fitOnOpen();
   sidebarTabs(); if (sbTab === "tracker" || trackerFloating()) renderTracker();
   const fight = state.phase === "fight";
-  $("#start").disabled = state.phase !== "setup"; $("#reset").disabled = state.phase === "setup";
+  $("#start").disabled = state.phase !== "setup"; $("#reset").disabled = $("#cancelFight").disabled = PLAYER || state.phase==="setup" || (online.on && (!online.header || !!online.header.settled));
+  $("#cancelFight").textContent=online.on?"Cancel fight":"Reset to setup";
   $("#seed").disabled = !( state.phase === "setup"); $("#layout").disabled = state.phase !== "setup";
 
   const escaped=dungeonFight() && state.phase==="over" && state.winner==="escape";
@@ -6176,14 +6220,35 @@ $("#prevStep").addEventListener("click", () => { const r = runAction({ type: "st
 $("#nextStepBtn").addEventListener("click", () => { if (online.on) runAction({ type: "force-next" }); else nextStep(); });
 $("#undoBtn").addEventListener("click", () => { if (online.on) runAction({ type: "undo" }); else localUndoPop(); });
 $("#step").addEventListener("click", () => { if (autoOver()) { finishAutomaticFight(); return; } if (PLAYER) { if (state.phase === "setup") openDrawer("setup"); else nextStep(); return; } if (state.phase === "setup") { startFight(); if (state.phase === "fight") nextStep(); } else nextStep(); });
-let resetArmed = 0;
-$("#reset").addEventListener("click", () => {
-  if (Date.now() > resetArmed) { resetArmed = Date.now() + 4000; $("#reset").textContent = "Click again to reset"; setTimeout(() => { $("#reset").textContent = "Reset the fight"; }, 4000); return; }
-  resetArmed = 0; $("#reset").textContent = "Reset the fight"; resetFight();
-});
+async function changeFight(type) {
+  if (PLAYER || state.phase==="setup") return;
+  const restart=type==="restart";
+  const api=online.api, fight=api?.fight;
+  if (online.on && (!fight?.ready || phaseUpdatePending() || online.header?.settled)) {
+    alert("Wait for the current fight to finish syncing."); return;
+  }
+  if (!online.on && !localOpening) return;
+  const prompt=restart ? "Restart from the opening rolls and positions? All moves and Undo history for this attempt will be discarded."
+    : online.on ? "Cancel for everyone and return to the campaign? No combat damage, deaths, XP or treasure will be applied."
+    : "Discard this fight and return to the original setup?";
+  if (!confirm(prompt)) return;
+  stopAuto();
+  if (!online.on) {
+    resetFight();
+    if (restart) { startFight(); nextStep(); }
+    return;
+  }
+  try {
+    const r=await sendTracked({type},api);
+    if(!r.ok) alert(r.error || r.code);
+    else if(!restart && !TABLE) location.href=lobbyUrl(fight.cid);
+  } catch(err) { alert(err.message); }
+}
+$("#reset").onclick=()=>changeFight("restart");
+$("#cancelFight").onclick=()=>changeFight("cancel");
 const refOpen = (on) => { $("#refPop").hidden = !on; $("#refBtn").setAttribute("aria-expanded", on ? "true" : "false"); };
 $("#refBtn").addEventListener("click", (e) => { e.stopPropagation(); refOpen($("#refPop").hidden); });
-$("#refPop").addEventListener("click", (e) => { const b = e.target.closest("button, a"); if (b && !(b.id === "reset" && resetArmed)) refOpen(false); e.stopPropagation(); });
+$("#refPop").addEventListener("click", (e) => { const b = e.target.closest("button, a"); if (b) refOpen(false); e.stopPropagation(); });
 document.addEventListener("click", () => refOpen(false));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") refOpen(false); });
 $("#tapTarget").checked = TABLE || (window.matchMedia?.("(pointer: coarse)").matches ?? false);

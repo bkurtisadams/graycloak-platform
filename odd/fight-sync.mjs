@@ -68,7 +68,8 @@ export function fightChannel({listen, submit, paint, status, schedule=setTimeout
     try { result=await submit({rev,action,rules}); }
     catch (e) { result=rejected("unavailable",e.message); }
     // Campaign listeners may close this fight before its settlement reply arrives.
-    if (id!==epoch && closed && action.type==="settle" && result.ok) return result;
+    const ending=action.type==="settle"||action.type==="cancel";
+    if (id!==epoch && closed && ending && result.ok) return result;
     if (id!==epoch) return rejected("closed","The connection changed. Check the latest board before continuing.");
     if (Number.isInteger(result.rev)) floor=Math.max(floor,result.rev);
     if (!result.ok && /(^|\/)(internal|unavailable|deadline-exceeded|cancelled|unknown|error)$/.test(result.code)) {
@@ -76,7 +77,7 @@ export function fightChannel({listen, submit, paint, status, schedule=setTimeout
       fail();
       return result;
     }
-    if (result.ok && action.type!=="settle" && !paired()) {
+    if (result.ok && !ending && !paired()) {
       arm();
       await new Promise(resolve=>{wait=resolve;});
     }

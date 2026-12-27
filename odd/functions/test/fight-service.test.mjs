@@ -316,3 +316,24 @@ test("battle payroll splits only new coin and conserves every denomination",asyn
     for(const {ch,coins} of rows)assert.ok((coins[k]??0)+adjustments.get(ch.id)[k]+cuts.get(ch.id)[k]>=0);
   }
 });
+
+test("restart restores the original fight for everyone and isolates Undo, cancellation is final", async()=>{
+  const {store,svc,p}=await opened();
+  const send=(uid,type,rev=header(store,p).rev)=>svc.act({uid,data:{cid:"camp1",fid:"f1",rev,rules:fightStore.RULES_VERSION,action:{type}}});
+  const initial=structuredClone(store.docs.get(p.initial));
+  for(const type of ["restart","cancel"]) assert.equal((await send("bob",type)).code,"forbidden");
+  assert.ok((await send("ref","force-next")).ok);
+  const old=header(store,p).rev;
+  Object.assign(store.docs.get(p.state).figures[0],{hp:0,escaped:true});
+  const r=await send("ref","restart");
+  assert.equal(r.rev,old+1,r.error);
+  assert.deepEqual(store.docs.get(p.state).figures,initial.figures);
+  for(const id of ["referee","bob","kurt"]) assert.equal(store.docs.get(p.view(id)).rev,r.rev);
+  assert.equal((await send("ref","cancel",old)).code,"stale");
+  assert.equal((await send("ref","undo")).code,"nothing");
+  const c=await send("ref","cancel");
+  assert.ok(c.ok,c.error);
+  assert.equal(store.docs.get(p.campaign).live,null);
+  assert.equal(header(store,p).settled.result,"Cancelled");
+  for(const type of ["settle","restart","cancel","undo"]) assert.equal((await send("ref",type)).code,"settled");
+});

@@ -5,7 +5,7 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { campaign, arrive, root, cid, playBattle } from "./support/expedition.mjs";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
-const scenario = process.env.TEST_ESCAPE ? "escape" : process.env.TEST_PARTY ? "party" : "expedition";
+const scenario = process.env.TEST_CANCEL ? "cancel" : process.env.TEST_ESCAPE ? "escape" : process.env.TEST_PARTY ? "party" : "expedition";
 const output = (process.env.ODD_RESULTS || "odd-test-results") + "/" + scenario;
 const consoleErrors = [];
 let step = "prepare characters and encounter";
@@ -115,7 +115,23 @@ try {
   mark("load both players in Chromium " + browser.version());
   const desktop = await player("bob", 1366, 768),
     phone = await player("ann", 390, 844);
-  if (process.env.TEST_ESCAPE) {
+  mark("referee restart updates both player boards");
+  const restarted=await g.request("ref","oddAction",{cid,fid,rev:header().rev,rules:header().rules,action:{type:"restart"}});
+  assert.equal(restarted.ok,true,restarted.error);
+  for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
+  await Promise.all([synced(desktop),synced(phone)]);
+  if(process.env.TEST_CANCEL) {
+    const result=await g.request("ref","oddAction",{cid,fid,rev:header().rev,rules:header().rules,action:{type:"cancel"}});
+    assert.ok(result.ok,result.error);
+    for(const [id,p] of pages) {
+      await p.evaluate(d=>window.updateDocs(d),records(id));
+      await p.locator("#dvSvg").waitFor({timeout:6000});
+      assert.equal(await p.evaluate(()=>!!window.playerApi.fight),false);
+    }
+    assert.equal(g.read(root).live,null);
+    assert.deepEqual(errors,[]);
+    console.log("PASS cancellation returns both clients to exploration");
+  } else if (process.env.TEST_ESCAPE) {
     mark("automatic escape and battle report");
     // Publish the same completed revision to both clients. Neither clicks Back.
     const saved=g.save();

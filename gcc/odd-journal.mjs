@@ -1,6 +1,6 @@
 // The game writes one copy per authorized reader. Keep Firestore document
 // snapshots for pagination, including when a page contains only table chatter.
-import {esc} from "./odd-roster.mjs?v=1.1038.32";
+import {esc} from "./odd-roster.mjs?v=1.1038.32.1";
 const labels={travel:"Travel",meeting:"Encounter",party:"Party",fight:"Battle",event:"Adventure",dungeon:"Dungeon"};
 export function record(e){
   if(e?.uid!=="world"||e.kind==="ruling"||typeof e.text!=="string"||!e.text.trim())return null;
