@@ -963,10 +963,13 @@ test("Forgotten Barracks is connected without secret doors and seals unlock one 
   assert.ok(!(await g.call("ann",{op:"delve",lid})).delve.parties[0].barracks);
 });
 
-test("Goblin Warrens connects all 50 rooms and returns to the correct Barracks stair",async()=>{
-  const g=await game(), id=await g.make("bob","Brom"), lid="fosscraig-3", above="fosscraig-2";
+for(const [n,theme,previous,count,landing,hidden] of [
+  [3,"warrens","barracks",50,"Split Stair","Chief’s Hall"],
+  [4,"ossuary","warrens",55,"Hushed Landing","Marble Yard"]
+])test(`${theme} connects all ${count} rooms and returns to both upper stairs`,async()=>{
+  const g=await game(), id=await g.make("bob","Brom"), lid="fosscraig-"+n, above="fosscraig-"+(n-1);
   await down(g,id);
-  const {level}=await g.call("kurt",{op:"dungeonMake",lid:above,opts:{barracks:true}});
+  const {level}=await g.call("kurt",{op:"dungeonMake",lid:above,opts:{[previous]:true}});
   await g.call("kurt",{op:"dungeonOpen",lid:above});
   for(const {x,y} of level.stairs.filter(s=>s.dir==="down")){
     const c=g.ch(id);
@@ -974,13 +977,13 @@ test("Goblin Warrens connects all 50 rooms and returns to the correct Barracks s
     const enter=await g.call("bob",{op:"delveStairs",lid:above,id,dir:"down"});
     assert.ok(enter.ok,enter.error);
     const view=(await g.call("bob",{op:"delve",lid})).delve;
-    assert.equal(view.parties[0].warrens.title,"Split Stair");
-    assert.ok(!JSON.stringify(view).includes("Chief’s Hall"));
+    assert.equal(view.parties[0][theme].title,landing);
+    assert.ok(!JSON.stringify(view).includes(hidden));
     assert.ok((await g.call("bob",{op:"delveStairs",lid,id,dir:"up"})).ok);
     assert.deepEqual([g.ch(id).under.x,g.ch(id).under.y],[x,y]);
   }
   const L=g.store.docs.get(dungeonPath("c1",lid));
-  assert.equal(L.rooms.length,50);
+  assert.equal(L.rooms.length,count);
   assert.equal(L.stairs.filter(s=>s.dir==="down").length,2);
   const seen=new Set(),todo=[rules.delve.entrance(L)];
   for(const {x,y} of todo){
@@ -1017,4 +1020,30 @@ test("Warrens drains persist, reveal both shortcuts and unlock one shared coffer
   assert.ok(chest.stock);
   assert.deepEqual((await search(45)).stock,chest.stock);
   assert.ok(!(await g.call("ann",{op:"delve",lid})).delve.parties[0].warrens);
+});
+
+test("Ossuary bells restart after discord and preserve the unlocked reliquary",async()=>{
+  const g=await game(),id=await g.make("bob","Brom"),lid="fosscraig-4";
+  await down(g,id);
+  const {level}=await g.call("kurt",{op:"dungeonMake",lid,opts:{ossuary:true}});
+  assert.ok((await g.call("kurt",{op:"dungeonOpen",lid})).ok);
+  const search=async n=>{
+    const c=g.ch(id),{x,y}=level.rooms[n-1];
+    g.store.docs.set(g.p.character(id),{...c,under:{...c.under,lid,x,y,sinceRest:0}});
+    const r=await g.call("bob",{op:"delveSearch",lid,id});
+    assert.ok(r.ok,r.error);
+    return r.delve.parties[0];
+  };
+  assert.ok(!(await search(50)).stock);
+  assert.deepEqual((await search(14)).ossuary.notes,["Oar"]);
+  assert.deepEqual((await search(42)).ossuary.notes,[]);
+  await search(14);
+  assert.deepEqual((await search(20)).ossuary.notes,["Oar","Veil"]);
+  assert.ok(!(await search(50)).stock);
+  await search(42);
+  assert.deepEqual((await search(14)).ossuary.notes,["Oar","Veil","Crown"]);
+  const chest=await search(50);
+  assert.ok(chest.stock);
+  assert.deepEqual((await search(50)).stock,chest.stock);
+  assert.ok(!(await g.call("ann",{op:"delve",lid})).delve.parties[0].ossuary);
 });
