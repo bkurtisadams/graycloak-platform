@@ -802,3 +802,47 @@ test("recruitment depends on settlement size, available Charisma and the individ
   assert.ok((await g.call("bob",{op:"enter",id,place:"road"})).ok);
   assert.equal((await list()).ok,false);
 });
+
+test("contract payroll charges only completed months and prevents stale, unauthorized or unpaid release",async()=>{
+  const g=game(),id=await brom(g),get=k=>g.store.docs.get(g.p.character(k));
+  const set=(k,patch)=>g.store.docs.set(g.p.character(k),{...get(k),...patch});
+  set(id,{coins:{gp:200}});
+  const board=await g.call("bob",{op:"recruits",id});
+  const offer={op:"recruit",id,candidate:board.candidates[0].id,gp:100,terms:"share",rate:15};
+  assert.equal((await g.call("bob",{...offer,rate:0})).ok,false);
+  g.setDice(6,6);
+  const r=(await g.call("bob",offer)).retainer.id;
+  const ledger=async()=> (await g.call("bob",{op:"companyRead"})).company.contracts[0];
+  assert.equal((await ledger()).next,31);
+  set(id,{day:30});
+  assert.equal((await ledger()).due,0);
+  set(id,{day:62});
+  assert.equal((await ledger()).due,30);
+  assert.equal((await g.call("bob",{op:"release",id:r})).ok,false);
+  const pay={op:"contractPay",id:r,due:30,paidThrough:1};
+  assert.equal((await g.call("ann",pay)).code,"forbidden");
+  const before=get(r).coins.gp;
+  set(id,{coins:{gp:29}});
+  assert.equal((await g.call("bob",pay)).ok,false);
+  assert.equal(get(r).coins.gp,before);
+  set(id,{coins:{gp:100}});
+  assert.ok((await g.call("bob",pay)).ok);
+  assert.equal(get(id).coins.gp,70);
+  assert.equal(get(r).coins.gp,before+30);
+  assert.equal((await ledger()).next,91);
+  assert.equal((await g.call("bob",pay)).code,"stale");
+  assert.equal(get(id).coins.gp,70);
+  assert.ok((await g.call("bob",{op:"release",id:r})).ok);
+  assert.equal(get(r).served.contract.paid,30);
+});
+
+test("legacy wage agreements begin on activation without retroactive charges",async()=>{
+  const g=game(),id=await brom(g),r=await brom(g,"bob","Jen");
+  const path=g.p.character(r);
+  g.store.docs.set(path,{...g.store.docs.get(path),day:130,retainer:{of:id,terms:"wages",since:1}});
+  const start={op:"contractStart",id:r,rate:12};
+  const result=await g.call("bob",start);
+  assert.equal(result.contract.paidThrough,130);
+  assert.equal(result.paid,0);
+  assert.equal((await g.call("bob",start)).ok,false);
+});

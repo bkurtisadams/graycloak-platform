@@ -51,6 +51,7 @@ import { isReferee, campaignDay } from "./campaign-service.mjs";
 import { createDungeonOps, DUNGEONS, dungeonPath } from "./dungeon-service.mjs";
 import { createDelveOps } from "./delve-service.mjs";
 
+import { account, ledger, validWage, DEFAULT_WAGE, newContract, MONTH } from "./contracts.mjs";
 import { makeBoard, boardView, makeRetainer } from "./recruitment.mjs";
 import { companyView, limitOf, overLimit } from "./company.mjs";
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -67,7 +68,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.31";
+export const SERVER_BUILD = "v1.1038.32";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -353,7 +354,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const path=p.campaign+"/companies/"+encodeURIComponent(uid);
         const saved=await tx.get(path);
         const view=companyView({uid,all,owns,partyHolding,camp,saved});
-        if(op==="companyRead")return {ok:true,company:view};
+        if(op==="companyRead")return {ok:true,company:{...view,contracts:ledger(all,uid,owns,camp.day??1,hk)}};
         if(data.stamp!==view.stamp)return refuse("stale","The roster changed. Reopen Company to review it.");
         const revision=(saved?.revision??0)+1;
         if(op==="companyForget"){
@@ -602,13 +603,15 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         const ap = entry ? {name:entry.pc.name,cls:entry.pc.cls,place,day:today,last:entry.offers[ch0.id]??0} : ch0.applicant, live = ap && ap.place === place && today <= ap.day + RT.SEEK_MAX_DAYS;
         if (!live) return refuse("bad-request", "nobody waits on his offer here: seek one first");
-        const gp = Math.trunc(Number(data.gp)), terms = RT.TERMS[data.terms] ? data.terms : "wages", has = afterPay(ch0, today).coins?.gp ?? 0;
+        const gp = Math.trunc(Number(data.gp)), terms = Object.hasOwn(RT.TERMS,data.terms) ? data.terms : "wages", has = afterPay(ch0, today).coins?.gp ?? 0;
         if (!(gp >= RT.MIN_OFFER)) return refuse("bad-request", `no man is tempted into service for less than ${RT.MIN_OFFER} gp (Book I)`);
         if (gp <= (ap.last ?? 0)) return refuse("bad-request", `he was uncertain at ${ap.last} gp: offer more`);
         if (gp > has) return refuse("bad-request", `he has ${has} gp`);
+        const rate=data.rate??DEFAULT_WAGE;
+        if(!validWage(rate))return refuse("bad-request","Monthly wages must be 1 to 999 whole gp.");
         const o = RT.makeOffer(d6(), d6(), gp, ch0.abilities?.cha);
         const dice = `2d6 [${o.dice.join(",")}]${o.offer ? ` +${o.offer} for the offer` : ""}${o.charisma ? ` ${o.charisma > 0 ? "+" : "−"}${Math.abs(o.charisma)} for Charisma` : ""} = ${o.total}`;
-        const said = `Day ${today}. ${ch0.name} offered ${ap.name}, a ${label(ap.cls)}, ${gp} gp (${RT.TERMS[terms]}): ${dice}.`;
+        const said = `Day ${today}. ${ch0.name} offered ${ap.name}, a ${label(ap.cls)}, ${gp} gp (${RT.TERMS[terms]}, ${rate} gp per 30 days): ${dice}.`;
         const mine = ch0.owner ? [ch0.owner] : null;
         if (!o.accepts) {
           if(entry){
@@ -625,7 +628,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const rid = entry ? `ret-${h.q}-${h.r}-${board.week}-${board.entries.indexOf(entry)}` : `ret-${now().toString(36)}-${rollDie(1000000).toString(36)}`, owner = ch0.owner ?? null;
         const loyal = RT.rollLoyalty([d6(), d6(), d6()], ch0.abilities?.cha, o.loyaltyBonus);
         const ch = pay(ch0, today), band = partyHolding(ch.id);
-        const ret = roster.withAccess({ ...fin.ch, id: rid, owner, ownership: { default: roster.OWNERSHIP.NONE, ...(owner ? { [owner]: roster.OWNERSHIP.OWNER } : {}) }, folder: ch.folder ?? null, createdAt: now(),
+        const ret = roster.withAccess({ ...fin.ch, id: rid, contract:newContract(rate,today), owner, ownership: { default: roster.OWNERSHIP.NONE, ...(owner ? { [owner]: roster.OWNERSHIP.OWNER } : {}) }, folder: ch.folder ?? null, createdAt: now(),
           hex: h, where: place, doing: "town", day: today, party: band?.id ?? ch.id, march: 99, ...(ch.spot ? { spot: ch.spot } : {}), retainer: { of: ch.id, ofName: ch.name, terms, offer: gp, since: today, place } }, camp.members ?? []);
         put(rid, ret);
         put(ch.id, { ...ch, party: band?.id ?? ch.id, coins: { ...ch.coins, gp: (ch.coins?.gp ?? 0) - gp }, applicant: entry ? ch.applicant??null : null, hirelings: [...(ch.hirelings ?? []).filter((x) => x.id !== rid), { id: rid, name: ret.name }] });
@@ -634,11 +637,35 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         log(tx, p, camp, `${ret.name}'s loyalty to ${ch.name}: 3d6 [${loyal.dice.join(",")}]${loyal.charisma ? ` ${loyal.charisma > 0 ? "+" : "−"}${Math.abs(loyal.charisma)} Charisma` : ""}${loyal.bonus ? ` +${loyal.bonus} enthusiast` : ""} = ${loyal.score}: ${loyal.morale.deserts ? "he will desert at the first opportunity" : loyal.morale.neverChecks ? "he need never check morale" : loyal.morale.mod ? `${loyal.morale.mod > 0 ? "+" : "−"}${Math.abs(loyal.morale.mod)} on his morale dice` : "average, nothing on his morale dice"}. The players are not told.`, [], { kind: "ruling" });
         return done({ ok: true, character: { id: ch.id, ...byId(ch.id) }, retainer: { id: rid, ...byId(rid) }, result: o.key, total: o.total, accepted: true });
       }
+      if(op==="contractStart"||op==="contractPay"){
+        const r=byId(ids[0]),m=byId(r.retainer?.of);
+        if(!m||!owns(m,uid)||!owns(r,uid))return refuse("forbidden","Only the employer’s player may settle this contract.");
+        if(camp.live||r.hp<=0||m.hp<=0||m.under||m.encounter||r.encounter||!["town","road"].includes(m.doing)||r.doing!==m.doing||hk(m)!==hk(r))
+          return refuse("bad-request","Meet above ground outside combat to settle wages.");
+        const {day,months,due}=account(r,m,day0);
+        let contract,text;
+        if(op==="contractStart"){
+          if(r.contract||!validWage(data.rate))return refuse("bad-request","Choose a new contract rate from 1 to 999 gp.");
+          contract=newContract(data.rate,day);
+          text=`${m.name} and ${r.name} agreed to ${data.rate} gp every 30 days, starting day ${day}.`;
+        }else{
+          if(!due||data.due!==due||data.paidThrough!==r.contract.paidThrough)return refuse("stale","Wages changed. Reopen My company.");
+          if((m.coins?.gp??0)<due)return refuse("bad-request","Insufficient gold. The unpaid balance carries forward.");
+          contract={...r.contract,paidThrough:r.contract.paidThrough+months*MONTH,paid:r.contract.paid+due};
+          put(m.id,{...m,coins:{...m.coins,gp:m.coins.gp-due}});
+          text=`${m.name} paid ${r.name} ${due} gp in wages through day ${contract.paidThrough}.`;
+        }
+        put(r.id,{...r,contract,coins:{...r.coins,gp:(r.coins?.gp??0)+due}});
+        log(tx,p,camp,text,[m.owner],{kind:"party",journalDay:day});
+        return done({ok:true,contract,paid:due});
+      }
       if (op === "release") {
         const r0 = byId(ids[0]), master = r0.retainer ? byId(r0.retainer.of) : null;
         if (!r0.retainer) return refuse("bad-request", `${r0.name} is nobody's retainer`);
+        if(master && master.doing!=="dead" && r0.doing!=="dead" && account(r0,master,day0).due)
+          return refuse("bad-request","Settle unpaid wages in My company before release.");
         const today = dayOf(r0, day0), g = P.regroup(above(), [r0.id], null, hk);
-        const freed = roster.setOwnership({ ...r0, retainer: null, served: { of: r0.retainer.of, ofName: r0.retainer.ofName ?? master?.name ?? "", until: today } }, { default: roster.OWNERSHIP.NONE }, camp.members ?? []);
+        const freed = roster.setOwnership({ ...r0, retainer: null, contract:null, served: { contract:r0.contract??null,terms:r0.retainer.terms, of: r0.retainer.of, ofName: r0.retainer.ofName ?? master?.name ?? "", until: today } }, { default: roster.OWNERSHIP.NONE }, camp.members ?? []);
         if (!freed.ok) return refuse("bad-request", freed.error);
         if (g.ok) for (const [id, pid] of Object.entries(g.set)) if (id !== r0.id) put(id, { ...byId(id), party: pid });
         put(r0.id, { ...freed.ch, party: r0.id });

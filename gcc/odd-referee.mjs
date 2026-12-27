@@ -1,4 +1,4 @@
-import {esc} from "./odd-roster.mjs?v=1.1038.31";
+import {esc} from "./odd-roster.mjs?v=1.1038.32";
 
 export function refereeRole(g,uid){
   if(!uid)return null;

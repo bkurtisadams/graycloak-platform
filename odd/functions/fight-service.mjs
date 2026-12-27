@@ -1,3 +1,4 @@
+import { battleShares, creditShare, denominations, describeCut } from "./contracts.mjs";
 import { battlePack, drainedRecord, defendRoom } from "./aftermath.mjs";
 // ---------------------------------------------------------------------------
 // odd/functions/fight-service.mjs — slice 5, step 2 (Oct 2026); opening rolls on the server, pass 2
@@ -318,6 +319,8 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const gpOf = (coins) => rules.coinsToGp(coins ?? {});
     const treasureValue = Math.max(0, chars.reduce((s, { f, ch }) => s + gpOf(f.remains?.coins ?? f.inv?.coins ?? ch.coins) - gpOf(ch.coins), 0));
     const survivors = chars.filter(({f})=>!down(f));
+    const distribution=battleShares(survivors.filter(({f})=>!f.escapeAt&&!["fled","withdrew","surrendered"].includes(f.status))
+      .map(({ch,f})=>({ch,coins:f.inv?.coins??ch.coins})));
     const successfulEscape = lid && state.winner==="escape" && survivors.some(({f})=>f.escapeAt);
     const distraction = survivors.find(({f})=>f.escapeAt && f.escapeDistraction);
     const cost = {treasure:"1 gp",food:"one ration pack",oil:"one flask of oil"}[distraction?.f.escapeDistraction];
@@ -350,6 +353,11 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       });
       const spells = spent || lost ? {remembered,spellsSpent:remembered.length<prepared.length ? prepared : null} : {};
       const pack = battlePack(rules,ch,f,fid);
+      const cut=distribution?.cuts.get(ch.id);
+      if(cut){
+        pack.coins={...pack.coins};
+        for(const k of denominations)pack.coins[k]=(pack.coins[k]??0)+distribution.adjustments.get(ch.id)[k]+cut[k];
+      }
       const dead = hp <= 0;
       const mine = M && ch.troops ? stood[f.charId] ?? null : null, fell = mine ? Object.values(mine).reduce((s, t) => s + t.fell, 0) : 0;
       const troops = !M || !ch.troops ? ch.troops ?? null : dead ? null : mine ? M.afterFight(ch.troops, Object.fromEntries(Object.entries(mine).map(([k, t]) => [k, t.alive]))) : ch.troops;
@@ -361,6 +369,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
           at: now(), day: lastBattle.day, where: ch.where ?? null, turn: ch.under?.turn ?? null,
           encounter: ch.encounter?.kind ?? null, fid
         } } : {}), updatedAt: now() };
+      if(cut){lastBattle.coinShare=cut;creditShare(next,cut);}
       if(!dead && f.escapeAt && lid && ch.under?.lid===lid){
         const {x,y}=f.escapeAt, u=ch.under, trail=u.trail??[];
         const i=trail.findLastIndex(([a,b])=>a===x&&b===y);
@@ -375,8 +384,8 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
           ? {...ch.delveLight,remaining:ch.delveLight.remaining-1} : null;
       }
       tx.set(`oddCampaigns/${cid}/characters/${f.charId}`, clean(next));
-      out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, lost, ...(advance || lost ? { level } : {}) });
-      lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${!dead && ["fled","withdrew","surrendered"].includes(f.status) ? ", "+f.status : ""}${advance ? `, advanced to level ${level}` : ""}${lost ? `, lost ${lost} level(s)` : ""}${f.weaponBroken ? ", weapon broken" : ""}${lastBattle.spent ? `, ${lastBattle.spent} spell(s) spent` : ""}${gained ? `, +${gained} xp` : ""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
+      out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, lost, ...(cut?{coinShare:cut}:{}), ...(advance || lost ? { level } : {}) });
+      lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${!dead && ["fled","withdrew","surrendered"].includes(f.status) ? ", "+f.status : ""}${advance ? `, advanced to level ${level}` : ""}${lost ? `, lost ${lost} level(s)` : ""}${f.weaponBroken ? ", weapon broken" : ""}${lastBattle.spent ? `, ${lastBattle.spent} spell(s) spent` : ""}${gained ? `, +${gained} xp` : ""}${cut?", "+describeCut(cut):""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
     }
     tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out, result, remaining,
       day:Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1)),

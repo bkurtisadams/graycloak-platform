@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.31";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.32";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -120,7 +120,8 @@ export function retainerBoxHtml(env, c, here, place, placeName) {
     return `<div class="inn-box">${head}${serving}<div class="tr-cap">Came forward · waits until day ${ap.day + RT.SEEK_MAX_DAYS}</div>
       <div class="inn-row"><b>${esc(ap.name)}</b><span>a ${esc(label(ap.cls))} of the first level</span>${ap.last ? `<span class="note">uncertain at ${ap.last} gp: he wants more</span>` : ""}</div>
       <div class="note"><b>Minimum offer ${least} gp.</b> You have ${gp} gp. Payment is due only on acceptance.</div>
-      <div class="inn-row"><label for="rtGp">Offer</label><input id="rtGp" type="number" min="${least}" step="50" value="${offer}"><span>gp, and</span><label for="rtTerms" class="sr">Terms</label><select id="rtTerms">${Object.entries(RT.TERMS).map(([k, t]) => `<option value="${k}" ${k === terms ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
+      <div class="inn-row"><label for="rtGp">Offer</label><input id="rtGp" type="number" min="${least}" step="50" value="${offer}"><span>gp, and</span><label for="rtTerms" class="sr">Terms</label><select id="rtTerms">${Object.entries(RT.TERMS).map(([k, t]) => `<option value="${k}" ${k === terms ? "selected" : ""}>${esc(t.replace("of treasure","of recovered coin"))}</option>`).join("")}</select>
+        <label>Wage per 30 days (gp)<input type="number" id="rtRate" min="1" max="999" value="${v.offerRate??10}"></label>
         <button type="button" class="primary" id="rtOffer" ${env.busy || offer > gp || full ? "disabled" : ""}>Make the offer</button>${offer > gp ? `<span class="note">he has ${gp} gp</span>` : ""}</div>
       <div class="note">Two dice (Book I): 9 or better and he accepts, 6 to 8 he is uncertain and may be offered more, less and he is gone. On the dice: ${plus ? `+${plus} for this offer` : "nothing for an offer of the least"} (+1 for each 100 gp over ${RT.MIN_OFFER}, to +3)${ch ? `, ${sign(ch)} for Charisma` : ""}. The gold is paid only if he accepts.</div>${told}</div>`;
   }
@@ -304,7 +305,8 @@ export function recruitmentHtml(board,rs){
       ${c.last?`<div>Uncertain at ${c.last} gp. Offer more to try again.</div>`:""}
       ${blocked?`<div class="note">${blocked}</div>`:`<form data-recruit="${esc(c.id)}">
         <label>Gold pieces<input name="gp" type="number" min="${c.minimum}" max="${gold}" value="${c.minimum}" required></label>
-        <label>Terms<select name="terms">${Object.entries(RT.TERMS).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+        <label>Wage per 30 days (gp)<input type="number" name="rate" min="1" max="999" value="10" required></label>
+        <label>Terms<select name="terms">${Object.entries(RT.TERMS).map(([k,v])=>`<option value="${k}">${esc(v.replace("of treasure","of recovered coin"))}</option>`).join("")}</select></label>
         <button type="submit" class="primary">Make offer to ${esc(c.name)}</button></form>`}
     </article>`;
   }).join("");
@@ -312,7 +314,7 @@ export function recruitmentHtml(board,rs){
     <div role="status" id="recruitResult"></div>
     <b>${esc(board.hirer)} · ${gold} gp · ${kept}/${limit} retainers</b>
     <div>${esc(board.place)} · Campaign week ${board.week} · Through day ${board.through}</div>
-    <p>These adventurers are available to everyone. Browsing costs no time or gold. Pay only on acceptance.</p>
+    <p>These adventurers are available to everyone. Browsing costs no time or gold. Pay the signing offer only on acceptance. Settle wages in My company.</p>
     <details><summary>How offers work</summary>Roll 2d6 with Charisma and +1 per 100 gp above the minimum of ${RT.MIN_OFFER} gp (up to +3). A total of 9 or more succeeds. On 6–8, you may raise your offer. Below 6, this adventurer declines your service for the week.</details>
     <button id="refreshRecruits" type="button">Refresh availability</button>
     ${cards||"<p>No candidates left this week. Use Seek at the inn to search for a specific class.</p>"}

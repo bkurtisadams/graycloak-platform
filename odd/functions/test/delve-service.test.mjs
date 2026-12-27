@@ -1070,3 +1070,16 @@ test("one player retains combat control of four distinct adventurers", async()=>
     assert.equal(st.control[figure.id],"bob");
   }
 });
+
+test("recovered coin follows retainer terms independently of XP and carrier",async()=>{
+  for(const terms of ["wages","share"]){
+    const g=await recoveryGame({companion:{retainer:{of:"ch1",terms}}});
+    await g.search();
+    assert.ok((await g.take({gp:90,carrier:g.ids[1]})).ok);
+    const before=g.ids.map(id=>g.ch(id).coins.gp);
+    const out=await g.act("delveLeave");
+    assert.deepEqual(out.awards.map(a=>a.gained).sort((a,b)=>a-b),[30,60]);
+    assert.deepEqual(g.ids.map((id,i)=>g.ch(id).coins.gp-before[i]),terms==="wages"?[90,0]:[60,30]);
+    assert.equal(g.ch(g.ids[1]).shareIncome.gp,terms==="wages"?0:30);
+  }
+});

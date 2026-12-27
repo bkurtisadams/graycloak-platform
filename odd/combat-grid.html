@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.31">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.31">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.31">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.31">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.32">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.32">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.32">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.32">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.31">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.32">
 <style>
 #dlgWin:has(#companyForm){z-index:60;max-height:calc(100dvh - 32px);box-sizing:border-box}
 #companyForm{display:grid;gap:10px;overflow-wrap:anywhere}
@@ -238,28 +238,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.31";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.31";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.31";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.31";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.31";
+import { esc } from "./ui-text.mjs?v=1.1038.32";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.32";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.32";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.32";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.32";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.31";
-import {openHistory} from "./battle-history.mjs?v=1.1038.31";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.32";
+import {openHistory} from "./battle-history.mjs?v=1.1038.32";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.31";
-import { compareBuild } from "./build-version.mjs?v=1.1038.31";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.31";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.32";
+import { compareBuild } from "./build-version.mjs?v=1.1038.32";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.32";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.31";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.31";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.32";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.32";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.31";
+import * as vg from "./village-ui.mjs?v=1.1038.32";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1460,6 +1460,26 @@ function companyRow(c,ids,selected){
 }
 
 // A saved company is independent of temporary multiplayer parties.
+function contractCards(contracts){
+  if(!contracts?.length)return "";
+  return `<section id="coContracts"><b>Retainer contracts</b>
+    <p>Pay completed 30-day periods here when together above ground. Unpaid wages carry forward and must be settled before release. Shared coin is divided at dungeon exit and battle settlement. Items stay with the carrier.</p>
+    ${contracts.map(r=>{
+      const c=r.contract, id=esc(r.id),block=!r.together||online.api?.fight;
+      return `<article class="co-row" data-contract="${id}">
+        <strong>${esc(r.name)} · employed by ${esc(r.master)}</strong>
+        <small>Day ${r.since} · Signing offer ${r.offer} gp · ${r.terms==="share"?"Half share of coin":"Wages only"}</small>
+        ${c?`<div>${c.rate} gp / 30 days · Paid ${c.paid} gp</div>
+        <div>Service day ${r.day} · ${r.due?`${r.due} gp due for ${r.months} period(s)`:"Next payday on day "+r.next}</div>
+        ${r.due?`<button data-pay="${id}" ${block||r.gold<r.due?"disabled":""}>Pay ${r.due} gp · ${r.gold} gp available</button>`:""}`:
+        `<label>Wage per 30 days (gp)<input type="number" min="1" max="999" value="10"></label>
+        <button data-start="${id}" ${block?"disabled":""}>Start wages today · No back pay</button>`}
+        ${block?"<small>Meet above ground outside combat to settle.</small>":""}
+        <small>Coin shares received · ${r.shares.gp??0} gp · ${r.shares.sp??0} sp · ${r.shares.cp??0} cp</small>
+        <button data-co-sheet="${id}">Open sheet</button>
+      </article>`;
+    }).join("")}</section>`;
+}
 async function openCompany(){
   const cid=table.cid;
   dlg.kind="company";
@@ -1481,6 +1501,7 @@ async function openCompany(){
   const rows=sorted.map(c=>companyRow(c,ids,selected)).join("");
   openDialog(name||"Build a company",`<div id="companyForm">
     <p>Play switches your view. The leader still directs travel. Check adventurers and use the arrows to set marching order, front first.</p>
+    ${contractCards(result.company.contracts)}
     <div id="coRoster">${rows||"<p>Roll and finish your first adventurer to begin.</p>"}</div>
     <button type="button" id="coRoll">${draft?"Continue creation":"Roll another adventurer"}</button>
     <label>Company name<input id="coName" maxlength="48" placeholder="The Westmark Company" value="${esc(name)}"></label>
@@ -1536,6 +1557,11 @@ async function openCompany(){
     world.parties=r.parties;partyRead++;
     close();renderRoster();openWorld(r.party);
   }
+  for(const b of form.querySelectorAll("[data-pay],[data-start]"))b.onclick=()=>{
+    const id=b.dataset.pay||b.dataset.start,r=result.company.contracts.find(x=>x.id===id);
+    if(b.dataset.pay)submit("contractPay",{id,due:r.due,paidThrough:r.contract.paidThrough});
+    else submit("contractStart",{id,rate:Number(b.closest("article").querySelector("input").value)});
+  };
   save.onclick=()=>submit("companySave",{name:$("#coName").value,order:chosen().map(c=>c.id),ids:[lead.value,...chosen().map(c=>c.id).filter(id=>id!==lead.value)]});
   if($("#coForget"))$("#coForget").onclick=()=>{if(confirm("Forget this saved roster? Your characters and current party stay together."))submit("companyForget");};
   if($("#coApply"))$("#coApply").onclick=()=>submit("companyLimit",{limit:Number($("#coLimit").value)});
@@ -1730,9 +1756,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.31";
+const BUILD = "v1.1038.32";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.31";
+const SERVER_NEEDED = "v1.1038.32";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -1895,7 +1921,7 @@ async function openRecruitment(id,message=""){
     const gp=Number(form.elements.gp.value),terms=form.elements.terms.value;
     panel.inert=true;
     result.textContent="Considering your offer…";
-    const r=await worldOp("recruit",{id,candidate,gp,terms});
+    const r=await worldOp("recruit",{id,candidate,gp,terms,rate:Number(form.elements.rate.value)});
     panel.inert=false;
     if(table.cid!==cid)return;
     if(r.accepted){
@@ -2005,14 +2031,14 @@ function bindVillage(el, c, uid) {
   $("#heirSave")?.addEventListener("click", async () => { const r = await put("heir", { name: $("#heirName").value, relation: $("#heirRel").value }); if (r.ok) { lobby.view.heirEdit = false; renderLobbyStage(); } });
   // retainers (v1.577.00): seeking one, the offer, releasing him
   const seeks = (k, id, num) => $(id)?.addEventListener("change", (ev) => { lobby.view[k] = num ? Number(ev.target.value) : ev.target.value; renderLobbyStage(); $(id)?.focus(); });
-  seeks("seekCls", "#rtCls"); seeks("seekMethod", "#rtMethod"); seeks("seekDays", "#rtDays", true); seeks("offerGp", "#rtGp", true); seeks("offerTerms", "#rtTerms");
+  seeks("seekCls", "#rtCls"); seeks("seekMethod", "#rtMethod"); seeks("seekDays", "#rtDays", true); seeks("offerGp", "#rtGp", true); seeks("offerTerms", "#rtTerms"); $("#rtRate")?.addEventListener("input",e=>{lobby.view.offerRate=Number(e.target.value);});
   $("#rtSeek")?.addEventListener("click", async () => {
     const r = await worldOp("seek", { id: c.id, cls: $("#rtCls").value, method: $("#rtMethod").value, days: Number($("#rtDays")?.value) || 1 });
     if (r.ok) { world.msg = `${r.days} day${r.days === 1 ? "" : "s"} and ${r.spent} gp: ${r.found ? `${r.name} came forward` : "nobody came forward"}. It is day ${r.day}.`; lobby.view.offerGp = null; }
     renderLobbyStage();
   });
   $("#rtOffer")?.addEventListener("click", async () => {
-    const r = await put("offer", { gp: Math.trunc(Number($("#rtGp").value)) || 0, terms: $("#rtTerms").value });
+    const r = await put("offer", { gp: Math.trunc(Number($("#rtGp").value)) || 0, terms: $("#rtTerms").value, rate:Number($("#rtRate").value) });
     if (!r.ok) return;
     if (r.retainer && !table.chars.some((x) => x.id === r.retainer.id)) table.chars.push(r.retainer);
     world.msg = `The dice came to ${r.total}: ${r.accepted ? `${r.retainer?.name ?? "he"} enters ${c.name}’s service` : r.open ? "he is uncertain, and may be offered more" : "he refuses, and is gone"}.`; lobby.view.offerGp = null;

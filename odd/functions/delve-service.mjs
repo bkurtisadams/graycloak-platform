@@ -1,3 +1,4 @@
+import { divide, creditShare, describeCut } from "./contracts.mjs";
 import { chase, disposition, negotiate, passageTerms } from "./meeting.mjs";
 import { restoreDefenders } from "./aftermath.mjs";
 // odd/functions/delve-service.mjs — pass 18 (Nov 2026): exploring the dungeon levels, the players' side.
@@ -527,25 +528,33 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       if (!s) return refuse("bad-request", "the party isn't on the stairs");
       if (s.dir !== "up") return refuse("bad-request", "Use Stairs down to reach the next level.");
       const {value,bags,credit} = rules.recovery.tally(pt.members);
+      const pool={gp:0,sp:0};
+      for(const bag of bags)for(const k of ["gp","sp"])pool[k]+=bag.coins[k]??0;
+      const shares=divide(pt.members,pool);
       const awards = [];
       for (const m of pt.members) {
         const day = Math.max(m.day ?? 1,camp.day ?? 1);
         const next = {...m,under:null,delveLight:null,doing:"road",where:info.place,outsideDungeon:info.place,day};
         if (bags.length) {
           const coins = {...m.coins}, valuables = [...(m.valuables ?? [])];
+          const cut=shares?.get(m.id);
+          if(cut){
+            for(const k of ["gp","sp"])coins[k]=(coins[k]??0)+cut[k];
+            creditShare(next,cut);
+          }
           for (const b of m.haul ?? []) {
-            for (const k of ["gp","sp"]) coins[k]=(coins[k] ?? 0)+b.coins[k];
+            if(!cut)for (const k of ["gp","sp"]) coins[k]=(coins[k] ?? 0)+b.coins[k];
             valuables.push(...b.items);
           }
           const award = rules.recovery.advance(m,Math.floor(credit.get(m.id)+1e-8),m.hp,d6);
-          const receipt = {day,lid,value,gained:award.gained,level:award.fields.level,up:award.up,
+          const receipt = {day,lid,value,...(cut?{coinShare:cut}:{}),gained:award.gained,level:award.fields.level,up:award.up,
             increase:award.increase,limited:award.limited,sources:[...new Set(bags.map(b=>b.id))]};
           awards.push({...receipt,id:m.id,name:m.name});
           Object.assign(next,award.fields,{coins,valuables,haul:[],lastRecovery:receipt});
         }
         put(m.id,next);
       }
-      const text = awards.length ? "Recovered "+value+" gp in value. "+awards.map(a=>a.name+" +"+a.gained+" XP"+
+      const text = awards.length ? "Recovered "+value+" gp in value. "+awards.map(a=>a.name+" +"+a.gained+" XP"+(a.coinShare?" · "+describeCut(a.coinShare):"")+
         (a.limited ? " (expedition cap)" : "")+(a.up ? ", level "+a.level+" (+"+a.increase+" HP)" : "")).join(" · ") : "";
       say(`${who} climbed out of ${L.name} after ${st.turn - 1} turns below. ${text}`, null, "travel", { arrive: info.place, owners: owners(pt.members) });
       return done({left:true,awards,text});

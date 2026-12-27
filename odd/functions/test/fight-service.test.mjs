@@ -297,3 +297,22 @@ test("an old connection cannot change or settle another campaign fight after swi
   assert.equal(store.docs.get(p.campaign).live.fid,"next");
   assert.equal(header(store,p).settled,undefined);
 });
+
+test("battle payroll splits only new coin and conserves every denomination",async()=>{
+  const {battleShares,denominations}=await import("../contracts.mjs");
+  const rows=[
+    {ch:{id:"a",coins:{gp:20}},coins:{gp:15}},
+    {ch:{id:"b",retainer:{terms:"share"},coins:{}},coins:{gp:5}},
+    {ch:{id:"c",retainer:{terms:"wages"},coins:{}},coins:{}}
+  ];
+  assert.equal(battleShares(rows),null);
+  rows[2].coins={gp:91,sp:30,cp:5};
+  const {cuts,adjustments}=battleShares(rows);
+  assert.deepEqual(cuts.get("a"),{gp:61,sp:20,cp:3});
+  assert.deepEqual(cuts.get("b"),{gp:30,sp:10,cp:2});
+  assert.deepEqual(cuts.get("c"),{gp:0,sp:0,cp:0});
+  for(const k of denominations){
+    assert.equal(rows.reduce((sum,{ch})=>sum+cuts.get(ch.id)[k]+adjustments.get(ch.id)[k],0),0);
+    for(const {ch,coins} of rows)assert.ok((coins[k]??0)+adjustments.get(ch.id)[k]+cuts.get(ch.id)[k]>=0);
+  }
+});
