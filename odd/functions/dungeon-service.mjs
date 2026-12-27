@@ -14,6 +14,7 @@
 // Rulings (Kurt, Nov 2026): Fosscraig Level 1 is generated, then edited; 36 rooms; the approved scene mockup.
 
 // Level 1 retains its original key, generator options and stored map.
+import { warrens } from "./warrens.mjs";
 import { barracks } from "./barracks.mjs";
 const targets = [36,45,50,55,60,70];
 export const DUNGEONS = Object.freeze(Object.fromEntries(targets.map((target,i)=>{
@@ -59,7 +60,7 @@ export function createDungeonOps({ rules, now, rollDie }) {
   function firstDescent(lid) {
     const info=DUNGEONS[lid];
     if(!info?.above) throw Error("Cannot generate the surface entrance during travel");
-    const level=lid==="fosscraig-2" ? barracks(now) : make(lid,options({rooms:info.target,width:110,height:84}));
+    const level=lid==="fosscraig-3" ? warrens(now) : lid==="fosscraig-2" ? barracks(now) : make(lid,options({rooms:info.target,width:110,height:84}));
     // Never spawn a new party inside a stocked room on an automatic landing.
     for(const room of level.rooms)if(room.start)level.stock[room.id]={monster:null,treasure:null};
     level.status="open";
@@ -146,7 +147,7 @@ export function createDungeonOps({ rules, now, rollDie }) {
     if (op === "dungeon") return { ok: true, level: L ? view(L) : null, info: DUNGEONS[lid] };
     if (op === "dungeonMake") {
       if (L?.status === "open") return refuse("bad-request", "the players can go down already; edit it instead of laying it out again");
-      const fresh = lid==="fosscraig-2" && data.opts?.barracks===true ? barracks(now) : make(lid, options(data.opts));
+      const fresh = lid==="fosscraig-3" && data.opts?.warrens===true ? warrens(now) : lid==="fosscraig-2" && data.opts?.barracks===true ? barracks(now) : make(lid, options(data.opts));
       tx.set(path, clean(fresh));
       return { ok: true, level: view(fresh) };
     }

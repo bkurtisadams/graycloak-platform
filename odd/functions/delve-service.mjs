@@ -42,6 +42,7 @@ const U_WEEK = 7;
 export const ABREAST = 3;
 export const marching = (members) => members.map((m, i) => [m, i]).sort((a, b) => (a[0].march ?? 1e6) - (b[0].march ?? 1e6) || a[1] - b[1]).map(([m]) => m);
 
+import { flooded, searchWarrens, warrensCard } from "./warrens.mjs";
 import { muster, payrollLocked, roomCard } from "./barracks.mjs";
 export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, firstDescent, placeKey, hexKey, openFightIn = null, isReferee = () => false }) {
   const D = rules.delve, U = rules.underworld, P = rules.parties, roster = rules.roster, M = rules.menAtArms ?? null, W = rules.wilderness ?? {};
@@ -109,9 +110,10 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     // Only expose discovered stock to a party standing in that room.
     const roomHere = st => D.cellAt(L,st.x,st.y)==="r" ? D.roomAt(L,st.x,st.y)?.id : null;
     const accessible = room => room && (!L.stock?.[room]?.monster || doc.cleared[room]);
+    const locked = room => (L.barracks && payrollLocked(room,doc.seals)) || (L.warrens && flooded(room,doc));
     const cache = st => {
       const room = roomHere(st), t = L.stock?.[room]?.treasure;
-      if (!accessible(room) || !t?.revision || (L.barracks && payrollLocked(room,doc.seals))) return null;
+      if (!accessible(room) || !t?.revision || locked(room)) return null;
       return { room, revision:t.revision, ...rules.recovery.inspect(t) };
     };
     const sequence = () => (doc.nextRecovery = (doc.nextRecovery ?? 0)+1);
@@ -141,8 +143,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const parties = P.partiesOf(below(), cellKey).map((pt) => {
         const st = stateOf(pt), rate = rateOf(pt), feet = D.turnFeet(rate), within = ref || pt.members.some((m) => owns(m, uid));
         const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled }), enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;
-        const room = within && L.barracks ? roomHere(st) : null;
-        return clean({ ...(room ? {barracks:roomCard(room,doc.seals,L.stock?.[room]?.treasure)} : {}), ...(within ? recoveryView(pt,st) : {}), id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
+        const room = within && (L.barracks || L.warrens) ? roomHere(st) : null;
+        return clean({ ...(room && L.warrens ? {warrens:warrensCard(room,doc,L.stock?.[room]?.treasure)} : {}), ...(room && L.barracks ? {barracks:roomCard(room,doc.seals,L.stock?.[room]?.treasure)} : {}), ...(within ? recoveryView(pt,st) : {}), id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
           restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
           level:info.level, nextLevel:DUNGEONS[info.below]?.level ?? null,
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
@@ -634,7 +636,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         if (hits.length) doc.seen = D.reveal(L, doc.seen, at.x, at.y, found);
         const room = roomHere(st), t = L.stock?.[room]?.treasure;
         if (L.barracks && accessible(room)) muster(doc,room,events);
-        if (accessible(room) && t && !(L.barracks && payrollLocked(room,doc.seals))) {
+        if (L.warrens && accessible(room)) searchWarrens(room,doc,L,found,D,events);
+        if (accessible(room) && t && !locked(room)) {
           if (!t.revision) writeStock(room,{...t,revision:sequence()});
           events.push("Treasure found. Choose what to carry.");
         }

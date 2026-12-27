@@ -962,3 +962,59 @@ test("Forgotten Barracks is connected without secret doors and seals unlock one 
   assert.deepEqual((await search(41)).stock,chest.stock);
   assert.ok(!(await g.call("ann",{op:"delve",lid})).delve.parties[0].barracks);
 });
+
+test("Goblin Warrens connects all 50 rooms and returns to the correct Barracks stair",async()=>{
+  const g=await game(), id=await g.make("bob","Brom"), lid="fosscraig-3", above="fosscraig-2";
+  await down(g,id);
+  const {level}=await g.call("kurt",{op:"dungeonMake",lid:above,opts:{barracks:true}});
+  await g.call("kurt",{op:"dungeonOpen",lid:above});
+  for(const {x,y} of level.stairs.filter(s=>s.dir==="down")){
+    const c=g.ch(id);
+    g.store.docs.set(g.p.character(id),{...c,under:{...c.under,lid:above,x,y}});
+    const enter=await g.call("bob",{op:"delveStairs",lid:above,id,dir:"down"});
+    assert.ok(enter.ok,enter.error);
+    const view=(await g.call("bob",{op:"delve",lid})).delve;
+    assert.equal(view.parties[0].warrens.title,"Split Stair");
+    assert.ok(!JSON.stringify(view).includes("Chief’s Hall"));
+    assert.ok((await g.call("bob",{op:"delveStairs",lid,id,dir:"up"})).ok);
+    assert.deepEqual([g.ch(id).under.x,g.ch(id).under.y],[x,y]);
+  }
+  const L=g.store.docs.get(dungeonPath("c1",lid));
+  assert.equal(L.rooms.length,50);
+  assert.equal(L.stairs.filter(s=>s.dir==="down").length,2);
+  const seen=new Set(),todo=[rules.delve.entrance(L)];
+  for(const {x,y} of todo){
+    if(seen.has(x+","+y)||!["r",".","+"].includes(L.cells[y]?.[x]))continue;
+    seen.add(x+","+y);
+    todo.push({x:x+1,y},{x:x-1,y},{x,y:y+1},{x,y:y-1});
+  }
+  for(const {x,y} of [...L.rooms,...L.stairs,...L.traps])assert.ok(seen.has(x+","+y),x+","+y);
+});
+
+test("Warrens drains persist, reveal both shortcuts and unlock one shared coffer",async()=>{
+  const g=await game(), id=await g.make("bob","Brom"), lid="fosscraig-3";
+  await down(g,id);
+  const {level}=await g.call("kurt",{op:"dungeonMake",lid,opts:{warrens:true}});
+  assert.ok((await g.call("kurt",{op:"dungeonOpen",lid})).ok);
+  const search=async n=>{
+    const c=g.ch(id),{x,y}=level.rooms[n-1];
+    g.store.docs.set(g.p.character(id),{...c,under:{...c.under,lid,x,y,sinceRest:0}});
+    const r=await g.call("bob",{op:"delveSearch",lid,id});
+    assert.ok(r.ok,r.error);
+    return r.delve.parties[0];
+  };
+  assert.ok(!(await search(45)).stock);
+  assert.deepEqual((await search(29)).warrens.released,["East winch"]);
+  assert.deepEqual((await search(29)).warrens.released,["East winch"]);
+  assert.ok(!(await search(45)).stock);
+  assert.equal((await search(12)).warrens.released.length,2);
+  const saved=g.store.docs.get(delvePath("c1",lid));
+  for(const [x,y] of [[15,20],[85,30]]){
+    assert.ok(saved.found.includes(rules.delve.key(x,y)));
+    assert.ok(rules.delve.isSeen(saved.seen,x,y));
+  }
+  const chest=await search(45);
+  assert.ok(chest.stock);
+  assert.deepEqual((await search(45)).stock,chest.stock);
+  assert.ok(!(await g.call("ann",{op:"delve",lid})).delve.parties[0].warrens);
+});
