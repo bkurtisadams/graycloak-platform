@@ -42,7 +42,7 @@ const U_WEEK = 7;
 export const ABREAST = 3;
 export const marching = (members) => members.map((m, i) => [m, i]).sort((a, b) => (a[0].march ?? 1e6) - (b[0].march ?? 1e6) || a[1] - b[1]).map(([m]) => m);
 
-export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, placeKey, hexKey, openFightIn = null, isReferee = () => false }) {
+export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, firstDescent, placeKey, hexKey, openFightIn = null, isReferee = () => false }) {
   const D = rules.delve, U = rules.underworld, P = rules.parties, roster = rules.roster, M = rules.menAtArms ?? null, W = rules.wilderness ?? {};
   const refuse = (code, error) => ({ ok: false, code, error });
   const clean = (o) => JSON.parse(JSON.stringify(o));
@@ -64,7 +64,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
   const stateOf = (pt) => ({ turn: 1, spent: 0, sinceRest: 0, rested: 0, fled: false, viaDoor: false, trail: [], listened: [], checks: [], ...pt.leader.under });
 
   async function handle(tx, { op, data, cid, uid, ref, camp, p, log }) {
-    const lid = String(data.lid ?? ""), info = DUNGEONS[lid]; if (!info) return refuse("bad-request", "no such level");
+    const lid = String(data.lid ?? ""), info = Object.hasOwn(DUNGEONS,lid) && DUNGEONS[lid]; if (!info) return refuse("bad-request", "no such level");
     const L = await tx.get(dungeonPath(cid, lid));
     const doc = { ...blank(), ...((await tx.get(delvePath(cid, lid))) ?? {}) };
     const all = ((await tx.list(p.characters)) ?? []).filter((c) => c && ID.test(c.id ?? ""));
@@ -142,6 +142,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
         const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled }), enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;
         return clean({ ...(within ? recoveryView(pt,st) : {}), id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
           restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
+          level:info.level, nextLevel:DUNGEONS[info.below]?.level ?? null,
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
           doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
           meeting: enc ? (within ? enc : { kind: enc.kind }) : null, ...(ref ? { checks: st.checks } : {}),
@@ -169,6 +170,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
 
     /* ---------- going down ---------- */
     if (op === "delveEnter") {
+      if(info.above)return refuse("bad-request","Enter Fosscraig through Level 1.");
       if (L.status !== "open") return refuse("bad-request", "the level isn't open to the players yet");
       const above = all.filter((c) => !c.under), pt = P.partyOf(above, String(data.id ?? ""), hexKey);
       if (!pt) return refuse("not-found", "no such party on the map");
@@ -467,10 +469,55 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, pla
       return done({text,wandering:!!end.enc});
     }
 
+    if (op === "delveStairs") {
+      const stair=D.stairsAt(L,at.x,at.y);
+      if(!stair || stair.dir!==data.dir)return refuse("stale","Check the party’s stair position.");
+      const down=stair.dir==="down", target=down?info.below:info.above;
+      if(!target)return refuse("bad-request",down?"No deeper level.":"Use Climb out to return to the ruin.");
+      if(L.status!=="open")return refuse("bad-request","Open the level before taking the stairs.");
+      if(rest.due)return refuse("bad-request","Rest before changing levels.");
+      if(feet-st.spent<D.SQUARE_FEET)return refuse("bad-request","End the turn before taking the stairs.");
+      if(pt.members.some(m=>m.encounter || roster.sheetFor(m).move===0))
+        return refuse("bad-request","Resolve encounters and reduce overloaded packs first.");
+
+      // Read both destination records before any writes. Firestore retries a
+      // concurrent first visit against the winner's map instead of replacing it.
+      const mapPath=dungeonPath(cid,target), exploration=delvePath(cid,target);
+      const existing=await tx.get(mapPath), previous=await tx.get(exploration);
+      if(!existing && (!down || previous))return refuse("not-found","The referee must restore the missing level.");
+      const dest=existing ?? firstDescent(target);
+      if(dest.status!=="open")return refuse("bad-request","The referee has not opened this level yet.");
+      const returns={...st.returns};
+      let landing=D.entrance(dest);
+      if(down)returns[lid]={x:at.x,y:at.y};
+      else {
+        // Multiple descents share the lower landing. Keep each party's route.
+        const back=returns[target];
+        const original=back && D.stairsAt(dest,back.x,back.y);
+        if(original?.dir==="down" && D.cellAt(dest,back.x,back.y)!=="#")landing=original;
+        delete returns[target];
+      }
+      if(!landing || D.cellAt(dest,landing.x,landing.y)==="#")
+        return refuse("bad-request","The referee must clear the landing.");
+      const {x,y}=landing;
+      const explored={...blank(),...previous};
+      explored.seen=D.reveal(dest,explored.seen??D.blankSeen(dest),x,y,new Set(explored.found));
+      const next={...st,lid:target,x,y,returns,spent:st.spent+D.SQUARE_FEET,
+        trail:[[x,y]],listened:[],viaDoor:false,forced:null,forcers:null};
+      if(!existing)tx.set(mapPath,clean(dest));
+      save();
+      tx.set(exploration,clean({...explored,updatedAt:now()}));
+      for(const m of pt.members)put(m.id,{...m,where:dest.name,under:next});
+      const text=who+" "+(down?"descended":"ascended")+" from "+L.name+" to "+dest.name+".";
+      say(text,null,"travel");
+      return {ok:true,lid:target,text};
+    }
+
     if (op === "delveLeave") {
+      if(info.above)return refuse("bad-request","Return to Level 1 before climbing out.");
       const s = D.stairsAt(L, at.x, at.y);
       if (!s) return refuse("bad-request", "the party isn't on the stairs");
-      if (s.dir !== "up") return refuse("bad-request", "the level below isn't laid out yet");
+      if (s.dir !== "up") return refuse("bad-request", "Use Stairs down to reach the next level.");
       const {value,bags,credit} = rules.recovery.tally(pt.members);
       const awards = [];
       for (const m of pt.members) {

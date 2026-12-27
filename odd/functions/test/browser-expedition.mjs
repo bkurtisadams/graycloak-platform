@@ -55,7 +55,7 @@ async function player(uid, width, height) {
   await page.exposeFunction("callService", async (name, data) => {
     if(name==="oddWorld" && data.op==="camp") campRequests++;
     const result = await g.request(uid, name, data);
-    if (name==="oddWorld" && ["delveLight","parley","move","enter","camp","rest","lead","party","delveParty","delveLead"].includes(data.op) && result.ok) {
+    if (name==="oddWorld" && ["delveStairs","delveLight","parley","move","enter","camp","rest","lead","party","delveParty","delveLead"].includes(data.op) && result.ok) {
       for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
     }
     if (name === "oddAction") {
@@ -408,6 +408,21 @@ try {
   await go("delveEnd");
   g.setDice(2);
   await go("delveDoor", { at: { x: 8, y: 1 }, act: "force" });
+  mark("Fosscraig stair round trip");
+  await walk(3);
+  await publish();
+  const stairs=desktop.locator('[data-dv="stairs"]');
+  await stairs.filter({hasText:"Level 2"}).click();
+  await stairs.filter({hasText:"Level 1"}).waitFor();
+  for(const page of [desktop,phone])await page.waitForFunction(()=>document.querySelector("#crumb")?.textContent.includes("Level 2"));
+  for(const p of players)assert.equal(trip.ch(p).under.lid,"fosscraig-2");
+  await phone.reload();
+  await phone.locator("#dvSvg").waitFor();
+  assert.match(await phone.locator("#crumb").textContent(),/Level 2/);
+  assert.equal(await phone.locator('[data-dv="stairs"]').count(),0);
+  await stairs.click();
+  await stairs.filter({hasText:"Level 2"}).waitFor();
+  for(const p of players)assert.equal(trip.ch(p).under.lid,"fosscraig-1");
   await walk(1);
   await go("delveLeave");
   await publish();

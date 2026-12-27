@@ -40,7 +40,7 @@ export function levelSvg(L, { sel = null, id = "dgSvg", over = "" } = {}) {
   out.push(...gates);
   for (const st of L.stairs ?? []) {
     const px = st.x * S, py = st.y * S;
-    out.push(`<g><title>Stairs ${st.dir === "up" ? "up to the ruin" : "down a level"}</title>${[0, 1, 2, 3].map((i) => `<line x1="${px + 2}" y1="${py + 2 + i * 2.4}" x2="${px + S - 2}" y2="${py + 2 + i * 2.4}" stroke="${DG.ink}" stroke-width="1"/>`).join("")}</g>`);
+    out.push(`<g><title>Stairs ${st.dir === "up" ? "up" : "down a level"}</title>${[0, 1, 2, 3].map((i) => `<line x1="${px + 2}" y1="${py + 2 + i * 2.4}" x2="${px + S - 2}" y2="${py + 2 + i * 2.4}" stroke="${DG.ink}" stroke-width="1"/>`).join("")}</g>`);
   }
   for (const t of L.traps ?? []) {
     const px = t.x * S, py = t.y * S;
@@ -159,7 +159,7 @@ export function delveSvg(V, { detailed=false,activeId,reach = [], sel = null, co
     const kind=DOOR[row[x]];
     if(kind) { gates.push(threshold(L.cells,x,y));out.push(gate(L.cells,x,y,kind,occupied.has(x+","+y))); }
   }});
-  for (const st of V.stairs ?? []) out.push(`<g><title>Stairs ${st.dir === "up" ? "up to the ruin" : "down a level"}</title>${[0, 1, 2, 3].map((i) => `<line x1="${st.x * S + 2}" y1="${st.y * S + 2 + i * 2.4}" x2="${st.x * S + S - 2}" y2="${st.y * S + 2 + i * 2.4}" stroke="${DG.ink}" stroke-width="1"/>`).join("")}</g>`);
+  for (const st of V.stairs ?? []) out.push(`<g><title>Stairs ${st.dir === "up" ? "up" : "down a level"}</title>${[0, 1, 2, 3].map((i) => `<line x1="${st.x * S + 2}" y1="${st.y * S + 2 + i * 2.4}" x2="${st.x * S + S - 2}" y2="${st.y * S + 2 + i * 2.4}" stroke="${DG.ink}" stroke-width="1"/>`).join("")}</g>`);
   for (const t of V.sprung ?? []) out.push(`<g><title>${escape(`A trap, sprung: ${t.text}`)}</title><path d="M${t.x * S + 2.5} ${t.y * S + 2.5}L${t.x * S + S - 2.5} ${t.y * S + S - 2.5}M${t.x * S + S - 2.5} ${t.y * S + 2.5}L${t.x * S + 2.5} ${t.y * S + S - 2.5}" stroke="${DG.red}" stroke-width="1.6"/></g>`);
   out.push(columnsSvg(V.parties ?? [], { sel, colourOfMember, detailed, activeId, gates }));
   const vb = seenExtent(V);
@@ -195,7 +195,7 @@ export function countsText(L) {
 export function keyRowsHtml(L, sel = null) {
   return L.rooms.map((r) => {
     const s = L.stock?.[r.id] ?? {}, bits = [];
-    if (r.start || (L.stairs ?? []).some((st) => st.dir === "up" && within(r, st))) bits.push("stairs up to the ruin");
+    if (r.start || (L.stairs ?? []).some((st) => st.dir === "up" && within(r, st))) bits.push("stairs up");
     if ((L.stairs ?? []).some((st) => st.dir === "down" && within(r, st))) bits.push("stairs down");
     if (s.monster) bits.push(`<b class="dg-mon">${escape(s.monster.name)}</b>`);
     if (s.treasure) bits.push(`<span class="dg-tre">${escape(treasureText(s.treasure))}</span>`);

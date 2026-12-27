@@ -815,3 +815,116 @@ test("O14.1 an expedition already outside Fosscraig before the update retains re
   const map=await g.call("bob",{op:"map"});
   assert.equal(map.parties.find(p=>p.id===id).outsideDungeon,"Fosscraig");
 });
+
+test("Fosscraig stairs preserve Level 1 and return the whole party to its own stair",async()=>{
+  const level=LEVEL();
+  level.stairs.push({x:2,y:1,dir:"down"},{x:3,y:1,dir:"down"});
+  level.notes.R1="Keep this note";
+  const original=structuredClone(level),g=await game({level});
+  const id=await g.make("bob","Brom"),other=await g.make("ann","Wyn");
+  await down(g,id,other);
+  const path=n=>dungeonPath("c1","fosscraig-"+n);
+  const step={op:"delveStairs",id,dir:"down"};
+  assert.equal((await g.call("bob",step)).ok,false);
+  assert.ok((await g.call("bob",{op:"delveMove",id,to:{x:3,y:1}})).ok);
+  const before=structuredClone(g.ch(id));
+  assert.equal((await g.call("ann",step)).code,"forbidden");
+  assert.equal((await g.call("bob",{...step,expected:{}})).code,"stale");
+  assert.equal(g.store.docs.has(path(2)),false);
+  const lower=await g.call("bob",step);
+  assert.equal(lower.ok,true,lower.error);
+  const map=structuredClone(g.store.docs.get(path(2)));
+  assert.equal(map.level,2);
+  assert.equal(map.status,"open");
+  assert.deepEqual(g.store.docs.get(path(1)),original);
+  assert.equal(g.ch(id).under.spent,before.under.spent+10);
+  assert.equal(g.ch(id).day,before.day);
+  assert.equal(g.ch(other).under.lid,lower.lid);
+  assert.equal((await g.call("bob",step)).ok,false);
+  const lid=lower.lid;
+  const view=(await g.call("ann",{op:"delve",lid})).delve;
+  assert.equal(view.parties[0].stairs,"up");
+  assert.equal(view.full,false);
+  assert.notDeepEqual(view.cells,map.cells);
+  assert.equal((await g.call("bob",{op:"delveLeave",id,lid})).ok,false);
+  const back=await g.call("bob",{...step,lid,dir:"up"});
+  assert.equal(back.ok,true,back.error);
+  assert.deepEqual(g.ch(id).under.trail,[[3,1]]);
+  assert.equal(g.ch(other).under.lid,"fosscraig-1");
+  assert.equal(g.ch(id).xp,before.xp);
+  assert.equal((await g.call("bob",step)).ok,true);
+  assert.deepEqual(g.store.docs.get(path(2)),map);
+  assert.deepEqual(g.store.docs.get(path(1)),original);
+});
+
+test("a lower draft blocks descent and cannot be entered directly from the ruin",async()=>{
+  const level=LEVEL();
+  level.stairs.push({x:2,y:1,dir:"down"});
+  const g=await game({level}),id=await g.make("bob","Brom"),lid="fosscraig-2";
+  const made=await g.call("kurt",{op:"dungeonMake",lid,opts:{seed:93}});
+  assert.equal(made.ok,true,made.error);
+  await down(g,id);
+  await g.call("bob",{op:"delveMove",id,to:{x:2,y:1}});
+  const step={op:"delveStairs",id,dir:"down"};
+  assert.match((await g.call("bob",step)).error,/not opened/);
+  assert.equal(g.ch(id).under.lid,"fosscraig-1");
+  await g.call("kurt",{op:"dungeonOpen",lid});
+  const newcomer=await g.make("ann","Wyn");
+  assert.equal((await g.call("ann",{op:"delveEnter",id:newcomer,lid})).ok,false);
+  assert.equal((await g.call("bob",step)).ok,true);
+  assert.equal(g.store.docs.get(dungeonPath("c1",lid)).seed,93);
+});
+
+test("six levels keep separate exploration and carry treasure, light and rest back up",async()=>{
+  const g=await recoveryGame();
+  await g.search();
+  assert.ok((await g.take({gp:20})).ok);
+  const ch=g.ch(g.id),path=n=>dungeonPath("c1","fosscraig-"+n);
+  g.store.docs.set(g.p.character(g.id),{...ch,delveLight:{kind:"torch",remaining:3}});
+  for(let n=1;n<=6;n++){
+    if(n>1)g.store.docs.set(path(n),{...LEVEL(),id:"fosscraig-"+n,level:n,name:"Fosscraig · Level "+n});
+    if(n<6)g.store.docs.get(path(n)).stairs.push({x:2,y:1,dir:"down"});
+  }
+  const original=structuredClone(g.store.docs.get(path(1)));
+  const step=async(n,dir)=>{
+    const r=await g.act("delveStairs",{lid:"fosscraig-"+n,dir});
+    assert.ok(r.ok,r.error);
+    assert.equal(g.ch(g.id).under.lid,"fosscraig-"+(n+(dir==="down"?1:-1)));
+  };
+  for(let n=1;n<6;n++){
+    assert.ok((await g.act("delveMove",{lid:"fosscraig-"+n,to:{x:2,y:1}})).ok);
+    await step(n,"down");
+  }
+  for(let n=6;n>1;n--){
+    assert.ok(g.store.docs.has(delvePath("c1","fosscraig-"+n)));
+    if(n<6)assert.ok((await g.act("delveMove",{lid:"fosscraig-"+n,to:{x:1,y:1}})).ok);
+    await step(n,"up");
+  }
+  const back=g.ch(g.id);
+  assert.deepEqual(back.under.returns,{});
+  assert.equal(back.under.turn,ch.under.turn);
+  assert.equal(back.under.sinceRest,ch.under.sinceRest);
+  assert.equal(back.under.spent,190);
+  assert.equal(back.delveLight.remaining,3);
+  assert.deepEqual(back.haul,ch.haul);
+  assert.equal(back.xp,ch.xp);
+  assert.equal(back.day,ch.day);
+  assert.deepEqual(g.store.docs.get(path(1)),original);
+  assert.ok((await g.act("delveMove",{to:{x:1,y:1}})).ok);
+  assert.ok((await g.act("delveLeave")).ok);
+  assert.equal(g.ch(g.id).coins.gp,ch.coins.gp+20);
+});
+
+test("stairs cannot bypass rest, encounters or exhausted movement",async()=>{
+  const level=LEVEL();
+  level.stairs.push({x:2,y:1,dir:"down"});
+  const g=await game({level}),id=await g.make("bob","Brom");
+  await down(g,id);
+  await g.call("bob",{op:"delveMove",id,to:{x:2,y:1}});
+  const ch=g.ch(id);
+  for(const patch of [{under:{...ch.under,sinceRest:5}},{under:{...ch.under,spent:240}},{encounter:{underground:true,kind:"Orcs"}}]){
+    g.store.docs.set(g.p.character(id),{...ch,...patch});
+    assert.equal((await g.call("bob",{op:"delveStairs",id,dir:"down"})).ok,false);
+    assert.equal(g.store.docs.has(dungeonPath("c1","fosscraig-2")),false);
+  }
+});

@@ -120,3 +120,21 @@ test("a room's card: reroll, pick from the Monster Level Tables, empty, a note; 
   const doc = g.store.docs.get(dungeonPath("c1", "fosscraig-1"));
   assert.ok(doc.undo.length <= 10, "Undo keeps the last ten");
 });
+
+test("automatic Fosscraig levels have a clear landing and stop at Level 6",async()=>{
+  const {createDungeonOps,DUNGEONS}=await import("../dungeon-service.mjs");
+  const ops=createDungeonOps({rules,now:()=>2000,rollDie:()=>6});
+  assert.throws(()=>ops.firstDescent("fosscraig-1"));
+  for(let n=2;n<=6;n++){
+    const lid="fosscraig-"+n,level=ops.firstDescent(lid);
+    assert.equal(level.level,n);
+    assert.equal(level.status,"open");
+    assert.equal(level.opts.rooms,[36,45,50,55,60,70][n-1]);
+    assert.equal(DUNGEONS[lid].above,"fosscraig-"+(n-1));
+    assert.equal(level.stairs.some(s=>s.dir==="down"),n<6);
+    const start=rules.delve.entrance(level);
+    assert.ok(start);
+    assert.deepEqual(level.stock[rules.delve.roomAt(level,start.x,start.y).id],{monster:null,treasure:null});
+    assert.ok(JSON.stringify(level).length<100000);
+  }
+});

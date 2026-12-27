@@ -1,4 +1,4 @@
-import {esc} from "./ui-text.mjs?v=1.1038.24";
+import {esc} from "./ui-text.mjs?v=1.1038.25";
 // Presentation only. The world service validates every action.
 export function roadBlocked(p) {
   if (p.encounter) return "Resolve the encounter before travelling.";
@@ -37,6 +37,8 @@ export function delveHint(p, fallback) {
       ? "End the turn before trying the door."
       : "Choose a door for actions · " + cost + " ft per attempt.";
   }
+  if(p.stairs==="down" && p.nextLevel)return "Stairs down to Level "+p.nextLevel+" · 10 ft for the party.";
+  if(p.stairs==="up" && p.level>1)return "Stairs up to Level "+(p.level-1)+" · 10 ft for the party.";
   if (p.stairs === "up") return "Open Stairs up to leave, or choose a gold square to explore.";
   return p.spent
     ? "Choose another gold square or end the turn for a wandering check."

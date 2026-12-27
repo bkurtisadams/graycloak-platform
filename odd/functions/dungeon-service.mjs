@@ -13,7 +13,13 @@
 //   dungeonOpen    {lid}                         the players may go down
 // Rulings (Kurt, Nov 2026): Fosscraig Level 1 is generated, then edited; 36 rooms; the approved scene mockup.
 
-export const DUNGEONS = Object.freeze({ "fosscraig-1": { place: "Fosscraig", level: 1, name: "Fosscraig \u00b7 Level 1" } });
+// Level 1 retains its original key, generator options and stored map.
+const targets = [36,45,50,55,60,70];
+export const DUNGEONS = Object.freeze(Object.fromEntries(targets.map((target,i)=>{
+  const level=i+1;
+  return ["fosscraig-"+level, {place:"Fosscraig",level,name:"Fosscraig · Level "+level,target,
+    above:i?"fosscraig-"+i:null,below:level<targets.length?"fosscraig-"+(level+1):null}];
+})));
 export const dungeonPath = (cid, lid) => `oddCampaigns/${cid}/dungeons/${lid}`;
 const UNDO = 10;
 const TOOLS = { floor: null, rock: "#", door: "+", secret: "s", oneway: "o", stairs: null, trap: null };
@@ -44,9 +50,20 @@ export function createDungeonOps({ rules, now, rollDie }) {
       id: lid, name: info.name, place: info.place, level: info.level, status: "draft", opts,
       seed: L.seed, width: L.width, height: L.height, cells: L.cells,
       rooms: L.rooms.map(({ id, kind, x, y, w, h, area, start }) => ({ id, kind, x, y, w, h, area, ...(start ? { start: true } : {}) })),
-      stairs: L.stairs.map(({ x, y, dir }) => ({ x, y, dir })), traps: L.traps.map(({ x, y, roll, text }) => ({ x, y, roll, text })),
+      stairs: L.stairs.filter(s=>info.below || s.dir!=="down").map(({ x, y, dir }) => ({ x, y, dir })), traps: L.traps.map(({ x, y, roll, text }) => ({ x, y, roll, text })),
       stock, notes: {}, nextRoom: L.rooms.length + 1, undo: [], createdAt: now(), updatedAt: now()
     };
+  }
+  // Called only after an authorized party reaches stairs to an absent level.
+  function firstDescent(lid) {
+    const info=DUNGEONS[lid];
+    if(!info?.above) throw Error("Cannot generate the surface entrance during travel");
+    const level=make(lid,options({rooms:info.target,width:110,height:84}));
+    // Never spawn a new party inside a stocked room on an automatic landing.
+    for(const room of level.rooms)if(room.start)level.stock[room.id]={monster:null,treasure:null};
+    level.status="open";
+    level.openedAt=now();
+    return level;
   }
   const snapshot = (L) => clean({ cells: L.cells, rooms: L.rooms, stairs: L.stairs, traps: L.traps, stock: L.stock, notes: L.notes, nextRoom: L.nextRoom });
   const remember = (L) => { L.undo = [...(L.undo ?? []), snapshot(L)].slice(-UNDO); };
@@ -71,6 +88,9 @@ export function createDungeonOps({ rules, now, rollDie }) {
     if (!(tool in TOOLS)) return "no such tool";
     const list = (Array.isArray(data.cells) ? data.cells : []).slice(0, 2000).map((c) => ({ x: int(c?.x), y: int(c?.y) }));
     if (!list.length || list.some((c) => !inside(L, c.x, c.y))) return "squares inside the sheet, please";
+    if(list.some(c=>L.stairs.some(s=>s.dir==="up"&&s.x===c.x&&s.y===c.y)) && !["floor","stairs"].includes(tool))
+      return "Keep the return stairs open.";
+    if(tool==="stairs" && L.level===targets.length)return "This is the deepest level.";
     remember(L);
     const rows = L.cells.map((s) => s.split("")), at = (c) => (p) => p.x === c.x && p.y === c.y;
     for (const c of list) {
@@ -118,7 +138,7 @@ export function createDungeonOps({ rules, now, rollDie }) {
   /** One dungeon op inside the world transaction; every read comes before a write. */
   async function handle(tx, { op, data, cid, ref }) {
     if (!ref) return refuse("forbidden", "only the referee works on the dungeon levels for now");
-    const lid = String(data.lid ?? ""); if (!DUNGEONS[lid]) return refuse("bad-request", "no such level");
+    const lid = String(data.lid ?? ""); if (!Object.hasOwn(DUNGEONS,lid)) return refuse("bad-request", "no such level");
     const path = dungeonPath(cid, lid);
     const L = await tx.get(path);
     const put = () => { L.updatedAt = now(); tx.set(path, clean(L)); return { ok: true, level: view(L) }; };
@@ -153,5 +173,5 @@ export function createDungeonOps({ rules, now, rollDie }) {
     for (const lid of Object.keys(DUNGEONS)) { const L = await tx.get(dungeonPath(cid, lid)); out[lid] = { ...DUNGEONS[lid], status: L ? L.status : null, rooms: L ? L.rooms.length : 0 }; }
     return out;
   }
-  return { handle, summary, options };
+  return { handle, summary, options, firstDescent };
 }

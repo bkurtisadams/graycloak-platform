@@ -26,7 +26,7 @@ const level = {
     { id: "R1", kind: "room", x: 1, y: 1, w: 2, h: 2, area: 400, start: true },
     { id: "R2", kind: "room", x: 9, y: 1, w: 2, h: 2, area: 400 },
   ],
-  stairs: [{ x: 1, y: 1, dir: "up" }],
+  stairs: [{ x: 1, y: 1, dir: "up" },{ x: 3, y: 1, dir: "down" }],
   traps: [],
   notes: {},
   nextRoom: 3,
