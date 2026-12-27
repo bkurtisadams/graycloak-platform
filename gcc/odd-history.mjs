@@ -1,5 +1,5 @@
 // Read campaign headers only. A report never opens a board or settles a fight.
-import {esc} from "./odd-roster.mjs?v=1.1038.22";
+import {esc} from "./odd-roster.mjs?v=1.1038.23";
 const visible=(f,uid)=>!uid||Array.isArray(f.players)&&f.players.includes(uid);
 const header=d=>({...d.data(),id:d.id});
 export function battleReader(fights,uid,allowed){
@@ -60,7 +60,7 @@ export function report(f){
   const rows=awards(f).map(a=>`<tr><th scope="row">${esc(a.name||"Unknown")}${a.lost?" · Levels lost "+esc(a.lost):a.level?" · Level "+esc(a.level):""}</th><td>${a.dead?"Slain":esc(a.hp??"—")+" / "+esc(a.maxHp??"—")}</td><td>${esc(a.xp??"—")}</td></tr>`).join("");
   return (s.note?`<p>${esc(s.note)}</p>`:"")+(rows?`<table><thead><tr><th>Character</th><th>HP</th><th>XP gained</th></tr></thead><tbody>${rows}</tbody></table>`:"<p>No character awards recorded.</p>");
 }
-export function mountHistory({root,hall,reader,live,idle,over,fallen,game,people,cls,href}){
+export function mountHistory({management,ctx,root,hall,reader,live,idle,over,fallen,game,people,cls,href}){
   if(!root.querySelector)return;
   const fights=new Map([...(reader?.loaded||[]),...live,...idle,...over].map(f=>[f.id,f]));
   const active=new Set(live.map(f=>f.id));
@@ -82,22 +82,31 @@ export function mountHistory({root,hall,reader,live,idle,over,fallen,game,people
       if(filter==="With casualties"?!awards(f).some(a=>a.dead):filter!=="All battles"&&filter!==state(f))continue;
       if(![f.title,f.settled?.result,...awards(f).map(a=>a.name)].join(" ").toLowerCase().includes(h.q.value.trim().toLowerCase()))continue;
       const url=!f.settled&&active.has(f.id)&&href(f);
-      rows.push(`<details data-fight-id="${esc(f.id)}"><summary>${heading(f)}</summary>${report(f)}${url?`<a class="oc-btn" href="${esc(url)}">Join fight</a>`:""}</details>`);
+      const archive=management&&f.settled&&!active.has(f.id)?`<button class="oc-btn" data-archive>${f.archivedAt==null?"Archive battle":"Restore battle"}</button><span role="status"></span>`:"";
+      rows.push(`<details data-fight-id="${esc(f.id)}"><summary>${heading(f)}</summary>${report(f)}${archive}${url?`<a class="oc-btn" href="${esc(url)}">Join fight</a>`:""}</details>`);
     }
     h.count.textContent=rows.length+" of "+fights.size+" loaded";
     h.list.innerHTML=rows.join("")||'<p class="oc-note">No matching battles in loaded records.</p>';
   }
+  h.list.onclick=e=>{
+    const b=e.target.closest("[data-archive]");
+    if(b&&management)management.archive(fights.get(b.closest("details").dataset.fightId),b);
+  };
   h.q.oninput=h.filter.onchange=draw;
   draw();
   if(reader){
     const more=document.createElement("button");
     more.className="oc-btn";more.textContent="Load older battles";
     h.list.after(more);more.hidden=!reader.more;
+    if(ctx)ctx.redraw=()=>{
+      for(const f of reader.loaded)fights.set(f.id,f);
+      draw();more.hidden=!reader.more;
+    };
     more.onclick=async()=>{
       more.disabled=true;
       try{
         for(const f of await reader.page())fights.set(f.id,f);
-        draw();more.hidden=!reader.more;more.textContent="Load older battles";
+        draw();management?.update();more.hidden=!reader.more;more.textContent="Load older battles";
       }catch{more.textContent="Retry loading older battles"}
       finally{more.disabled=false}
     };

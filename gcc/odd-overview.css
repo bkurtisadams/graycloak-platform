@@ -164,3 +164,16 @@ body:has(#page-content.oc) :is(.gcc-bar-in,.ftr-inner) {max-width:1180px}
   .oc .oh summary {gap:7px}
   .oc .oh strong {max-width:38%}
 }
+
+/* OD&D referee desk */
+.oc .orf {margin:12px 0 28px;font:17px var(--fb)}
+.oc .orf-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:1px;background:var(--brd-lt)}
+.oc .orf-metrics div {padding:13px 16px;background:var(--bg-card-hover)}
+.oc .orf-metrics b {display:block;color:var(--accent);font-size:24px;font-variant-numeric:tabular-nums}
+.oc .orf .oc-item,.oc .orf .oc-buttons {flex-wrap:wrap}
+.oc .orf .oc-item>div:first-child {flex:1 1 130px}
+.oc .orf .oc-buttons {flex:0 1 auto}
+.oc .orf button[hidden] {display:none}
+.oc .orf button:disabled {opacity:.6;cursor:wait}
+.oc .orf input[type=number] {width:80px}
+.oc .orf [role=status],.oc .oh [role=status] {overflow-wrap:anywhere}

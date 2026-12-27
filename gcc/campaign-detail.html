@@ -595,7 +595,7 @@ a.odd-new{border-style:dashed;align-items:center;justify-content:center;text-dec
 a.odd-new:hover{background:rgba(128,128,128,.08)}
 </style>
 <link rel="stylesheet" href="adnd-campaign-directory.css?v=192000">
-<link rel="stylesheet" href="odd-overview.css?v=1.1038.22">
+<link rel="stylesheet" href="odd-overview.css?v=1.1038.23">
 </head>
 <body>
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -1253,7 +1253,7 @@ async function render(){
   if(!camp&&!_roleResolved&&typeof GCCAuth!=='undefined'&&GCCAuth.getUser()){pageNote('Loading...');return}
   if(!camp){page.innerHTML=`<div class="not-found"><div class="not-found-title">Campaign Not Found</div><div>This campaign doesn't exist or has been deleted.</div><div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div></div>`;document.title='Not Found — GCC';return}
   const pm_=_isPlayerMode;
-  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.22');
+  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.23');
   const cleaned=dedupeCampaignData(camp);
   if(!pm_){
     const refsChanged=reconcileCharRefs(camp);
@@ -3324,7 +3324,7 @@ function renderFightsRow(){
   const row=document.getElementById('fights-row');if(!row)return;
   const user=(typeof GCCAuth!=='undefined')?GCCAuth.getUser():null;
   const message=text=>{
-    for(const target of [row,...document.querySelectorAll('#oc-events,#oc-history,#oc-fallen,#oc-roster')])
+    for(const target of [row,...document.querySelectorAll('#oc-events,#oc-history,#oc-fallen,#oc-roster,#oc-referee')])
       target.innerHTML='<p class="oc-note">'+text+'</p>';
   };
   if(!user){message('Sign in to see the game.');return}
@@ -3339,13 +3339,14 @@ function renderFightsRow(){
   const g=_game||{},people=g.people||{},members=g.members||[],now=Date.now(),campDay=oddOverview.calendar(g,now);
   const on=u=>u===user.uid||(_presence===null?null:!!_presence[u]&&now-_presence[u]<3*60*1000);
   const refs=new Set([g.refereeUid,...(g.referees||[])].filter(Boolean));
+  const oddPlayer=!oddOverview.refereeRole(g,user.uid);
   const nRef=members.filter(u=>refs.has(u)).length,nPl=members.length-nRef,online=members.filter(on).length;
   const count=(n,w)=>n+' '+w+(n===1?'':'s');
-  const permission=c=>oddOverview.access(c,user.uid,_isPlayerMode);
+  const permission=c=>oddOverview.access(c,user.uid,oddPlayer);
   const limited=(_chars||[]).filter(c=>permission(c)===1);
   const all=(_chars||[]).filter(c=>permission(c)>=2);
   const cls=c=>`${ODD_CLASS[c.cls]||c.cls||'Adventurer'} · Level ${c.level||1}`;
-  const fightHref=f=>!_isPlayerMode?page+'&fid='+encodeURIComponent(f.id):(Array.isArray(f.players)&&f.players.includes(user.uid)?page+'&fid='+encodeURIComponent(f.id)+'&player':'');
+  const fightHref=f=>!oddPlayer?page+'&fid='+encodeURIComponent(f.id):(Array.isArray(f.players)&&f.players.includes(user.uid)?page+'&fid='+encodeURIComponent(f.id)+'&player':'');
   const fightOf=c=>{const fid=c.encounter&&c.encounter.fid;return fid?_fights.find(f=>f.id===fid&&f.phase!=='over')||null:null};
   const dayOf=c=>c.day==null?campDay:(!c.under&&(c.doing==='road'||c.doing==='encounter'))?c.day:Math.max(c.day,campDay);
 
@@ -3359,14 +3360,14 @@ function renderFightsRow(){
   const byName=(a,b)=>String(a.name||'').localeCompare(String(b.name||''));
   const pname=c=>c.retainer?'retainer of '+(c.retainer.ofName||''):((people[c.owner]||{}).name||'Player');
   const fallenHtml=fallen.length?`<details class="odd-fold"><summary>FALLEN (${fallen.length})</summary><ul>${fallen.sort(byName).map(c=>`<li><a href="${ESC(game+'&ch='+encodeURIComponent(c.id))}"><b>${ESC(c.name||'Unnamed')}</b></a> <small>${ESC(cls(c))} · ${ESC(pname(c))} · fell at ${ESC(oddWhere(c))} · ${c.heir&&c.heir.name?'heir: '+ESC(c.heir.name)+' ('+ESC(c.heir.relation||'relative')+')':'no heir named'}</small></li>`).join('')}</ul></details>`:'';
-  const draftsHtml=(!_isPlayerMode&&drafts.length)?`<details class="odd-fold"><summary>BEING ROLLED (${drafts.length})</summary><ul>${drafts.sort(byName).map(c=>`<li><b>${ESC(c.name||'Unnamed')}</b> <small>${ESC(pname(c))}</small></li>`).join('')}</ul></details>`:'';
+  const draftsHtml=(!oddPlayer&&drafts.length)?`<details class="odd-fold"><summary>BEING ROLLED (${drafts.length})</summary><ul>${drafts.sort(byName).map(c=>`<li><b>${ESC(c.name||'Unnamed')}</b> <small>${ESC(pname(c))}</small></li>`).join('')}</ul></details>`:'';
 
-  const ownDrafts=_isPlayerMode?drafts.filter(c=>permission(c)===3).map(c=>`<div class="oc-item"><b>${ESC(c.name||'Unnamed')}</b><a class="oc-btn" href="${ESC(game+'&ch='+encodeURIComponent(c.id))}">Finish rolling</a></div>`).join(''):'';
+  const ownDrafts=oddPlayer?drafts.filter(c=>permission(c)===3).map(c=>`<div class="oc-item"><b>${ESC(c.name||'Unnamed')}</b><a class="oc-btn" href="${ESC(game+'&ch='+encodeURIComponent(c.id))}">Finish rolling</a></div>`).join(''):'';
   const liveFid=g.live&&g.live.fid,held=new Set(living.map(c=>c.encounter&&c.encounter.fid).filter(Boolean));
   const state=f=>f.phase==='over'?'over':(f.id===liveFid||held.has(f.id))?'live':'idle';
   const live=_fights.filter(f=>state(f)==='live'),idle=_fights.filter(f=>state(f)==='idle'),over=_fights.filter(f=>state(f)==='over');
   let needHtml="";
-  if(!_isPlayerMode){
+  if(!oddPlayer){
     // what waits on the referee, read off the characters and the fights each time: a meeting the party has answered that no
     // fight has taken up, and a referee's own fight that is over and not yet settled. A meeting still unanswered is the players'.
     const need=[];
@@ -3382,11 +3383,13 @@ function renderFightsRow(){
     }
     needHtml=need.length?`<div class="odd-need"><b>NEEDS THE REFEREE</b><ul>${need.map(x=>`<li><a href="${ESC(x.href)}">${ESC(x.text)}<span>${ESC(x.act)} ›</span></a></li>`).join('')}</ul></div>`:'';
   }
-  oddOverview.show({row,refresh:loadFights,limited,parties,fallen,fallenHtml,draftsHtml:draftsHtml+ownDrafts,needHtml,player:_isPlayerMode,user,people,members,refs,on,
+  oddOverview.show({row,g,drafts,request:(op,data)=>oddOverview.campaignAction(campId,user.uid,op,data),refresh:loadFights,limited,parties,fallen,fallenHtml,draftsHtml:draftsHtml+ownDrafts,needHtml,player:oddPlayer,user,people,members,refs,on,
     day:campDay,summary:[count(nRef,'referee'),count(nPl,'player'),...(_presence?[online+' online']:[])].join(' · '),
     game,base:oddBase(),where:oddWhere,doing:ODD_DOING,cls,men:oddMen,href:fightHref,live,idle,over,reader:oddBattles,feed:oddFeed,events:oddFeed?.loaded?oddFeed.events:null});
 }
+let oddLoad=0;
 async function loadFights(){
+  const generation=++oddLoad;
   const camp=getCamp();if(!camp||camp.system!=='odd')return;
   try{
     const db=(typeof firebase!=='undefined'&&firebase.firestore)?firebase.firestore():null;
@@ -3397,13 +3400,16 @@ async function loadFights(){
     const base=db.collection('oddCampaigns').doc(campId);
     // the game record (members read it), the characters (the referee all of them; a player those he may see), who's here, the fights
     const fights=base.collection('fights');
-    const reader=oddOverview.battleReader(fights,_isPlayerMode?user.uid:null,
+    const gd=await base.get();
+    if(generation!==oddLoad||GCCAuth.getUser()?.uid!==user.uid)return;
+    const gameData=gd.exists?gd.data():null;
+    const ref=oddOverview.refereeRole(gameData,user.uid);
+    const reader=oddOverview.battleReader(fights,ref?null:user.uid,
       ()=>GCCAuth.getUser()?.uid===user.uid&&oddBattles===reader);
     oddBattles=reader;
-    const [gd,recent,pq]=await Promise.all([base.get(),reader.page(),base.collection('presence').get().catch(()=>null)]);
+    const [recent,pq]=await Promise.all([reader.page(),base.collection('presence').get().catch(()=>null)]);
     if(oddBattles!==reader)return;
-    _game=gd.exists?gd.data():null;
-    const viewer=(_game?.refereeUid===user.uid||_game?.referees?.includes(user.uid)||!_isPlayerMode)?'referee':user.uid;
+    const viewer=ref?'referee':user.uid;
     const feed=oddOverview.journalFeed(base.collection('chat').doc(viewer).collection('entries'),
       ()=>GCCAuth.getUser()?.uid===user.uid&&oddReader===user.uid&&oddFeed===feed);
     oddFeed=feed;
@@ -3412,15 +3418,17 @@ async function loadFights(){
     _presence=pq?Object.fromEntries(pq.docs.map(d=>[d.id,(d.data()||{}).seen||0])):null;
     const cc=base.collection('characters');
     let cdocs;
-    if(_isPlayerMode){const [a,b]=await Promise.all([cc.where('viewers','array-contains',user.uid).get(),cc.where('viewers','array-contains','*').get()]);const m=new Map();[...a.docs,...b.docs].forEach(d=>m.set(d.id,d));cdocs=[...m.values()]}
+    if(!ref){const [a,b]=await Promise.all([cc.where('viewers','array-contains',user.uid).get(),cc.where('viewers','array-contains','*').get()]);const m=new Map();[...a.docs,...b.docs].forEach(d=>m.set(d.id,d));cdocs=[...m.values()]}
     else cdocs=(await cc.get()).docs;
-    _chars=cdocs.map(d=>({...d.data(),id:d.id}));
-    const held=new Set([_game?.live?.fid,..._chars.map(c=>c.encounter?.fid)].filter(Boolean));
+    const characters=cdocs.map(d=>({...d.data(),id:d.id}));
+    const held=new Set([gameData?.live?.fid,...characters.map(c=>c.encounter?.fid)].filter(Boolean));
     for(const f of recent)held.delete(f.id);
     const extra=await Promise.all([...held].map(id=>reader.find(id).catch(()=>null)));
     if(oddBattles!==reader)return;
+    if(generation!==oddLoad||GCCAuth.getUser()?.uid!==user.uid)return;
+    _game=gameData;_chars=characters;
     _fights=recent.concat(extra.filter(Boolean));
-  }catch(e){console.warn('[GCC] game load failed:',e);oddFailure=true}
+  }catch(e){if(generation!==oddLoad)return;console.warn('[GCC] game load failed:',e);oddFailure=true}
   renderFightsRow();
 }
 // render() rebuilds the overview innerHTML, emptying #battles-row — repopulate

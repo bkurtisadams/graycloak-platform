@@ -225,8 +225,11 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
       if (op === 'advance') {
         if (!isReferee(camp, uid)) return refuse('forbidden', 'only the referee advances the day');
         const days = Math.min(30, Math.max(1, Math.trunc(Number(data.days ?? 1)) || 1));
-        const day = campaignDay(camp, now()) + days;
-        return write({ ...camp, day, clock: { day, at: now() } });
+        const at = now(), current = campaignDay(camp, at);
+        if (data.expectedDay != null && current !== data.expectedDay)
+          return refuse('stale', 'The campaign day changed. Refresh before advancing again.');
+        const day = current + days;
+        return write({ ...camp, day, clock: { day, at } });
       }
       if (op === 'reset') return write({ ...camp, joinCode: newCode() });
       if (op === 'role') {

@@ -189,3 +189,12 @@ test("the campaign clock: a day of actual time is a day of game time; advancing 
   assert.equal(campaignDay(old, t + 9 * DAY), 20);
   const s = await call(g, "kurt", { op: "open", cid: "c1" }, { name: "Kurt" }); assert.deepEqual(s.game.clock, { day: 20, at: t });
 });
+
+test("a stale calendar preview cannot advance the same day twice",async()=>{
+  const store=memoryStore(),g=games(store);
+  await call(g,"kurt",{op:"open",cid:"c6"});
+  const request={op:"advance",cid:"c6",expectedDay:1,days:3};
+  assert.equal((await call(g,"kurt",request)).game.day,4);
+  assert.equal((await call(g,"kurt",request)).code,"stale");
+  assert.equal(store.docs.get("oddCampaigns/c6").day,4);
+});

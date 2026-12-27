@@ -1,10 +1,12 @@
-import {battleReader,mountHistory,byDeath,memorial} from "./odd-history.mjs?v=1.1038.22";
+import {mountReferee,refereeRole,campaignAction} from "./odd-referee.mjs?v=1.1038.23";
+export {refereeRole,campaignAction};
+import {battleReader,mountHistory,byDeath,memorial} from "./odd-history.mjs?v=1.1038.23";
 export {battleReader};
-import {journalFeed,mountJournal,record} from "./odd-journal.mjs?v=1.1038.22";
+import {journalFeed,mountJournal,record} from "./odd-journal.mjs?v=1.1038.23";
 export {journalFeed};
-import {locations} from "./odd-locations.mjs?v=1.1038.22";
+import {locations} from "./odd-locations.mjs?v=1.1038.23";
 // Presentation only. Character visibility and player-specific fight queries stay on the campaign page.
-import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.22";
+import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.23";
 export {access};
 const icon=id=>`<svg aria-hidden="true"><use href="odd-icons.svg#${id}"/></svg>`;
 const jump=(key,text)=>`<button class="oc-link" data-oc="${key}">${text} ${icon("chevron-right")}</button>`;
@@ -36,6 +38,7 @@ export function layout(page,{camp,game,player,banner,controls,status,tab,edit,ve
   tabs.insertAdjacentHTML("afterend",'<div class="tab-panel" data-panel="overview"><div id="fights-row"></div></div><div class="tab-panel" data-panel="history"><div id="oc-history"></div></div><div class="tab-panel" data-panel="fallen"><div id="oc-fallen"></div></div>');
   main.querySelector('[data-panel=sessions]').insertAdjacentHTML("afterbegin",'<div id="oc-events"></div>');
   if(edit)info.insertAdjacentHTML("afterbegin",edit);
+  info.insertAdjacentHTML("afterbegin",'<div id="oc-referee"></div>');
   page.querySelector(".camp-banner")?.remove();
   page.querySelector(".camp-header").remove();
   main.insertAdjacentHTML("afterbegin",`<div class="oc-hero">${banner?`<img alt="" src="${esc(banner)}">`:""}${controls}
@@ -55,7 +58,7 @@ export function layout(page,{camp,game,player,banner,controls,status,tab,edit,ve
 }
 async function atlas(base,c,button) {
   try{
-    const a=await import(new URL(base+"atlas.mjs?v=1.1038.22",document.baseURI).href);
+    const a=await import(new URL(base+"atlas.mjs?v=1.1038.23",document.baseURI).href);
     const modal=document.createElement("dialog");
     modal.className="oc-atlas";
     document.body.append(modal);
@@ -71,7 +74,7 @@ async function atlas(base,c,button) {
     draw();modal.showModal();
   }catch{button.textContent="Atlas unavailable. Retry";}
 }
-export function show({row,refresh,limited=[],parties,fallen,fallenHtml,draftsHtml,needHtml,player,user,people,members,refs,on,day,summary,game,base,where,doing,cls,men,href,live,idle,over,reader,feed,events}) {
+export function show({row,g,request,drafts=[],refresh,limited=[],parties,fallen,fallenHtml,draftsHtml,needHtml,player,user,people,members,refs,on,day,summary,game,base,where,doing,cls,men,href,live,idle,over,reader,feed,events}) {
   const clock=document.getElementById("oc-clock");
   clock.innerHTML=`<span>${icon("calendar")} Campaign day ${esc(day)} · Week ${Math.ceil(day/7)}</span><span>${icon("users-round")} ${esc(summary)}</span>`;
   const chars=parties.flatMap(p=>p.members.map(c=>({p,c}))).sort((a,b)=>Number(b.c.owner===user.uid)-Number(a.c.owner===user.uid));
@@ -117,7 +120,12 @@ export function show({row,refresh,limited=[],parties,fallen,fallenHtml,draftsHtm
   const totals=note(`Recent fights · ${live.length} active · ${recent.filter(f=>!f.settled).length} unresolved · ${recent.filter(f=>f.settled).length} settled`);
   const history=(n,more)=>card("swords","Battle History",battles.slice(0,n).join("")+totals,more?jump("history","View history"):"");
   const journal=card("book-open","Adventure Journal",`<div data-journal-preview>${journalPreview(events)}</div>`,jump("sessions","Open journal"));
-  const openReport=mountHistory({root:document.getElementById("oc-history"),hall:document.getElementById("oc-fallen"),reader,live,idle,over,fallen,game,people,cls,href});
+  const tools=document.getElementById("oc-referee");
+  const refTab=document.querySelector('[data-tab="tools"]');
+  if(refTab?.querySelector)refTab.innerHTML=icon("settings")+(refereeRole(g,user.uid)?" Referee Tools":" Campaign details");
+  const ctx={g,uid:user.uid,day,drafts,parties,fallen,game,on,needHtml,refresh,request,reader,live,idle,over,href,where};
+  const management=mountReferee(tools,ctx);
+  const openReport=mountHistory({management,ctx,root:document.getElementById("oc-history"),hall:document.getElementById("oc-fallen"),reader,live,idle,over,fallen,game,people,cls,href});
   const memorials=[...fallen].sort(byDeath).slice(0,3).map(c=>{
     const d=memorial(c);
     return `<div class="oc-item"><b>${esc(c.name||"Unnamed")}</b><small>${esc(d.title||d.place||cls(c))}</small>${d.day?`<small class="oc-end">Day ${esc(d.day)}</small>`:""}</div>`;
