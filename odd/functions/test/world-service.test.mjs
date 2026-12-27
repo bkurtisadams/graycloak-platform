@@ -736,3 +736,69 @@ test("company formation persists independently of leadership and rejects invalid
   assert.equal(g.store.docs.get(g.p.character(a)).march,1);
   assert.equal((await g.call("bob",{...save,order:[a,b]})).code,"stale");
 });
+
+test("weekly inn recruits are shared, hired once with advertised stats, and leave private applicants intact",async()=>{
+  const g=game(),id=await brom(g),other=await brom(g,"ann","Ada");
+  const ch=id=>g.store.docs.get(g.p.character(id));
+  const applicant={place:"Langstead",name:"Giles",cls:"cleric",day:1,last:0};
+  for(const key of [id,other])g.store.docs.set(g.p.character(key),{...ch(key),coins:{gp:600},applicant});
+  const list=()=>g.call("bob",{op:"recruits",id});
+  assert.equal((await g.call("ann",{op:"recruits",id})).code,"forbidden");
+  const first=await list();
+  assert.ok(first.ok,first.error);
+  assert.equal(first.candidates.length,2);
+  assert.deepEqual((await g.call("ann",{op:"recruits",id:other})).candidates,first.candidates);
+  const c=first.candidates[0],offer={op:"recruit",id,candidate:c.id,gp:100,terms:"share"};
+  assert.equal((await g.call("bob",{...offer,gp:99})).ok,false);
+  assert.equal((await g.call("bob",{...offer,gp:700})).ok,false);
+  g.setDice(3,4);
+  assert.ok((await g.call("bob",offer)).open);
+  assert.equal((await list()).candidates[0].minimum,101);
+  assert.equal((await g.call("bob",offer)).ok,false);
+  assert.equal(ch(id).coins.gp,600);
+  g.setDice(6,6);
+  const hire=await g.call("bob",{...offer,gp:150});
+  assert.ok(hire.accepted,hire.error);
+  assert.equal(hire.retainer.name,c.name);
+  assert.equal(hire.retainer.hp,c.hp);
+  assert.deepEqual(hire.retainer.items.map(i=>i.key),c.kit);
+  assert.equal(hire.retainer.party,id);
+  assert.equal(ch(id).coins.gp,450);
+  assert.deepEqual(ch(id).applicant,applicant);
+  assert.equal((await g.call("ann",{...offer,id:other})).code,"stale");
+  assert.equal(ch(other).coins.gp,600);
+  assert.equal((await list()).candidates.length,1);
+  assert.ok(!JSON.stringify(await list()).includes("loyalty"));
+  g.store.docs.set(g.p.campaign,{...g.store.docs.get(g.p.campaign),day:8});
+  assert.equal((await g.call("bob",{...offer,candidate:first.candidates[1].id})).code,"stale");
+  assert.equal((await list()).week,2);
+  assert.equal((await list()).candidates.length,2);
+});
+
+test("recruitment depends on settlement size, available Charisma and the individual hirer's reaction",async()=>{
+  const g=game(),id=await brom(g),other=await brom(g,"ann","Ada");
+  function place(who,where){
+    const {q,r}=rules.westmark.PLACES[where],p=g.p.character(who);
+    g.store.docs.set(p,{...g.store.docs.get(p),hex:{q,r},where,coins:{gp:500}});
+  }
+  const list=()=>g.call("bob",{op:"recruits",id});
+  place(id,"Brantham");
+  assert.equal((await list()).candidates.length,3);
+  place(id,"Aldburgh");place(other,"Aldburgh");
+  const board=await list();
+  assert.equal(board.candidates.length,4);
+  assert.equal(new Set(board.candidates.map(c=>c.cls)).size,4);
+  const offer={op:"recruit",id,candidate:board.candidates[0].id,gp:100,terms:"wages"};
+  g.setDice(1,1);
+  assert.equal((await g.call("bob",offer)).accepted,false);
+  assert.equal((await list()).candidates[0].declined,true);
+  assert.equal((await g.call("bob",offer)).ok,false);
+  assert.equal((await g.call("ann",{op:"recruits",id:other})).candidates[0].declined,false);
+  const who=g.store.docs.get(g.p.character(other));
+  g.store.docs.set(g.p.character(other),{...who,abilities:{...who.abilities,cha:3}});
+  g.setDice(6,6);
+  assert.ok((await g.call("ann",{...offer,id:other})).accepted);
+  assert.equal((await g.call("ann",{...offer,id:other,candidate:board.candidates[1].id})).ok,false);
+  assert.ok((await g.call("bob",{op:"enter",id,place:"road"})).ok);
+  assert.equal((await list()).ok,false);
+});

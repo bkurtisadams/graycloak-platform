@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.30">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.30">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.30">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.30">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.31">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.31">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.31">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.31">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.30">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.31">
 <style>
 #dlgWin:has(#companyForm){z-index:60;max-height:calc(100dvh - 32px);box-sizing:border-box}
 #companyForm{display:grid;gap:10px;overflow-wrap:anywhere}
@@ -39,6 +39,14 @@
 #coStatus{font-weight:600;font-size:.92rem}
 #dayChip{cursor:pointer}
 #dayChip::after{content:" ▾"}
+#dlgWin:has(#recruitBoard,#loadingRecruits){z-index:65;max-height:calc(100dvh - 30px);box-sizing:border-box}
+#recruitBoard,.recruit,.recruit form{display:grid;gap:8px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+#recruitBoard p{margin:0;line-height:1.35}
+#recruitBoard button,#recruitBoard input,#recruitBoard select{box-sizing:border-box;width:100%;min-height:42px}
+.recruit{border:1px solid #b7c7d2;border-left:4px solid #b68b32;border-radius:6px;padding:12px}
+.recruit p{font-style:italic}
+#recruitBoard .primary{background:#192e40;color:white}
+#recruitResult:not(:empty){border-left:4px solid #b68b32;padding:8px;font-weight:bold}
 </style></head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -230,28 +238,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.30";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.30";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.30";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.30";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.30";
+import { esc } from "./ui-text.mjs?v=1.1038.31";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.31";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.31";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.31";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.31";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.30";
-import {openHistory} from "./battle-history.mjs?v=1.1038.30";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.31";
+import {openHistory} from "./battle-history.mjs?v=1.1038.31";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.30";
-import { compareBuild } from "./build-version.mjs?v=1.1038.30";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.30";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.31";
+import { compareBuild } from "./build-version.mjs?v=1.1038.31";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.31";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.30";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.30";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.31";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.31";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.30";
+import * as vg from "./village-ui.mjs?v=1.1038.31";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1442,6 +1450,7 @@ function companyRow(c,ids,selected){
     <div class="co-vitals"><meter min="0" max="${Math.max(1,max)}" value="${hp}" low="${max*0.35}" high="${max*0.67}" optimum="${max}" aria-label="Health"></meter>
       ${hp}/${max} HP</div>
     <small>${esc(c.where)} · ${esc(c.state)} · Day ${charDay(charOf(c.id)??c)}</small>
+    ${c.available&&!online.api?.fight?`<button type="button" data-co-recruit="${id}">Recruit at the inn</button>`:""}
     <div class="co-actions">
       <button type="button" data-co-play="${id}" ${block||current?"disabled":""}>${current?"Playing":block||"Play"}</button>
       <button type="button" data-co-sheet="${id}">Sheet</button>
@@ -1508,6 +1517,7 @@ async function openCompany(){
   form.oninput=e=>{if(e.target!==lead)update();};
   update();
   const close=()=>{$("#dlgWin").hidden=true;dlg.kind=null;};
+  for(const b of form.querySelectorAll("[data-co-recruit]"))b.onclick=()=>openRecruitment(b.dataset.coRecruit);
   for(const b of form.querySelectorAll("[data-co-play]"))b.onclick=()=>{
     const reason=switchCompanyActor(b.dataset.coPlay);
     if(reason)$("#coError").textContent=reason;else close();
@@ -1720,9 +1730,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.30";
+const BUILD = "v1.1038.31";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.30";
+const SERVER_NEEDED = "v1.1038.31";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -1863,7 +1873,42 @@ async function leaveScene(c, uid) {
   const r = await worldOp("enter", { id: c.id, place: "road", alone });
   if (r.ok && stillHere()) { world.vb = null; world.msg = `Out of ${place}. Choose a lit hex to preview your route.`; lobby.view = { id: c.id, at: null, dest: null, who: null }; refreshParties(); renderLobbyStage(); }
 }
+async function openRecruitment(id,message=""){
+  const cid=table.cid;
+  dlg.kind="recruitment";
+  openDialog("Recruit adventurers",'<p id="loadingRecruits">Checking the inn…</p>');
+  const loading=$("#loadingRecruits");
+  const current=()=>dlg.kind==="recruitment" && !$("#dlgWin").hidden && table.cid===cid;
+  let board;
+  try{board=await online.api.world("recruits",cid,{id});}
+  catch{board={ok:false,error:"Connection lost. Reopen recruitment to try again."};}
+  if(!current()||!loading.isConnected)return;
+  if(!board.ok){loading.textContent=[message,board.error].filter(Boolean).join(" ");return;}
+  openDialog(board.inn+" · Recruitment",vg.recruitmentHtml(board,rs));
+  const panel=$("#recruitBoard"),result=$("#recruitResult");
+  result.textContent=message;
+  $("#refreshRecruits").onclick=()=>openRecruitment(id);
+  for(const form of panel.querySelectorAll("[data-recruit]"))form.onsubmit=async e=>{
+    e.preventDefault();
+    if(panel.inert||world.busy)return;
+    const candidate=form.dataset.recruit,person=board.candidates.find(c=>c.id===candidate);
+    const gp=Number(form.elements.gp.value),terms=form.elements.terms.value;
+    panel.inert=true;
+    result.textContent="Considering your offer…";
+    const r=await worldOp("recruit",{id,candidate,gp,terms});
+    panel.inert=false;
+    if(table.cid!==cid)return;
+    if(r.accepted){
+      if(!table.chars.some(c=>c.id===r.retainer.id))table.chars.push(r.retainer);
+      renderRoster();renderLobbyStage();
+    }
+    if(!current()||!panel.isConnected)return;
+    const outcome=!r.ok?r.error:`Total ${r.total}. ${person.name} ${r.accepted?`joined ${board.hirer} for ${gp} gp.`:r.open?"is uncertain. No payment made.":"declined. No payment made."}`;
+    await openRecruitment(id,outcome);
+  };
+}
 function bindVillage(el, c, uid) {
+  $("#innRecruit")?.addEventListener("click",()=>openRecruitment(c.id));
   $("#wStay")?.addEventListener("click", async () => {
     if (!c || world.busy || !confirm("Leave the party and stay here when they depart?")) return;
     const r = await worldOp("party", {ids:[c.id]});

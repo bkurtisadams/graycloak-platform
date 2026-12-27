@@ -51,6 +51,7 @@ import { isReferee, campaignDay } from "./campaign-service.mjs";
 import { createDungeonOps, DUNGEONS, dungeonPath } from "./dungeon-service.mjs";
 import { createDelveOps } from "./delve-service.mjs";
 
+import { makeBoard, boardView, makeRetainer } from "./recruitment.mjs";
 import { companyView, limitOf, overLimit } from "./company.mjs";
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 
@@ -66,7 +67,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.30";
+export const SERVER_BUILD = "v1.1038.31";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -386,7 +387,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const many = ["move", "camp", "evade", "stand", "party"].includes(op);
       const ids = company ? company.movers : many && Array.isArray(data.ids) ? [...new Set(data.ids.filter((x) => ID.test(x ?? "")))].slice(0, 12) : ID.test(data.id ?? "") ? [data.id] : [];
       if (!ids.length) return refuse("bad-request", "which character?");
-      const own = ["rest", "rumour", "shop", "give", "party", "stow", "fetch", "heir", "notice", "hire", "dismiss", "seek", "offer", "release"].includes(op);
+      const own = ["rest", "rumour", "shop", "give", "party", "stow", "fetch", "heir", "notice", "hire", "dismiss", "seek", "offer", "recruits", "recruit", "release"].includes(op);
       for (const id of ids) {
         const ch = byId(id); if (!ch) return refuse("not-found", "no such character");
         if (own && !ref && !owns(ch, uid)) return refuse("forbidden", "not your character");
@@ -399,7 +400,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         return !group || data.groups[id] !== membership(group);
       })) return refuse("stale", "Party or location changed. Review the party and try again.");
       const day0 = camp.day ?? 1;
-      const loyalty = op === "offer" || op === "release" ? (await tx.get(p.loyalty)) ?? { of: {} } : null; // read before anything is written
+      const loyalty = op === "recruit" || op === "offer" || op === "release" ? (await tx.get(p.loyalty)) ?? { of: {} } : null; // read before anything is written
       const put = (id, ch) => { const next = clean({ ...ch, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((c) => c.id === id); if (i >= 0) all[i] = next; else all.push(next); };
       const done = (out) => ({ ...out, parties: summary() });
       /**
@@ -554,15 +555,35 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
        * offer: gold and terms put to the one who came forward, on Book I's two dice. release: a retainer is let go.
        * Loyalty is rolled when he enters service and kept in world/loyalty, where only the referee's requests reach.
        */
-      if (op === "seek" || op === "offer") {
+      if (["seek","offer","recruits","recruit"].includes(op)) {
         if (!RT) return refuse("bad-request", "retainers aren't deployed");
         const ch0 = byId(ids[0]), h = hexOf(ch0), place = placeAt(map.hexes, h), info = placeInfo(place);
         if (ch0.doing === "dead") return refuse("bad-request", "he is dead");
         if (ch0.retainer) return refuse("bad-request", `${ch0.name} is in service himself`);
         if (!info?.inn || ch0.doing !== "town") return refuse("bad-request", "retainers are sought at an inn");
         const serving = all.filter((c) => c.retainer?.of === ch0.id && c.doing !== "dead"), most = RT.hirelingsFor(ch0.abilities?.cha).max;
-        if (serving.length >= most) return refuse("bad-request", `Charisma ${ch0.abilities?.cha}: he may keep ${most} and has ${serving.length}`);
         const today = dayOf(ch0, day0), label = (cls) => roster.CLASS_LABEL[cls] ?? cls;
+        let board,path,entry;
+        if(op==="recruits" || op==="recruit"){
+          if(!ch0.owner || ch0.hp<=0 || ch0.encounter || !RT.SEEK_CHANCE[info.kind])
+            return refuse("bad-request","Choose a living adventurer at a settlement inn.");
+          const week=Math.floor((day0-1)/7)+1;
+          path=p.campaign+"/recruitment/"+encodeURIComponent(place);
+          board=await tx.get(path);
+          if(op==="recruits"){
+            if(board?.week!==week){
+              board=makeBoard({place,kind:info.kind,week,roster,RT,d6,rollDie});
+              tx.set(path,clean(board));
+            }
+            return {ok:true,...boardView(board,ch0.id,roster,RT),inn:info.inn,kept:serving.length,limit:most,
+              gold:afterPay(ch0,today).coins?.gp??0,hirer:ch0.name};
+          }
+          entry=board?.week===week && board.entries.find(e=>e.id===data.candidate);
+          if(!entry || entry.taken)return refuse("stale","This candidate is no longer available. Refresh the list.");
+          if(entry.offers[ch0.id]===-1)return refuse("bad-request","This candidate already declined your service.");
+          if(!Number.isSafeInteger(data.gp)||!Object.hasOwn(RT.TERMS,data.terms))return refuse("bad-request","Choose a whole gold amount and valid terms.");
+        }
+        if (serving.length >= most) return refuse("bad-request", `Charisma ${ch0.abilities?.cha}: he may keep ${most} and has ${serving.length}`);
         if (op === "seek") {
           const cls = String(data.cls ?? ""), method = String(data.method ?? ""), way = RT.SEEK[method];
           if (!RT.RETAINER_CLASSES.includes(cls)) return refuse("bad-request", "one of which class?");
@@ -579,7 +600,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           log(tx, p, camp, `Day ${day}. ${ch.name} sought a ${label(cls)} at ${info.inn} (${way.name.toLowerCase()}, ${r.days} day${r.days === 1 ? "" : "s"}, ${r.spent} gp). ${applicant ? `${applicant.name} came forward and waits on an offer.` : `Nobody came forward${r.short ? "; his gold ran short" : ""}.`}`, ch.owner ? [ch.owner] : null, { kind: "travel" });
           return done({ ok: true, character: { id: ch.id, ...byId(ch.id) }, found: !!applicant, name: applicant?.name ?? null, days: r.days, spent: r.spent, day });
         }
-        const ap = ch0.applicant, live = ap && ap.place === place && today <= ap.day + RT.SEEK_MAX_DAYS;
+        const ap = entry ? {name:entry.pc.name,cls:entry.pc.cls,place,day:today,last:entry.offers[ch0.id]??0} : ch0.applicant, live = ap && ap.place === place && today <= ap.day + RT.SEEK_MAX_DAYS;
         if (!live) return refuse("bad-request", "nobody waits on his offer here: seek one first");
         const gp = Math.trunc(Number(data.gp)), terms = RT.TERMS[data.terms] ? data.terms : "wages", has = afterPay(ch0, today).coins?.gp ?? 0;
         if (!(gp >= RT.MIN_OFFER)) return refuse("bad-request", `no man is tempted into service for less than ${RT.MIN_OFFER} gp (Book I)`);
@@ -590,23 +611,24 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const said = `Day ${today}. ${ch0.name} offered ${ap.name}, a ${label(ap.cls)}, ${gp} gp (${RT.TERMS[terms]}): ${dice}.`;
         const mine = ch0.owner ? [ch0.owner] : null;
         if (!o.accepts) {
-          put(ch0.id, { ...pay(ch0, today), applicant: o.open ? { ...ap, last: gp } : null });
+          if(entry){
+            entry.offers[ch0.id]=o.open?gp:-1;
+            tx.set(path,clean(board));
+            put(ch0.id,pay(ch0,today));
+          }else put(ch0.id, { ...pay(ch0, today), applicant: o.open ? { ...ap, last: gp } : null });
           log(tx, p, camp, `${said} ${o.open ? "He is uncertain: a better offer may sway him." : o.key === "Attack" ? "He takes it as an insult, and it nearly comes to blows; he is gone." : "He refuses, and is gone."}`, mine, { kind: "event" });
           return { ok: true, character: { id: ch0.id, ...byId(ch0.id) }, result: o.key, total: o.total, accepted: false, open: o.open };
         }
-        // he enters service: a first-level character rolled as any other, equipped from his own starting gold
-        let made = roster.rollCharacter(d6);
-        const based = roster.setBasics(made, { name: ap.name, race: "human", cls: ap.cls, alignment: ch0.alignment ?? "neutral" }); if (!based.ok) return refuse("bad-request", based.error);
-        made = based.ch;
-        for (const key of RT.RETAINER_KIT[ap.cls] ?? []) { const b = roster.buy(made, key); if (b.ok) made = b.ch; }
-        const fin = roster.finish(made, d6); if (!fin.ok) return refuse("bad-request", fin.error);
-        const rid = `ret-${now().toString(36)}-${rollDie(1000000).toString(36)}`, owner = ch0.owner ?? null;
+        const fin=entry?{ok:true,ch:entry.pc}:makeRetainer(roster,RT,d6,ap,ch0.alignment??"neutral");
+        if(!fin.ok)return refuse("bad-request",fin.error);
+        if(entry){entry.taken=true;tx.set(path,clean(board));}
+        const rid = entry ? `ret-${h.q}-${h.r}-${board.week}-${board.entries.indexOf(entry)}` : `ret-${now().toString(36)}-${rollDie(1000000).toString(36)}`, owner = ch0.owner ?? null;
         const loyal = RT.rollLoyalty([d6(), d6(), d6()], ch0.abilities?.cha, o.loyaltyBonus);
         const ch = pay(ch0, today), band = partyHolding(ch.id);
         const ret = roster.withAccess({ ...fin.ch, id: rid, owner, ownership: { default: roster.OWNERSHIP.NONE, ...(owner ? { [owner]: roster.OWNERSHIP.OWNER } : {}) }, folder: ch.folder ?? null, createdAt: now(),
           hex: h, where: place, doing: "town", day: today, party: band?.id ?? ch.id, march: 99, ...(ch.spot ? { spot: ch.spot } : {}), retainer: { of: ch.id, ofName: ch.name, terms, offer: gp, since: today, place } }, camp.members ?? []);
         put(rid, ret);
-        put(ch.id, { ...ch, party: band?.id ?? ch.id, coins: { ...ch.coins, gp: (ch.coins?.gp ?? 0) - gp }, applicant: null, hirelings: [...(ch.hirelings ?? []).filter((x) => x.id !== rid), { id: rid, name: ret.name }] });
+        put(ch.id, { ...ch, party: band?.id ?? ch.id, coins: { ...ch.coins, gp: (ch.coins?.gp ?? 0) - gp }, applicant: entry ? ch.applicant??null : null, hirelings: [...(ch.hirelings ?? []).filter((x) => x.id !== rid), { id: rid, name: ret.name }] });
         tx.set(p.loyalty, clean({ of: { ...(loyalty.of ?? {}), [rid]: { score: loyal.score, dice: loyal.dice, charisma: loyal.charisma, bonus: loyal.bonus, hirer: ch.id, day: today } } }));
         log(tx, p, camp, `${said} ${o.key === "Enthusiast" ? "He is eager for it, and" : "He accepts, and"} enters ${ch.name}'s service.`, mine, { kind: "party" });
         log(tx, p, camp, `${ret.name}'s loyalty to ${ch.name}: 3d6 [${loyal.dice.join(",")}]${loyal.charisma ? ` ${loyal.charisma > 0 ? "+" : "−"}${Math.abs(loyal.charisma)} Charisma` : ""}${loyal.bonus ? ` +${loyal.bonus} enthusiast` : ""} = ${loyal.score}: ${loyal.morale.deserts ? "he will desert at the first opportunity" : loyal.morale.neverChecks ? "he need never check morale" : loyal.morale.mod ? `${loyal.morale.mod > 0 ? "+" : "−"}${Math.abs(loyal.morale.mod)} on his morale dice` : "average, nothing on his morale dice"}. The players are not told.`, [], { kind: "ruling" });

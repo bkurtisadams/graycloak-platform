@@ -500,6 +500,18 @@ try {
   await phone.locator("[data-rest-days]").first().click();
   assert.ok(await phone.locator("#wRest").isEnabled());
   assert.match(await phone.locator("#restEstimate").innerText(),/Ada.*HP/);
+  mark("weekly recruitment at the inn");
+  await phone.locator("#innRecruit").click();
+  const board=phone.locator("#recruitBoard");
+  await board.waitFor({timeout:5000});
+  assert.equal(await board.locator(".recruit").count(),2);
+  assert.match(await board.innerText(),/Minimum offer 100 gp/);
+  const profiles=await board.locator(".recruit").allTextContents();
+  await phone.locator("#refreshRecruits").click();
+  await board.waitFor();
+  assert.deepEqual(await board.locator(".recruit").allTextContents(),profiles);
+  assert.ok(await board.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await phone.locator("#dlgClose").click();
   await phone.locator(".tr-panel [data-visit=market]").click();
   await phone.locator("#wLeave").click();
   if (process.env.TEST_PARTY) {

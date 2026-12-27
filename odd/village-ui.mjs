@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.30";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.31";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -176,6 +176,7 @@ export function innPanelHtml(env, c, here, place, placeName) {
   const strong = `<div class="inn-box"><h4>Strongbox <small>kept by the innkeeper</small></h4><div class="sb-cols"><div class="sb-col"><div class="tr-cap">In the strongbox</div>${inBox || `<div class="note">Nothing.</div>`}</div><div class="sb-col"><div class="tr-cap">${esc(c.name)} carries</div>${carried || `<div class="note">Nothing.</div>`}</div></div>${heir}</div>`;
   return `<div class="tr-veil"></div><section class="tr-panel inn-panel" aria-label="${esc(place.inn ?? "The inn")}">
     <div class="tr-head"><h3>${esc(place.inn ?? "The inn")} <small>the inn \u00b7 ${esc(placeName)}</small></h3><div class="tr-whos">${who}</div><span class="tr-purse">${gp} gp</span>${serviceLink(env,place,"market","Market")}<button type="button" class="primary" id="wLeave">Done</button></div>
+    ${!c.retainer && env.may(c)?`<div class="inn-row"><button type="button" class="primary" id="innRecruit" ${busy}>Recruit adventurers</button><span>Available this week · Offers from ${RT.MIN_OFFER} gp</span></div>`:""}
     <div class="inn-grid">${rest}${rumours}</div><div class="inn-grid">${hire}${retainerBoxHtml(env, c, here, place, placeName)}</div><div class="inn-grid">${strong}</div></section>`;
 }
 /**
@@ -288,3 +289,32 @@ export const VILLAGE_CSS = `
 .lobbystage .w-map.village { cursor: pointer; }
 .lobbystage .w-me[data-w-tok] i { display: none; } .lobbystage .w-me[data-w-tok]:hover i, .lobbystage .w-me[data-w-tok].mine i { display: block; }
 `;
+
+// The board never includes loyalty, other players' offers or private applicants.
+export function recruitmentHtml(board,rs){
+  const {candidates,gold,kept,limit}=board;
+  const cards=candidates.map(c=>{
+    const blocked=c.declined?"Declined your offer":kept>=limit?"Charisma limit reached":gold<c.minimum?`Need ${c.minimum-gold} more gp`:"";
+    const kit=c.kit.map(k=>rs.SHOP.find(item=>item.key===k)?.name??k).join(", ");
+    return `<article class="recruit">
+      <strong>${esc(c.name)}</strong> · ${esc(rs.CLASS_LABEL[c.cls]??c.cls)} 1
+      <div>${c.hp} HP · AC ${c.ac} · Move ${c.move}″</div>
+      <p>${esc(c.history)}</p><div>Gear · ${esc(kit)}</div>
+      <b>Minimum offer ${c.minimum} gp</b>
+      ${c.last?`<div>Uncertain at ${c.last} gp. Offer more to try again.</div>`:""}
+      ${blocked?`<div class="note">${blocked}</div>`:`<form data-recruit="${esc(c.id)}">
+        <label>Gold pieces<input name="gp" type="number" min="${c.minimum}" max="${gold}" value="${c.minimum}" required></label>
+        <label>Terms<select name="terms">${Object.entries(RT.TERMS).map(([k,v])=>`<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+        <button type="submit" class="primary">Make offer to ${esc(c.name)}</button></form>`}
+    </article>`;
+  }).join("");
+  return `<div id="recruitBoard">
+    <div role="status" id="recruitResult"></div>
+    <b>${esc(board.hirer)} · ${gold} gp · ${kept}/${limit} retainers</b>
+    <div>${esc(board.place)} · Campaign week ${board.week} · Through day ${board.through}</div>
+    <p>These adventurers are available to everyone. Browsing costs no time or gold. Pay only on acceptance.</p>
+    <details><summary>How offers work</summary>Roll 2d6 with Charisma and +1 per 100 gp above the minimum of ${RT.MIN_OFFER} gp (up to +3). A total of 9 or more succeeds. On 6–8, you may raise your offer. Below 6, this adventurer declines your service for the week.</details>
+    <button id="refreshRecruits" type="button">Refresh availability</button>
+    ${cards||"<p>No candidates left this week. Use Seek at the inn to search for a specific class.</p>"}
+  </div>`;
+}
