@@ -718,3 +718,21 @@ test("company limit is per player, referee configured and enforced on ordinary j
   assert.equal((await read()).limit,5);
   assert.ok((await g.call("bob",{op:"party",ids:[ids[4]],with:ids[0]})).ok);
 });
+
+test("company formation persists independently of leadership and rejects invalid orders atomically",async()=>{
+  const g=game(),a=await brom(g),b=await brom(g,"bob","Kef"),other=await brom(g,"ann","Ada");
+  const read=async()=> (await g.call("bob",{op:"companyRead"})).company;
+  const save={op:"companySave",stamp:(await read()).stamp,name:"Foxes",ids:[a,b]};
+  for(const order of [[a],[b,b],[other,a],[b,a,a],"other"]){
+    assert.equal((await g.call("bob",{...save,order})).ok,false);
+    assert.deepEqual((await read()).ids,[]);
+  }
+  assert.ok((await g.call("bob",{...save,order:[b,a]})).ok);
+  const after=await read();
+  assert.deepEqual(after.ids,[a,b]);
+  assert.deepEqual(after.order,[b,a]);
+  assert.equal(g.store.docs.get(g.p.character(b)).party,a);
+  assert.equal(g.store.docs.get(g.p.character(b)).march,0);
+  assert.equal(g.store.docs.get(g.p.character(a)).march,1);
+  assert.equal((await g.call("bob",{...save,order:[a,b]})).code,"stale");
+});

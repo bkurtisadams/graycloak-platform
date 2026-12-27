@@ -66,7 +66,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.29";
+export const SERVER_BUILD = "v1.1038.30";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -364,6 +364,10 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const selected=data.ids;
         if(!Array.isArray(selected)||!selected.length||selected.length>view.limit||new Set(selected).size!==selected.length)
           return refuse("bad-request","Choose 1 to "+view.limit+" different adventurers.");
+        const order=data.order;
+        if(order!==undefined && (!Array.isArray(order)||order.length!==selected.length||
+            new Set(order).size!==selected.length||order.some(id=>!selected.includes(id))))
+          return refuse("bad-request","Marching order must include each selected adventurer once.");
         const followers=[];
         for(const id of selected){
           const member=view.members.find(m=>m.id===id);
@@ -376,7 +380,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           }
         }
         if(camp.live)return refuse("bad-request","Finish the active fight before assembling.");
-        company={path,record:{revision,name,ids:selected},movers:[...new Set([...selected,...followers])]};
+        company={path,record:{revision,name,ids:selected,...(order?{order}:{})},movers:[...new Set([...selected,...followers])]};
       }
       // the characters this op is about
       const many = ["move", "camp", "evade", "stand", "party"].includes(op);
@@ -435,6 +439,10 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           .flatMap(id => partyHolding(id)?.members.map(m => m.id) ?? []));
         for (const id of affected) if (!Object.hasOwn(g.set,id)) put(id,byId(id));
         for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
+        if(company?.record.order){
+          const order=[...company.record.order,...ids.filter(id=>!company.record.ids.includes(id))];
+          order.forEach((id,march)=>put(id,{...byId(id),march}));
+        }
         const now2 = partyHolding(ids[0]), met = dayTogether(now2.members, day0);
         for (const m of now2.members) if ((m.day ?? null) !== met) put(m.id, { ...byId(m.id), day: met }); // they travel together from the later one's day
         log(tx, p, camp, company ? `${company.record.name} assembled under ${movers[0].name}. ${nameList(movers)}.` : target ? `${nameList(movers)} joined ${now2.leader.name}'s party.` : movers.length === 1 ? `${movers[0].name} went his own way.` : `${nameList(movers)} set off as a party of their own, ${movers[0].name} leading.`, null, { kind: "party", journalDay: met });

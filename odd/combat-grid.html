@@ -7,23 +7,38 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.29">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.29">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.29">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.29">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.30">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.30">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.30">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.30">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.29">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.30">
 <style>
 #dlgWin:has(#companyForm){z-index:60;max-height:calc(100dvh - 32px);box-sizing:border-box}
 #companyForm{display:grid;gap:10px;overflow-wrap:anywhere}
 #companyForm p{margin:0;font-size:.92rem}
 #companyForm button,#companyForm select,#companyForm input:not([type=checkbox]){min-height:40px}
 #companyForm select,#coName,#coLimit{width:100%;box-sizing:border-box}
-.co-row,.co-row label{display:flex;align-items:center;gap:8px}
-.co-row{border-bottom:1px solid var(--grid);padding-bottom:6px;justify-content:space-between}
-.co-row label{flex:1;cursor:pointer}
-.co-row input{width:19px;height:19px;flex:none}
-#coSave:enabled{background:#192e40;color:white}
+#dlgWin:has(#companyForm){width:min(490px,calc(100vw - 20px))!important}
+#companyForm{color:var(--ink)}
+#companyForm p{font-size:.9rem;line-height:1.35}
+#coRoster{display:grid;gap:8px}
+.co-row{display:grid;gap:5px;border:1px solid #b7c7d2;border-radius:7px;padding:10px;overflow-wrap:anywhere}
+.co-row[aria-current]{border-left:5px solid #b68b32;background:rgba(186,140,51,.08)}
+.co-row label,.co-vitals,.co-actions,.co-toolbar{display:flex;align-items:center;gap:7px}
+.co-row label{cursor:pointer}
+.co-row label small{display:block;color:var(--pencil)}
+.co-row input{width:20px;height:20px;flex:none}
+.co-vitals{font: .84rem var(--type)}
+.co-vitals meter{flex:1;min-width:0;height:15px}
+.co-actions button:first-child,.co-toolbar select{flex:1;min-width:0;white-space:normal}
+.co-actions button{min-width:38px;padding:4px 7px}
+.co-actions button:first-child:enabled,#coSave:enabled{background:#192e40;color:white}
+.co-toolbar{padding:6px 10px;flex:none}
+.co-toolbar>*{min-height:40px}
+#coStatus{font-weight:600;font-size:.92rem}
+#dayChip{cursor:pointer}
+#dayChip::after{content:" ▾"}
 </style></head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -31,7 +46,7 @@
 </div>
 <header class="top">
   <h1>OD&amp;D combat tester</h1><span class="ver" id="ver"></span>
-  <span class="crumb" id="crumb" hidden></span><span class="daychip" id="dayChip" hidden></span><button type="button" class="atlasbtn" id="atlasBtn" hidden title="The maps of the world and of the Westmark">Atlas</button><span class="sub" id="subline">40' room with corridors · seed 1974</span>
+  <span class="crumb" id="crumb" hidden></span><button type="button" class="daychip" id="dayChip" hidden aria-haspopup="dialog"></button><button type="button" class="atlasbtn" id="atlasBtn" hidden title="The maps of the world and of the Westmark">Atlas</button><span class="sub" id="subline">40' room with corridors · seed 1974</span>
   <div class="grow"></div>
   <div class="people-wrap"><button type="button" class="presence" id="hereDots" aria-label="Here now" aria-controls="presenceNames" aria-expanded="false"></button><div id="presenceNames" hidden></div></div>
   <div class="refmenu" id="refMenu">
@@ -215,28 +230,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.29";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.29";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.29";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.29";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.29";
+import { esc } from "./ui-text.mjs?v=1.1038.30";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.30";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.30";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.30";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.30";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.29";
-import {openHistory} from "./battle-history.mjs?v=1.1038.29";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.30";
+import {openHistory} from "./battle-history.mjs?v=1.1038.30";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.29";
-import { compareBuild } from "./build-version.mjs?v=1.1038.29";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.29";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.30";
+import { compareBuild } from "./build-version.mjs?v=1.1038.30";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.30";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.29";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.29";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.30";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.30";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.29";
+import * as vg from "./village-ui.mjs?v=1.1038.30";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1339,6 +1354,7 @@ function renderDay() {
   el.textContent = played ? `${played.name} \u00b7 day ${day} \u00b7 week ${week}` : `Campaign day ${day} \u00b7 week ${week}`;
   el.title = played ? `${played.name}'s own day. Each party keeps its own time; the campaign day is ${campDay()} (a day of actual time is a day of game time).` : "The campaign day: a day of actual time is a day of game time. A party out in the wilderness keeps its own days; a dungeon expedition takes a week.";
 }
+$("#dayChip").onclick=openCompany;
 setInterval(renderDay, 300000);
 /* ---------- the atlas (v1.713, 6 Dec 2026): the world-bible maps, view only, with the played party pinned on the regional map ---------- */
 const atlasView = { open: false, tab: "region", zoom: false };
@@ -1381,6 +1397,59 @@ function boardRows(g, uid, ref) {
     return `<tr class="${mine ? "mine" : ""}${draft ? " draft" : ""}" data-ls-row="${esc(c.id)}"><td class="who">${who}</td><td class="ch">${ch}</td><td class="num">${hp}</td><td class="num">${xp}</td><td class="num">${gp}</td><td>${where}</td><td><span class="st${c.doing === "rest" ? " rest" : ""}">${esc(doingOf(c))}</span></td><td>${acts}</td></tr>`;
   }).join("");
 }
+// Switching the local view never changes leadership, movement or orders.
+function companyFigure(id){
+  return myFigs().find(f=>f.charId===id && f.placed && active(f) && !helpless(f));
+}
+function companyActive(){
+  return online.api?.fight ? byId(state.selected)?.charId : lobby.view?.id;
+}
+function switchBlock(id){
+  const c=charOf(id);
+  if(!c || !living(c) || rs.levelOf(c,meUid())<rs.OWNERSHIP.OWNER)return "Unavailable";
+  if(world.busy||delve.busy||lobby.busy)return "Action pending";
+  if(online.api?.fight){
+    if(!online.viewed||state.phase!=="fight"||!companyFigure(id))return "Not active in this fight";
+    if(state.cast||state.targetPick)return "Finish targeting first";
+  }
+  return "";
+}
+function switchCompanyActor(id){
+  const reason=switchBlock(id);
+  if(reason)return reason;
+  if(phoneTracker())phonePane(false);
+  if(online.api?.fight){
+    const f=companyFigure(id);
+    setGroup([f.id]);ensureVisible(f);pingFig(f);
+    renderDay();renderRoster();
+  }else{
+    lobby.editing=null;
+    if(charOf(id).under){delve.vb=null;delve.userVb=false;}
+    world.error="";
+    openWorld(id);
+  }
+  return "";
+}
+function companyRow(c,ids,selected){
+  const id=esc(c.id),current=c.id===companyActive(),block=switchBlock(c.id);
+  const f=online.api?.fight && myFigs().find(x=>x.charId===c.id);
+  const hp=f?.hp??c.hp,max=f?.maxHp??c.maxHp??hp;
+  const role=ids[0]===c.id?"Company leader":ids.includes(c.id)?"Member":"Reserve";
+  return `<article class="co-row" data-member="${id}" ${current?'aria-current="true"':""}>
+    <label><input type="checkbox" value="${id}" ${selected.includes(c.id)?"checked":""}>
+    <span><b>${esc(c.name)}</b> · ${esc(rs.CLASS_LABEL[c.cls]??c.cls)} ${c.level??1}
+    <small>${role}${c.party===c.id && c.group.length>1?" · Leads party":""}</small></span></label>
+    <div class="co-vitals"><meter min="0" max="${Math.max(1,max)}" value="${hp}" low="${max*0.35}" high="${max*0.67}" optimum="${max}" aria-label="Health"></meter>
+      ${hp}/${max} HP</div>
+    <small>${esc(c.where)} · ${esc(c.state)} · Day ${charDay(charOf(c.id)??c)}</small>
+    <div class="co-actions">
+      <button type="button" data-co-play="${id}" ${block||current?"disabled":""}>${current?"Playing":block||"Play"}</button>
+      <button type="button" data-co-sheet="${id}">Sheet</button>
+      <button type="button" data-shift="-1" aria-label="Move ${esc(c.name)} forward">↑</button>
+      <button type="button" data-shift="1" aria-label="Move ${esc(c.name)} back">↓</button>
+    </div></article>`;
+}
+
 // A saved company is independent of temporary multiplayer parties.
 async function openCompany(){
   const cid=table.cid;
@@ -1398,37 +1467,52 @@ async function openCompany(){
   const {members,ids,name,stamp,limit}=result.company;
   const draft=myChars(meUid()).find(c=>c.status==="draft" && c.owner===meUid());
   const selected=ids.length?ids:members.filter(c=>c.available).slice(0,limit).map(c=>c.id);
-  const rows=members.map(c=>`<div class="co-row"><label>
-    <input type="checkbox" value="${esc(c.id)}" ${selected.includes(c.id)?"checked":""}>
-    <span><b>${esc(c.name)}</b> · ${esc(rs.CLASS_LABEL[c.cls]??c.cls)} ${c.level??1}<br>
-    <small>${esc(c.where)} · ${esc(c.state)} · ${c.hp} HP</small></span></label>
-    <button type="button" data-co-sheet="${esc(c.id)}">Sheet</button></div>`).join("");
+  const order=result.company.order??ids;
+  const sorted=[...order.map(id=>members.find(c=>c.id===id)).filter(Boolean),...members.filter(c=>!order.includes(c.id))];
+  const rows=sorted.map(c=>companyRow(c,ids,selected)).join("");
   openDialog(name||"Build a company",`<div id="companyForm">
-    <label>Company name<input id="coName" maxlength="48" placeholder="The Westmark Company" value="${esc(name)}"></label>
-    <p>Choose your adventurers in one settlement. Retainers traveling with them follow without taking a slot.</p>
-    ${rows||"<p>Roll and finish your first adventurer to begin.</p>"}
+    <p>Play switches your view. The leader still directs travel. Check adventurers and use the arrows to set marching order, front first.</p>
+    <div id="coRoster">${rows||"<p>Roll and finish your first adventurer to begin.</p>"}</div>
     <button type="button" id="coRoll">${draft?"Continue creation":"Roll another adventurer"}</button>
-    <label>Leader<select id="coLead"></select></label>
+    <label>Company name<input id="coName" maxlength="48" placeholder="The Westmark Company" value="${esc(name)}"></label>
+    <label>Leader when assembled<select id="coLead"></select></label>
     <div id="coStatus" role="status"></div>
     <button class="primary" id="coSave">Save and assemble</button>
     ${name?'<button id="coForget">Forget roster</button>':""}
-    <p>Splitting up keeps your roster. Reassemble here when everyone returns to town. Forgetting a roster leaves the travelling party intact.</p>
+    <p>Only Save and assemble applies roster, leader and order changes. Retainers follow without taking a slot. Splitting up keeps your roster. Reassemble here when everyone returns to town. Forgetting a roster leaves the travelling party intact.</p>
     ${iRef()?`<details><summary>Referee · Campaign limit</summary><label>Adventurers per player in each party<input id="coLimit" type="number" min="1" max="12" value="${limit}"></label><button id="coApply">Apply limit</button></details>`:""}
     <div id="coError" class="rs-err" role="alert"></div></div>`);
   const form=$("#companyForm"),lead=$("#coLead"),save=$("#coSave");
-  const chosen=()=>members.filter(c=>Array.from(form.querySelectorAll("input:checked")).some(i=>i.value===c.id));
+  const chosen=()=>Array.from(form.querySelectorAll("input:checked"),i=>members.find(c=>c.id===i.value));
   function update(){
     const list=chosen(),preferred=lead.value||ids[0];
+    for(const row of form.querySelectorAll("[data-member]")){
+      const index=list.findIndex(c=>c.id===row.dataset.member);
+      row.querySelector('[data-shift="-1"]').disabled=index<=0;
+      row.querySelector('[data-shift="1"]').disabled=index<0||index===list.length-1;
+      row.querySelector("b").textContent=(index<0?"":(index+1)+". ")+members.find(c=>c.id===row.dataset.member).name;
+    }
     lead.replaceChildren(...list.map(c=>new Option(c.name,c.id,false,c.id===preferred)));
-    const issue=!list.length?"Choose a member.":list.length>limit?"Remove an adventurer.":
+    const issue=online.api?.fight?"Finish the battle before assembling.":!list.length?"Choose a member.":list.length>limit?"Remove an adventurer.":
       list.some(c=>!c.available||c.where!==list[0].where)?"Meet in one town before assembling.":
       !$("#coName").value.trim()?"Name your company.":"";
     $("#coStatus").textContent=list.length+" / "+limit+" · "+(issue||"Ready to assemble in "+list[0].where+".");
     save.disabled=!!issue;
   }
+  for(const b of form.querySelectorAll("[data-shift]"))b.onclick=()=>{
+    const row=b.closest("[data-member]"),dir=Number(b.dataset.shift);
+    const rows=Array.from(form.querySelectorAll("[data-member]")).filter(r=>r.querySelector("input").checked);
+    const adjacent=rows[rows.indexOf(row)+dir];
+    if(adjacent){if(dir<0)adjacent.before(row);else adjacent.after(row);update();row.scrollIntoView({block:"nearest"});}
+  };
   form.oninput=e=>{if(e.target!==lead)update();};
   update();
   const close=()=>{$("#dlgWin").hidden=true;dlg.kind=null;};
+  for(const b of form.querySelectorAll("[data-co-play]"))b.onclick=()=>{
+    const reason=switchCompanyActor(b.dataset.coPlay);
+    if(reason)$("#coError").textContent=reason;else close();
+  };
+  $("#coRoll").disabled=!!online.api?.fight;
   for(const b of form.querySelectorAll("[data-co-sheet]"))b.onclick=()=>{close();openCharSheet(b.dataset.coSheet);};
   $("#coRoll").onclick=()=>{close();if(draft)openActor(draft.id);else $("#acRoll").click();};
   async function submit(op,fields={}){
@@ -1442,7 +1526,7 @@ async function openCompany(){
     world.parties=r.parties;partyRead++;
     close();renderRoster();openWorld(r.party);
   }
-  save.onclick=()=>submit("companySave",{name:$("#coName").value,ids:[lead.value,...chosen().map(c=>c.id).filter(id=>id!==lead.value)]});
+  save.onclick=()=>submit("companySave",{name:$("#coName").value,order:chosen().map(c=>c.id),ids:[lead.value,...chosen().map(c=>c.id).filter(id=>id!==lead.value)]});
   if($("#coForget"))$("#coForget").onclick=()=>{if(confirm("Forget this saved roster? Your characters and current party stay together."))submit("companyForget");};
   if($("#coApply"))$("#coApply").onclick=()=>submit("companyLimit",{limit:Number($("#coLimit").value)});
 }
@@ -1636,9 +1720,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.29";
+const BUILD = "v1.1038.30";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.29";
+const SERVER_NEEDED = "v1.1038.30";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -5221,7 +5305,11 @@ function renderRoster() {
   el.innerHTML = (lobby.error ? `<div class="note bad">${esc(lobby.error)}</div>` : "") + card +
     (partiesHtml ? `<div class="pt-wrap">${partiesHtml}</div>` : "") + others +
     (card || partiesHtml || others ? "" : `<div class="note">${q ? "No character by that name." : "No characters yet. Roll one to begin."}</div>`);
-  el.insertAdjacentHTML("afterbegin",'<button class="sbtn" id="acCompany" style="margin:8px;width:calc(100% - 16px);min-height:40px">My company</button>');
+  const playable=owned.filter(c=>living(c)&&!switchBlock(c.id));
+  el.insertAdjacentHTML("afterbegin",`<div class="co-toolbar"><button class="sbtn" id="acCompany">My company</button>
+    ${playable.length>1?`<select id="coQuick" aria-label="Switch adventurer"><option value="">Switch adventurer</option>
+    ${playable.map(c=>`<option value="${esc(c.id)}" ${c.id===companyActive()?"selected":""}>${esc(c.name)}</option>`).join("")}</select>`:""}</div>`);
+  if($("#coQuick"))$("#coQuick").onchange=e=>{if(e.target.value)switchCompanyActor(e.target.value);else renderRoster();};
   $("#acCompany").onclick=openCompany;
   $("#acRoll").hidden=!!draft || !!newCard;
   if (card) el.querySelector(".successor").onclick=e=>startReplacement(e,owned);
@@ -5805,7 +5893,7 @@ const serviceState = (pc, f) => tk.serviceState(state, pc, f);function openServi
 }
 
 function render() {
-  if (TABLE && table.game && online.api?.fight && online.viewed) resolveGameplay();
+  if (TABLE && table.game && online.api?.fight && online.viewed) {resolveGameplay();renderDay();if(sbTab==="party")renderRoster();}
   renderAftermath();
   renderWhoPlays();
   renderOnlineTable();

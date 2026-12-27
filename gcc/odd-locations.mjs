@@ -1,5 +1,5 @@
 // Read-only campaign projection. Never fetch unrevealed hexes or the referee map.
-import {esc} from "./odd-roster.mjs?v=1.1038.29";
+import {esc} from "./odd-roster.mjs?v=1.1038.30";
 
 export function position(hex){
   const {q,r}=hex||{};
