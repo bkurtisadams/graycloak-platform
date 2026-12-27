@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.25">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.25">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.25">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.25">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.26">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.26">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.26">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.26">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.25">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.26">
 </head>
 <body>
 <div id="connectionNotice" hidden role="status" style="position:fixed;top:max(.5rem,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:92vw;box-sizing:border-box;z-index:99999;padding:.55rem .8rem;border-radius:6px;background:#202e3e;color:white;box-shadow:0 2px 8px #0004">
@@ -204,28 +204,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.25";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.25";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.25";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.25";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.25";
+import { esc } from "./ui-text.mjs?v=1.1038.26";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.26";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.26";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.26";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.26";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.25";
-import {openHistory} from "./battle-history.mjs?v=1.1038.25";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.26";
+import {openHistory} from "./battle-history.mjs?v=1.1038.26";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.25";
-import { compareBuild } from "./build-version.mjs?v=1.1038.25";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.25";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.26";
+import { compareBuild } from "./build-version.mjs?v=1.1038.26";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.26";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.25";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.25";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.26";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.26";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.25";
+import * as vg from "./village-ui.mjs?v=1.1038.26";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1558,9 +1558,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.25";
+const BUILD = "v1.1038.26";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.25";
+const SERVER_NEEDED = "v1.1038.26";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2499,7 +2499,11 @@ function delveReach(V, sp) {
 /** What the party stands beside: doors to listen at or force, the stairs out. */
 const MO_GRIP = `<svg class="mo-grip" width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">${[3, 8, 13].map((y) => `<circle cx="2" cy="${y}" r="1.4"/><circle cx="8" cy="${y}" r="1.4"/>`).join("")}</svg>`;
 function delveHereCard(sp) {
-  if (!sp.walks) return "";
+  const room=sp.barracks;
+  const description=room ? `<details class="dv-act" data-barracks><summary>${esc(room.title)} · Seals ${room.found.length}/3</summary>
+    <div class="note"><b>The Forgotten Barracks</b><br>${esc(room.text)}
+    ${room.found.length ? "<br>Recovered · "+esc(room.found.join(", ")) : ""}</div></details>` : "";
+  if (!sp.walks) return description ? `<section class="dv-card" aria-label="Here">${description}</section>` : "";
   const busy = delve.busy ? "disabled" : "", parts = [], qf = sp.quarter ?? Math.max(10, Math.ceil(sp.feet / 4));
   const front = sp.members.filter((x) => (x.rank ?? 0) === 0).slice(0, 3).map((x) => x.name), forcedBy = sp.members.length > 1 ? `The front rank forces it: <b>${esc(front.join(", "))}</b>.` : `<b>${esc(front[0] ?? "He")}</b> forces it.`;
   if (sp.stock) parts.push(`<details class="dv-act" data-hoard><summary>Room treasure · Choose a load</summary>${cacheHtml(sp,delve.busy)}</details>`);
@@ -2514,6 +2518,7 @@ function delveHereCard(sp) {
     parts.push(`<div class="dv-act"><button type="button" class="primary" data-dv="stairs" ${busy||reason?"disabled":""}>Stairs ${sp.stairs}${target?" · Level "+target:""}</button>
       <div class="note">${reason||"10 ft · Whole party · No extra days. Recover treasure on leaving Level 1."}</div></div>`);
   }
+  if(description) parts.push(description);
   return parts.length ? `<section class="dv-card" aria-label="Here">${sp.onDoor ? `<div class="note">The party stands in the doorway; the door swings shut behind it.</div>` : ""}${parts.join("")}</section>` : "";
 }
 function renderDelveStage(el, g, uid) {
@@ -2721,6 +2726,7 @@ function dungeonGenHtml(info) {
   const num = (k, v, w = 90, lo = 0, hi = 999999) => `<input type="number" data-dg-gen="${k}" value="${v}" min="${lo}" max="${hi}" style="width:${w}px">`;
   return `<div class="dg-gen"><form id="dgGen" onsubmit="return false">
     <div><h2>${esc(info.name)} isn\u2019t mapped yet</h2><p>Lay it out with the DMG\u2019s random dungeon tables (simplified), stock it by Book III, then edit what you like before anyone goes down.</p>${info.level>1?"<p>Without a draft, the first descent generates and opens this level. Saving a draft keeps it closed until you open it.</p>":""}</div>
+    ${info.level===2?`<div><button type="button" class="primary" data-dg="barracks" ${busy}>Prepare the Forgotten Barracks</button><p>45 keyed rooms and a sealed payroll. This is the default on first descent. Use the settings below for a random alternative.</p></div>`:""}
     <label class="fld">Seed<span>${num("seed", o.seed, 90, 0, 2147483647)}<button type="button" data-dg="seed">New seed</button></span></label>
     <label class="fld">Rooms<span>${num("rooms", o.rooms, 70, 4, 80)}<span class="hint">stops here and closes what\u2019s still open</span></span></label>
     <label class="fld">Sheet<span>${num("width", o.width, 60, 30, 120)}\u00d7${num("height", o.height, 60, 30, 90)}<span class="hint" id="dgFeet">squares \u00b7 ${o.width * 10}\u2032 \u00d7 ${o.height * 10}\u2032</span></span></label>
@@ -2737,6 +2743,7 @@ function bindDungeonGen(el) {
   el.querySelectorAll("[data-dg-gen=width],[data-dg-gen=height]").forEach((i) => i.addEventListener("input", () => { read(); $("#dgFeet").textContent = `squares \u00b7 ${o.width * 10}\u2032 \u00d7 ${o.height * 10}\u2032`; }));
   el.querySelector("[data-dg=seed]")?.addEventListener("click", () => { read(); o.seed = DG_GEN().seed; renderLobbyStage(); });
   el.querySelector("[data-dg=cancel]")?.addEventListener("click", () => openWorld(null));
+  el.querySelector("[data-dg=barracks]")?.addEventListener("click", () => dungeonOp("dungeonMake",{opts:{barracks:true}}));
   el.querySelector("[data-dg=make]")?.addEventListener("click", () => { read(); dungeonOp("dungeonMake", { opts: { ...o } }); });
 }
 /** The selected room's card: what the rolls put there, and ways to change it. */

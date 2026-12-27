@@ -928,3 +928,37 @@ test("stairs cannot bypass rest, encounters or exhausted movement",async()=>{
     assert.equal(g.store.docs.has(dungeonPath("c1","fosscraig-2")),false);
   }
 });
+
+test("Forgotten Barracks is connected without secret doors and seals unlock one persistent payroll",async()=>{
+  const g=await game(),id=await g.make("bob","Brom"),lid="fosscraig-2";
+  const draft=await g.call("kurt",{op:"dungeonMake",lid,opts:{barracks:true}});
+  assert.equal(draft.level.rooms.length,45);
+  assert.ok((await g.call("kurt",{op:"dungeonOpen",lid})).ok);
+  const L=g.store.docs.get(dungeonPath("c1",lid));
+  const seen=new Set(),todo=[rules.delve.entrance(L)];
+  for(const {x,y} of todo){
+    if(seen.has(x+","+y)||!["r",".","+"].includes(L.cells[y]?.[x]))continue;
+    seen.add(x+","+y);
+    todo.push({x:x+1,y},{x:x-1,y},{x,y:y+1},{x,y:y-1});
+  }
+  for(const {x,y} of [...L.rooms,...L.stairs,...L.traps])assert.ok(seen.has(x+","+y));
+  assert.equal(L.stairs.filter(s=>s.dir==="down").length,2);
+  await down(g,id);
+  const search=async n=>{
+    const c=g.ch(id),{x,y}=L.rooms[n-1];
+    g.store.docs.set(g.p.character(id),{...c,under:{...c.under,lid,x,y,sinceRest:0}});
+    const r=await g.call("bob",{op:"delveSearch",lid,id});
+    assert.ok(r.ok,r.error);
+    return r.delve.parties[0];
+  };
+  assert.ok(!(await search(41)).stock);
+  assert.deepEqual((await search(3)).barracks.found,["Bell"]);
+  assert.deepEqual((await search(3)).barracks.found,["Bell"]);
+  await search(31);
+  assert.ok(!(await search(41)).stock);
+  assert.equal((await search(16)).barracks.found.length,3);
+  const chest=await search(41);
+  assert.ok(chest.stock);
+  assert.deepEqual((await search(41)).stock,chest.stock);
+  assert.ok(!(await g.call("ann",{op:"delve",lid})).delve.parties[0].barracks);
+});

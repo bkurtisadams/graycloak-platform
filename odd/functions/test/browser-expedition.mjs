@@ -420,6 +420,7 @@ try {
   await phone.locator("#dvSvg").waitFor();
   assert.match(await phone.locator("#crumb").textContent(),/Level 2/);
   assert.equal(await phone.locator('[data-dv="stairs"]').count(),0);
+  for(const page of [desktop,phone])assert.match(await page.locator("[data-barracks]").textContent(),/Relief Stair.*Seals 0\/3/);
   await stairs.click();
   await stairs.filter({hasText:"Level 2"}).waitFor();
   for(const p of players)assert.equal(trip.ch(p).under.lid,"fosscraig-1");
