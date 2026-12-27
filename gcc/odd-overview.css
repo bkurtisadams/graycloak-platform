@@ -141,3 +141,26 @@ body:has(#page-content.oc) :is(.gcc-bar-in,.ftr-inner) {max-width:1180px}
   .oc .oj-days .oc-item {display:grid;gap:4px}
   .oc #oc-events .or-tools select {flex:1 1 115px}
 }
+
+/* Campaign battle reports and memorials */
+.oc .oh details {border-top:1px solid var(--brd-lt);padding:0 18px 12px}
+.oc .oh summary,.oc .oh-final {display:flex;gap:12px;align-items:baseline;padding:14px 0 3px}
+.oc .oh summary {cursor:pointer}
+.oc .oh summary::before {content:"▸";color:var(--accent)}
+.oc .oh details[open] summary::before {content:"▾"}
+.oc .oh small {display:block;margin-top:3px}
+.oc .oh strong {margin-left:auto;text-align:right;color:var(--accent)}
+.oc .oh p,.oc .oh .oc-buttons {margin:10px 0;flex-wrap:wrap}
+.oc .oh table {border-collapse:collapse;width:100%;table-layout:fixed;margin:10px 0}
+.oc .oh th,.oc .oh td {text-align:right;padding:7px;border-bottom:1px solid var(--brd-lt)}
+.oc .oh th:first-child {text-align:left;width:48%}
+.oc .oh thead {background:var(--bg-section)}
+.oc .oh>button {margin:12px auto}
+.oc .oh>button[hidden] {display:none}
+.oc .oh details> .oc-btn {width:fit-content}
+@media(max-width:520px){
+  .oc .oh .or-tools select {flex:1}
+  .oc .oh details {padding-inline:11px}
+  .oc .oh summary {gap:7px}
+  .oc .oh strong {max-width:38%}
+}

@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.21";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.22";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -105,7 +105,7 @@ function hireBoxHtml(env, c, place, placeName) {
  * The inn's retainers box (v1.577.00; Book I, Non-Player Characters). Those in his service; the one who came forward,
  * with the offer to put to him; and the seeking: which class, and by which way of advertising.
  */
-function retainerBoxHtml(env, c, here, place, placeName) {
+export function retainerBoxHtml(env, c, here, place, placeName) {
   const v = env.view, busy = env.busy ? "disabled" : "", gp = c.coins?.gp ?? 0, day = env.dayOf(c), label = (cls) => env.rs.CLASS_LABEL[cls] ?? cls;
   if (c.retainer) return `<div class="inn-box"><h4>Retainers</h4><div class="note">${esc(c.name)} is in ${esc(c.retainer.ofName || "another")}’s service (${esc(RT.TERMS[c.retainer.terms] ?? "wages only")}), and hires nobody himself.</div><div class="inn-row"><button type="button" data-rt-release="${esc(c.id)}" ${busy}>Release him</button><span class="note">He leaves the party and is the referee’s again.</span></div></div>`;
   const cha = c.abilities?.cha ?? 10, limit = RT.hirelingsFor(cha), kept = (c.hirelings ?? []).length, full = kept >= limit.max;
@@ -119,6 +119,7 @@ function retainerBoxHtml(env, c, here, place, placeName) {
     const plus = RT.offerBonus(offer), ch = limit.loyaltyBase, sign = (n) => `${n > 0 ? "+" : "−"}${Math.abs(n)}`;
     return `<div class="inn-box">${head}${serving}<div class="tr-cap">Came forward · waits until day ${ap.day + RT.SEEK_MAX_DAYS}</div>
       <div class="inn-row"><b>${esc(ap.name)}</b><span>a ${esc(label(ap.cls))} of the first level</span>${ap.last ? `<span class="note">uncertain at ${ap.last} gp: he wants more</span>` : ""}</div>
+      <div class="note"><b>Minimum offer ${least} gp.</b> You have ${gp} gp. Payment is due only on acceptance.</div>
       <div class="inn-row"><label for="rtGp">Offer</label><input id="rtGp" type="number" min="${least}" step="50" value="${offer}"><span>gp, and</span><label for="rtTerms" class="sr">Terms</label><select id="rtTerms">${Object.entries(RT.TERMS).map(([k, t]) => `<option value="${k}" ${k === terms ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <button type="button" class="primary" id="rtOffer" ${env.busy || offer > gp || full ? "disabled" : ""}>Make the offer</button>${offer > gp ? `<span class="note">he has ${gp} gp</span>` : ""}</div>
       <div class="note">Two dice (Book I): 9 or better and he accepts, 6 to 8 he is uncertain and may be offered more, less and he is gone. On the dice: ${plus ? `+${plus} for this offer` : "nothing for an offer of the least"} (+1 for each 100 gp over ${RT.MIN_OFFER}, to +3)${ch ? `, ${sign(ch)} for Charisma` : ""}. The gold is paid only if he accepts.</div>${told}</div>`;
@@ -128,6 +129,8 @@ function retainerBoxHtml(env, c, here, place, placeName) {
   const days = way.daily ? Math.max(1, Math.min(RT.SEEK_MAX_DAYS, Math.trunc(Number(v.seekDays)) || 3)) : way.days, least = way.daily ? way.mult : way.cost;
   const ways = Object.entries(RT.SEEK).map(([k, w]) => `<option value="${k}" ${k === method ? "selected" : ""}>${esc(w.name)}: ${w.daily ? `1d6${w.mult > 1 ? ` × ${w.mult}` : ""} gp a day` : `${w.cost} gp, ${w.days} days`}</option>`).join("");
   const seekRow = full ? `<div class="note">He keeps as many as his Charisma allows.</div>` : `<div class="tr-cap">Seek one</div>
+    <div class="note"><b>Minimum offer ${RT.MIN_OFFER} gp</b> if a retainer comes forward. Search costs are separate. The offer is paid only if accepted.
+      ${gp < least + RT.MIN_OFFER ? `You have ${gp} gp, too little for both the search and the minimum offer.` : ""}</div>
     <div class="inn-row"><label for="rtCls">A</label><select id="rtCls">${RT.RETAINER_CLASSES.map((k) => `<option value="${k}" ${k === cls ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select><label for="rtMethod" class="sr">How</label><select id="rtMethod">${ways}</select>
       ${way.daily ? `<label for="rtDays">for up to</label><input id="rtDays" type="number" min="1" max="${RT.SEEK_MAX_DAYS}" value="${days}"><span>days</span>` : ""}<button type="button" id="rtSeek" ${env.busy || gp < least ? "disabled" : ""}>Seek</button>${gp < least ? `<span class="note">he has ${gp} gp</span>` : ""}</div>
     <div class="note">${way.daily ? `Each day there are ${RT.seekChance(kind, method)} chances in 100 that one comes forward; the search ends the day one does.` : `${RT.seekChance(kind, method)} chances in 100 that one comes forward in the week.`} The days pass at the inn and count as rest. Only men of the first level are to be hired (Book I).</div>`;
