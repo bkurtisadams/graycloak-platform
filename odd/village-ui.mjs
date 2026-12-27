@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.23";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.24";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:

@@ -1,12 +1,13 @@
-import {mountReferee,refereeRole,campaignAction} from "./odd-referee.mjs?v=1.1038.23";
+import {mobileNavigation} from "./odd-mobile.mjs?v=1.1038.24";
+import {mountReferee,refereeRole,campaignAction} from "./odd-referee.mjs?v=1.1038.24";
 export {refereeRole,campaignAction};
-import {battleReader,mountHistory,byDeath,memorial} from "./odd-history.mjs?v=1.1038.23";
+import {battleReader,mountHistory,byDeath,memorial} from "./odd-history.mjs?v=1.1038.24";
 export {battleReader};
-import {journalFeed,mountJournal,record} from "./odd-journal.mjs?v=1.1038.23";
+import {journalFeed,mountJournal,record} from "./odd-journal.mjs?v=1.1038.24";
 export {journalFeed};
-import {locations} from "./odd-locations.mjs?v=1.1038.23";
+import {locations} from "./odd-locations.mjs?v=1.1038.24";
 // Presentation only. Character visibility and player-specific fight queries stay on the campaign page.
-import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.23";
+import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.24";
 export {access};
 const icon=id=>`<svg aria-hidden="true"><use href="odd-icons.svg#${id}"/></svg>`;
 const jump=(key,text)=>`<button class="oc-link" data-oc="${key}">${text} ${icon("chevron-right")}</button>`;
@@ -48,6 +49,7 @@ export function layout(page,{camp,game,player,banner,controls,status,tab,edit,ve
   for(const id of ["oc-roster","oc-history","oc-fallen","oc-events"])document.getElementById(id).innerHTML=note("Loading game records…");
   const active=newTabs.some(([k])=>k===tab)?tab:"overview";
   main.querySelectorAll(".tab,.tab-panel").forEach(el=>el.classList.toggle("active",(el.dataset.tab||el.dataset.panel)===active));
+  mobileNavigation(main,tabs,active,game,icon);
   main.onclick=e=>{
     const key=e.target.closest("[data-oc]")?.dataset.oc;
     if(!key)return;
@@ -58,7 +60,7 @@ export function layout(page,{camp,game,player,banner,controls,status,tab,edit,ve
 }
 async function atlas(base,c,button) {
   try{
-    const a=await import(new URL(base+"atlas.mjs?v=1.1038.23",document.baseURI).href);
+    const a=await import(new URL(base+"atlas.mjs?v=1.1038.24",document.baseURI).href);
     const modal=document.createElement("dialog");
     modal.className="oc-atlas";
     document.body.append(modal);

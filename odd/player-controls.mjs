@@ -1,4 +1,4 @@
-import {esc} from "./ui-text.mjs?v=1.1038.23";
+import {esc} from "./ui-text.mjs?v=1.1038.24";
 // Presentation only. The world service validates every action.
 export function roadBlocked(p) {
   if (p.encounter) return "Resolve the encounter before travelling.";
