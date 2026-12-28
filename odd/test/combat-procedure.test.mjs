@@ -48,3 +48,20 @@ test("duplicate callbacks and uncertain results never replay a command",async()=
   await sendOnce(run,cmd,send);
   assert.equal(calls,1);
 });
+
+import {handoffId} from "../combat-procedure.mjs";
+test("G5 phase automation cannot cross movement, orders or round boundaries",()=>{
+  const run=beginRun("a",3,[1,2],"phase","move-A");
+  assert.equal(runBoundary(run,board),"");
+  for(const patch of [{step:"move-B"},{step:"orders"},{round:4}])
+    assert.equal(runBoundary(run,{...board,...patch}),"Phase complete.");
+});
+test("G5 handoff respects inspections and aim until confirmed completion",()=>{
+  const input={owed:[2,3],selected:1};
+  assert.equal(handoffId(input),null);
+  assert.equal(handoffId({...input,completed:true}),2);
+  assert.equal(handoffId({...input,changed:true}),2);
+  assert.equal(handoffId({...input,changed:true,selected:3}),3);
+  assert.equal(handoffId({...input,completed:true,aiming:true}),null);
+  assert.equal(handoffId({...input,changed:true,owed:[]}),null);
+});

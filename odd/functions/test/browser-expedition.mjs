@@ -215,6 +215,15 @@ try {
   await synced(phone);
   await phone.locator("#connectionNotice").waitFor({ state: "hidden" });
   const before = header().rev;
+  mark("G5 active character and local switching");
+  const picker=desktop.locator("[data-turn-picker]");
+  assert.equal(await picker.locator("option").count(),2);
+  assert.equal(await phone.locator("[data-turn-picker] option").count(),1);
+  await picker.selectOption({index:1});
+  await desktop.locator("[data-turn-focus]").click();
+  assert.equal(await desktop.locator("[data-fig]:has([data-acting])").getAttribute("data-fig"),await picker.inputValue());
+  await picker.selectOption({index:0});
+  assert.equal(header().rev,before);
   await phone.locator("#autoToggle").click();
   assert.match(await phone.locator("#autoSummary").innerText(), /Ada.*Goblin/);
   assert.ok(await phone.locator("#autoSolo").isHidden());
@@ -389,8 +398,21 @@ try {
       release();
     }
     await synced(desktop);
-    await desktop.locator("#autoToggle").click();
     assert.equal(header().rev, revision + 1);
+    if(scenario==="party"){
+      mark("G5 manual handoff then movement-only automation");
+      const first=await picker.inputValue();
+      await desktop.locator("#phaseSubmitButton").click();
+      await desktop.waitForFunction(id=>document.querySelector("[data-turn-picker]")?.value!==id,first);
+      await synced(desktop);
+      assert.match(await desktop.locator(".turn-count").innerText(),/1.2 done/);
+      await desktop.locator("#autoToggle").click();
+      await desktop.locator("#autoPhase").click();
+      await desktop.locator("#autoPanel").waitFor({state:"hidden",timeout:6000});
+      assert.equal(header().round,round);
+      assert.equal(header().step,"orders");
+    }
+    await desktop.locator("#autoToggle").click();
     await desktop.locator("#autoRound").click();
     await desktop.locator("#autoPanel").waitFor({ state: "hidden", timeout: 6000 });
     assert.equal(header().round, round + 1);
@@ -426,6 +448,10 @@ try {
     await phone.locator(".exp-report").waitFor({timeout:5000});
     assert.match(await phone.locator(".exp-report").innerText(),/Brom leads/);
     await phone.locator(".delve-pack form button").click();
+    mark("close dungeon marching order");
+    await desktop.locator(".march-edit > summary").click();
+    await desktop.locator("[data-march-done]").click();
+    assert.equal(await desktop.locator(".march-edit[open]").count(),0);
     await expandMap("#dvSvg");
     await camera("#dvSvg", "[data-view=all]", "[data-view=party]", "[data-view=in]");
     mark("dungeon supplies and stairs");
@@ -611,9 +637,17 @@ try {
     mark("leader changes the wilderness formation while a follower can inspect it");
     await phone.locator("#roadOrder").click({timeout:4000});
     assert.equal(await phone.locator("#roadWidth").isDisabled(),true);
-    await phone.locator("#dlgClose").click();
+    await phone.locator("[data-march-close]").click();
+    assert.ok(await phone.locator("#dlgWin").isHidden());
+    assert.equal(trip.ch(ada).party,bob.id);
     await desktop.reload();
     await desktop.locator("#roadOrder").click({timeout:5000});
+    const originalWidth=await desktop.locator("#roadWidth").inputValue();
+    await desktop.locator("#roadWidth").selectOption("1");
+    await desktop.keyboard.press("Escape");
+    assert.ok(await desktop.locator("#dlgWin").isHidden());
+    await desktop.locator("#roadOrder").click();
+    assert.equal(await desktop.locator("#roadWidth").inputValue(),originalWidth);
     await desktop.locator("#roadWidth").selectOption("1");
     await desktop.locator("#roadRanks button[data-dir='1']").first().click();
     await desktop.locator("#setRanks").click();

@@ -290,3 +290,27 @@ body.lobby #roundNote,body.lobby #mercy {display:none}
  body.table.lobby #stage #wrap:has(.walking) {height:max(430px,calc(100dvh - var(--col-top,76px) - var(--tabs)))}
  #lobbyStage .walking .dg-stage {min-height:210px}
 }
+
+/* Keep the server's acting figure distinct from an inspected token. */
+#tracker .tk-row[data-turn-current=true] {box-shadow:inset 4px 0 #08705b;background:#08705b15}
+#phaseSubmitFor {flex:1 1 0;min-width:0}
+#phaseSubmit .turn-team {display:flex;align-items:center;gap:6px;min-width:0;margin-bottom:4px;font:600 13px/1.25 system-ui}
+#phaseSubmit .turn-team :is(select,button) {box-sizing:border-box;min-height:34px;font:inherit;padding:4px 7px;min-width:0;max-width:32%}
+#phaseSubmit .turn-team select:disabled {opacity:1;color:inherit}
+#phaseSubmit .turn-count {white-space:nowrap;color:var(--pencil)}
+#phaseSubmit .turn-details {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:850px){
+ #phaseSubmit .turn-team {flex-wrap:wrap;gap:3px 6px;font-size:12px}
+ #phaseSubmit .turn-team select {flex:1;max-width:55%}
+ #phaseSubmit .turn-details {flex-basis:100%}
+}
+@media(max-height:500px){
+ #phaseSubmit .turn-team {display:none}
+}
+
+/* Keep the exit visible even when the formation exceeds the viewport. */
+#dlgWin:has([data-march-close]) {z-index:65;max-height:calc(100dvh - 24px);box-sizing:border-box}
+#dlgWin:has([data-march-close]) #dlgClose {width:42px;height:42px}
+#dlgWin .march-footer {position:sticky;bottom:-10px;background:var(--card);display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;border-top:1px solid var(--rule);padding:9px 0}
+#dlgWin .march-footer button,#lobbyStage .walking .march-edit [data-march-done] {min-height:44px;padding:6px 14px}
+#lobbyStage .walking .march-edit [data-march-done] {float:right;position:sticky;top:0;z-index:2}

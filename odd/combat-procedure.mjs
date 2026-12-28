@@ -1,15 +1,22 @@
 // A run belongs to one fight and the figures controlled when it started.
 // Never predict the result of an order. Replan from each confirmed view.
-export function beginRun(fid, round, ids, mode) {
-  return {fid, round, last:round+(mode==="out"?4:0), mode,
+// Keep inspection and manual targeting intact on unrelated roster updates.
+export function handoffId({owed,selected,changed,completed,aiming}) {
+  if (!owed.length || aiming || (!changed && !completed)) return null;
+  return owed.includes(selected) ? selected : owed[0];
+}
+
+export function beginRun(fid, round, ids, mode, step) {
+  return {fid, round, step, last:round+(mode==="out"?4:0), mode,
     ids:new Set(ids), sent:new Set(), busy:false};
 }
 
-export function runBoundary(run,{fid,round,ids,solo,aftermath}) {
+export function runBoundary(run,{fid,round,ids,solo,aftermath,step}) {
   if(fid!==run.fid || round<run.round) return "Battle changed. Review the board.";
   if(aftermath) return "Choose how to handle the remaining enemies.";
   if(ids.length!==run.ids.size || ids.some(id=>!run.ids.has(id))) return "Your active party changed. Review the board.";
   if(run.mode==="out" && !solo) return "Another controller joined the fight.";
+  if(run.mode==="phase" && (step!==run.step || round!==run.round)) return "Phase complete.";
   if(round>run.last) return run.mode==="out"?"Five rounds complete. Review the fight.":"Round complete.";
   return "";
 }
