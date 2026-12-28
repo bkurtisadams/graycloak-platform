@@ -68,7 +68,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.33.3";
+export const SERVER_BUILD = "v1.1038.34";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -157,7 +157,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const camp = { ...stored, day: campaignDay(stored, now()) }; // the campaign day by the calendar (v1.565.00)
       const ref = isReferee(camp, uid);
       if (!ref && !(camp.members ?? []).includes(uid)) return refuse("forbidden", "you are not in this game");
-      if (String(op ?? "").startsWith("delve")) return delves ? delves.handle(tx, { op, data, cid, uid, ref, camp, p, log }) : refuse("bad-request", "exploring isn't deployed");
+      if (String(op ?? "").startsWith("delve")) return delves ? delves.handle(tx, { op, data, cid, uid, ref, camp, stored, p, log }) : refuse("bad-request", "exploring isn't deployed");
       if (String(op ?? "").startsWith("dungeon")) return dungeons ? dungeons.handle(tx, { op, data, cid, ref }) : refuse("bad-request", "the dungeon levels aren't deployed");
       if(op==="companyLimit"){
         if(!ref)return refuse("forbidden","Only the referee sets the company limit.");

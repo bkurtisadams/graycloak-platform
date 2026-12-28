@@ -11,7 +11,7 @@
  * walk (Kurt: auto-mapping). Light is not tracked in this pass; the party sees SIGHT_SQUARES straight ahead of it
  * down a passage (30 feet, a reading until light is in), and a door stops the eye.
  *
- * A reading, awaiting a ruling: Book III bases the number of wandering monsters on "a single creature, modified
+ * Classic mode: Book III bases the number of wandering monsters on "a single creature, modified
  * by type" and doubles it for a party of 4-6. wanderingNumber() takes creatures of one hit die or less as the
  * "Orcs and the like" that come in groups (1d6), two or three hit dice as 1d3, bigger things alone, each
  * multiplied for every three adventurers.
@@ -157,6 +157,57 @@ export function flightRoute(L, trail, at, squares) {
 export function wanderingNumber({ hd = 1, partySize = 1 } = {}, d) {
   const base = hd <= 1 ? d(6) : hd <= 3 ? d(3) : 1;
   return base * Math.max(1, Math.ceil(partySize / 3));
+}
+
+// Book III pp. 11–12 leaves the exact group to the referee. These dice are
+// campaign rulings. Depth means floor relative to the monster's own table,
+// never character level. Only the count changes, never the selection roll.
+export const ENCOUNTER_MODES = Object.freeze({
+  referee:"Original D&D Referee", classic:"Classic", small:"Small Party"
+});
+
+// Native table, number of sides per three adventurers at native depth,
+// and (for dangerous visitors) dice for 1–3 and 4–6 above native depth.
+// A die of size 1 means one creature, with no random draw.
+const groups = new Map();
+function profile(keys, table, sides, visitor = [1,1]) {
+  for(const k of keys.split(" ")) groups.set(k,{table,sides,visitor});
+}
+profile("kobold giant-rat giant-centipede",1,6);
+profile("goblin orc skeleton bandit",1,4);
+profile("spider-large",1,3);
+profile("spider-huge",1,2);
+profile("hobgoblin zombie",2,4,[3,6]);
+profile("gnoll berserker thoul",2,3,[2,3]);
+profile("ghoul lizard-giant lizard-subterranean",2,2,[1,2]);
+profile("giant-ant",3,4,[2,3]);
+profile("wight boar-giant giant-weasel snake-poisonous snake-spitting",3,2);
+profile("beetle-fire",4,4,[2,3]);
+profile("ogre wraith gargoyle ape-carnivorous beetle-boring",4,2);
+profile("troll minotaur spectre",5,2);
+profile("giant-hill giant-stone giant-frost giant-fire giant-cloud",6,2);
+// Unlisted creatures (including jellies, hydras and dragons) appear singly.
+export function dungeonNumber({key, table, depth=1, partySize=1, hd=1, mode="referee"}, roll) {
+  if(mode==="classic") return wanderingNumber({hd,partySize},roll);
+  const group=groups.get(key);
+  if(!group) return 1;
+  const bands=Math.max(1,Math.ceil(partySize/3));
+  const relative=depth-(table || group.table);
+  let dice=bands, sides=group.sides;
+  if(relative<0) {
+    sides=group.visitor[bands===1 ? 0 : 1];
+    dice=sides===1 ? 1 : Math.ceil(bands/2);
+  } else if(relative>=2) {
+    // Established groups far below their native floor gain one extra die.
+    dice++;
+  }
+  if(mode==="small") {
+    dice=Math.max(1,dice-1);
+    sides=Math.ceil(sides/2);
+  }
+  let total=0;
+  for(let i=0;i<dice;i++) total+=sides===1 ? 1 : roll(sides);
+  return total;
 }
 
 /* ---------- a meeting that comes to blows ---------- */

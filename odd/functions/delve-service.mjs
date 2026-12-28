@@ -69,12 +69,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
   const blank = () => ({ seen: null, found: [], passed: [], sprung: [], noise: [], cleared: {}, numbers: {}, peace: {} });
   const stateOf = (pt) => ({ turn: 1, spent: 0, sinceRest: 0, rested: 0, fled: false, viaDoor: false, trail: [], listened: [], checks: [], ...pt.leader.under });
 
-  async function handle(tx, { op, data, cid, uid, ref, camp, p, log }) {
+  async function handle(tx, { op, data, cid, uid, ref, camp, stored, p, log }) {
     const lid = String(data.lid ?? ""), info = Object.hasOwn(DUNGEONS,lid) && DUNGEONS[lid]; if (!info) return refuse("bad-request", "no such level");
     const L = await tx.get(dungeonPath(cid, lid));
     const doc = { ...blank(), ...((await tx.get(delvePath(cid, lid))) ?? {}) };
     const all = ((await tx.list(p.characters)) ?? []).filter((c) => c && ID.test(c.id ?? ""));
     if (!L || (L.status !== "open" && !ref)) return refuse("not-found", "that level isn't open yet");
+    let mode=Object.hasOwn(D.ENCOUNTER_MODES,camp.dungeonMode) ? camp.dungeonMode : "referee";
     doc.seen ??= D.blankSeen(L);
     for (const c of all) if (c.roomSettled?.lid === lid) doc.cleared[c.roomSettled.room] = true; // a fight settled in a room: its monsters are dealt with
     const found = new Set(doc.found);
@@ -161,12 +162,21 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       });
       const shown = (c) => ref || D.isSeen(doc.seen, c.x, c.y);
       return clean({ lid, name: L.name, level: L.level, status: L.status, width: L.width, height: L.height, full: ref,
-        cells: ref || mineHere ? (ref ? L.cells : D.maskedCells(L, doc.seen, found)) : null, ...(ref ? { seen: doc.seen } : {}),
+        cells: ref || mineHere ? (ref ? L.cells : D.maskedCells(L, doc.seen, found)) : null, ...(ref ? { seen: doc.seen, dungeonMode:mode } : {}),
         stairs: (L.stairs ?? []).filter(shown), sprung: doc.sprung.filter(shown), found: [...found].map((k) => { const [x, y] = k.split(",").map(Number); return { x, y }; }), parties });
     };
     const done = (out = {}) => ({ ok: true, ...out, delve: view() });
 
     if (op === "delve") return done();
+    if (op === "delveMode") {
+      if(!ref) return refuse("forbidden","Only the referee sets dungeon encounter sizes.");
+      if(typeof data.mode!=="string" || !Object.hasOwn(D.ENCOUNTER_MODES,data.mode))
+        return refuse("bad-request","Choose a dungeon encounter mode.");
+      if(data.previous!==mode) return refuse("stale","Another referee changed the encounter mode.");
+      mode=data.mode;
+      tx.set(p.campaign,{...stored,dungeonMode:mode});
+      return done({text:D.ENCOUNTER_MODES[mode]+" applies to new groups on all dungeon levels."});
+    }
     if (op === "delveIdentify") {
       if (!ref) return refuse("forbidden","Only the referee identifies items.");
       const ch = byId(data.id), original = doc.relics?.[data.item];
@@ -300,7 +310,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     const meet = (state, monster, source, room = null) => {
       const m = monsterOf(monster), key = room ? room.id : null;
       const man = npcOf(monster);
-      const number = source==="returning" ? monster.number : key && doc.numbers[key] != null ? doc.numbers[key] : man ? 1 : D.wanderingNumber({ hd: m?.hd?.count ?? 1, partySize: pt.members.length }, rollDie);
+      // A room belongs to the shared level. Never scale survivors or reroll
+      // an established population when a different party enters.
+      const saved=key ? doc.numbers[key] : null;
+      const number = source==="returning" ? monster.number : saved ?? (man ? 1 : D.dungeonNumber({
+        key:m?.key ?? monster.key ?? (monster.name==="Thouls" ? "thoul" : null),
+        table:monster.table, depth:L.level, mode, hd:m?.hd?.count ?? 1, partySize:pt.members.length
+      },rollDie));
       if (key) doc.numbers[key] = number;
       // Kurt (25 Nov 2026), Book III's "this will disallow them rapid reaction": those who forced the door get nothing from
       // surprise. What is behind it can still be surprised (coming through a door), and the rest of the party gains by it;

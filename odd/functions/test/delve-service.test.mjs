@@ -331,7 +331,8 @@ test("those who force a door get nothing from surprise; what is behind it can st
   const alone = await go(["Brom"], [4, 4, 1]);
   assert.equal(alone.m.surprise, null, "he was at the door: their surprise is no use to him"); assert.deepEqual(alone.m.forcers, alone.ids);
   assert.equal((await go(["Brom"], [4, 1, 4])).m.surprise, "party", "those at the door can still be caught off guard");
-  const four = await go(["Brom", "Leal", "Aeld", "Wyn"], [4, 4, 1]);
+  const four = await go(["Brom", "Leal", "Aeld", "Wyn"], [2, 2, 4, 1]); // 2d4 goblins, then both surprise dice
+  assert.equal(four.m.number,4);
   assert.equal(four.m.surprise, "monsters", "coming through a door they can be surprised, and the fourth man gains by it"); assert.deepEqual(four.m.forcers, four.ids.slice(0, 3));
 });
 
@@ -1215,4 +1216,63 @@ test("P5.3 · escape on Level 2 retains the party's original return stair",async
   assert.equal((await g.call("bob",{op:"delveEvade",id,lid,viaStairs:true})).outcome,"escaped");
   assert.ok((await g.call("bob",{op:"delveStairs",id,lid,dir:"up"})).ok);
   assert.deepEqual(g.ch(id).under.trail,[[3,1]]);
+});
+
+test("M1 · Level 1 profiles, depth, independent group dice and classic compatibility",()=>{
+  const count=(key,partySize,depth=1,mode="referee",roll=n=>n)=>rules.delve.dungeonNumber({key,partySize,depth,mode},roll);
+  for(const [key,solo,four] of [
+    ["kobold",6,12],["giant-rat",6,12],["orc",4,8],["goblin",4,8],["skeleton",4,8],
+    ["zombie",3,6],["hobgoblin",3,6],["gnoll",2,3],["ghoul",1,2],
+    ["wight",1,1],["ogre",1,1],["wraith",1,1],["ochre-jelly",1,1]
+  ]){
+    assert.equal(count(key,3),solo,key);
+    assert.equal(count(key,4),four,key);
+    assert.ok(count(key,4,1,"small")<=four);
+  }
+  assert.equal(count("zombie",4,2),8);
+  assert.equal(count("goblin",4,3),12);
+  assert.equal(count("ogre",4,4),4);
+  assert.equal(count("ochre-jelly",12,4),1);
+  assert.equal(count("goblin",4,1,"small"),2);
+  const sequence=[1,4];
+  assert.equal(count("orc",4,1,"referee",()=>sequence.shift()),5);
+  for(const hd of [1,2,4])for(let partySize=1;partySize<=12;partySize++){
+    const args={key:"ogre",hd,partySize,mode:"classic"};
+    assert.equal(rules.delve.dungeonNumber(args,n=>n),rules.delve.wanderingNumber(args,n=>n));
+  }
+});
+
+test("M1 · only the referee changes campaign size rules and existing meetings stay fixed",async()=>{
+  const g=await game(), id=await g.make("bob","Mug");
+  await down(g,id);
+  const set=(uid,mode,previous="referee")=>g.call(uid,{op:"delveMode",mode,previous});
+  assert.equal((await set("bob","classic")).code,"forbidden");
+  assert.equal((await set("kurt","bogus")).code,"bad-request");
+  assert.equal((await set("kurt","small")).delve.dungeonMode,"small");
+  assert.equal((await set("kurt","classic")).code,"stale");
+  g.setDice(6,1,1,6,5,5);
+  const r=await g.call("bob",{op:"delveEnd",id});
+  assert.equal(r.delve.dungeonMode,undefined);
+  assert.equal(g.ch(id).encounter.kind,"Kobolds");
+  assert.equal(g.ch(id).encounter.number,3);
+  assert.equal((await set("kurt","classic","small")).ok,true);
+  assert.equal(g.ch(id).encounter.number,3);
+  assert.equal(g.store.docs.get(g.p.campaign).dungeonMode,"classic");
+  await g.call("kurt",{op:"delveResolve",id});
+  g.setDice(6,1,1,6,5,5);
+  await g.call("bob",{op:"delveEnd",id});
+  assert.equal(g.ch(id).encounter.number,6);
+});
+
+test("M1 · a saved room population survives a campaign mode change",async()=>{
+  const g=await game(),id=await g.make("bob","Brom");
+  await down(g,id);
+  const path=delvePath("c1","fosscraig-1");
+  g.store.docs.get(path).numbers.R2=9;
+  await g.call("kurt",{op:"delveMode",mode:"small",previous:"referee"});
+  for(const x of [4,7])await g.call("bob",{op:"delveMove",id,to:{x,y:1}});
+  g.setDice(1);
+  await g.call("bob",{op:"delveDoor",id,at:{x:8,y:1},act:"force"});
+  await g.call("bob",{op:"delveMove",id,to:{x:9,y:1}});
+  assert.equal(g.ch(id).encounter.number,9);
 });
