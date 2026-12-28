@@ -246,3 +246,13 @@
   body.table.lobby .stage.log-closed { grid-template-columns: minmax(0, 1fr) 58px; }
   body.table.lobby .stage .map-wrap, body.table.lobby .logpanel { height: max(420px, calc(100vh - 80px)); }
 }
+
+/* Expedition records share the sheet, headquarters and map dialog. */
+.trip-log { min-width:0; overflow-wrap:anywhere; line-height:1.4; margin:8px 0; }
+.trip-log small { display:block; font-size:.82rem; }
+.trip-log details { margin:6px 0; border:1px solid #8896a380; border-radius:6px; padding:0 10px; }
+.trip-log summary { cursor:pointer; padding:9px 0; font-weight:600; }
+.trip-log details[open] { padding-bottom:10px; }
+.trip-log b { display:block; margin-top:8px; border-top:1px solid #8896a380; padding-top:6px; }
+#dlgWin:has(#tripReview) { width:min(460px,calc(100vw - 20px)); max-height:calc(100dvh - 30px); }
+#tripReview button { min-height:44px; width:100%; }

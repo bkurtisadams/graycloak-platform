@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.47">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.47">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.47">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.47">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.48">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.48">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.48">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.48">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.47">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.48">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -253,28 +253,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.47";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.47";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.47";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.47";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.47";
+import { esc } from "./ui-text.mjs?v=1.1038.48";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.48";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.48";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.48";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.48";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
-import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.47";
+import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.48";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.47";
-import {openHistory} from "./battle-history.mjs?v=1.1038.47";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.48";
+import {openHistory} from "./battle-history.mjs?v=1.1038.48";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.47";
-import { compareBuild } from "./build-version.mjs?v=1.1038.47";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.47";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.48";
+import { compareBuild } from "./build-version.mjs?v=1.1038.48";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.48";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.47";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.47";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.48";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.48";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.47";
+import * as vg from "./village-ui.mjs?v=1.1038.48";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1864,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.47";
+const BUILD = "v1.1038.48";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.47";
+const SERVER_NEEDED = "v1.1038.48";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2050,7 +2050,8 @@ function prepareTrip(c,uid,message=""){
   dlg.kind="preparation";
   const env=villageEnv(uid), site=world.places[place]??{};
   const people=group.filter(m=>!m.summaryOnly && env.may(m) && m.doing==="town" && m.hp>0);
-  const services=vg.headquarters(env,people,site,message);
+  const logs=people.map(m=>rui.expeditionLog(m)).join("");
+  const services=vg.headquarters(env,people,site,message)+(logs?`<details><summary>Expedition records · Treasure &amp; XP</summary>${logs}</details>`:"");
   openDialog("Settlement headquarters",vg.preparationHtml(report,travel,site,place,
     id=>!!charOf(id) && env.may(charOf(id)),services));
   const panel=$("#expeditionPrep");
@@ -2406,6 +2407,11 @@ function renderHexScene(el, c, uid) {
   const toast = world.error ? `<div class="w-toast bad">${esc(world.error)}</div>` : world.msg ? `<div class="w-toast">${esc(world.msg)}</div>` : "";
   el.innerHTML = `<div class="lcard world hexscene"><div class="w-wrap">${hexMapHtml(c, uid)}</div>${toast}${partyBarHtml(uid, sp, c)}</div>`;
   bindPartyStrip(el); bindPartyBar(el, sp);
+  el.querySelector("#tripReport")?.addEventListener("click",()=>{
+    dlg.kind="returns";
+    openDialog("Return summary",`<div id="tripReview"><button type="button">Back to map</button>${rui.expeditionLog(c,true)}</div>`);
+    $("#tripReview button").onclick=()=>{$("#dlgClose").click();dlg.kind=null;$("#tripReport")?.focus();};
+  });
   const journey=selectedJourney(sp);
   if(journey?.path.length) $("#wHexSvg")?.insertAdjacentHTML("beforeend",routeSvg(journey.path,sp.hex));
   $("#wRecover")?.addEventListener("click",()=>{
@@ -2466,6 +2472,7 @@ function partyBarHtml(uid, sp, c) {
     <div class="pb-day">${actionGuide("road",{...guide,hint:(quiet?result.message+" ":"")+guide.hint+(cost?" · "+cost:"")},
       place+" · "+dayLabel+(cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""))}</div>
     <div class="road-actions action-options" role="group" aria-label="Travel actions">
+      ${sp.outsideDungeon && c?.returnsLog?.length && c.outsideDungeon===sp.outsideDungeon && villageEnv(uid).may(c)?`<button id="tripReport">Return summary<small>${Number(c.returnsLog[0].value)} gp party haul · +${Number(c.returnsLog[0].treasureXp)} treasure XP</small></button>`:""}
       ${multi&&free?`<button id="roadOrder">Party &amp; marching order<small>${["","Single file","Pairs","Three abreast"][sp.abreast??3]}</small></button>`:""}
       ${cue.camp && gear?`<button class="${emphasis("gear")}" id="roadGear">Manage equipment</button>`:""}
       ${shortcut?`<button class="${emphasis("town")}" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}

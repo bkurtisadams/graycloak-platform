@@ -122,3 +122,28 @@ if (typeof process !== "undefined" && process.argv?.[1]) {
   const norm = (p) => decodeURIComponent(p).replace(/\\/g, "/").replace(/^\/(?=[A-Za-z]:)/, "").toLowerCase();
   if (norm(new URL(import.meta.url).pathname) === norm(process.argv[1])) runSelfTests();
 }
+
+// A town rest ends the expedition. Each surface return closes one descent.
+// Only store summaries here, never cargo, hidden magic details or access rights.
+export function beginDescent(ch,place,day,level,names){
+  const last=ch.returnsLog?.[0];
+  const repeat=ch.expedition && last?.number;
+  return {number:(last?.number??0)+(repeat?0:1),descent:repeat?last.descent+1:1,
+    place,dayIn:day,depth:level,levelIn:ch.level,hpIn:ch.hp,xpIn:ch.xp??0,
+    company:names.slice(0,12),fights:0,battleXp:0,retreats:0};
+}
+
+export function recordDescent(ch,next,trip,{day,turns,value=0,pool={},award,fallen=false,returning=[]}){
+  const goods={gem:0,jewelry:0,magic:0};
+  if(!fallen)for(const bag of ch.haul??[])for(const item of bag.items??[]){
+    if(Object.hasOwn(goods,item.kind))goods[item.kind]++;
+  }
+  const record={...trip,day,turns,fallen,returning:returning.slice(0,12),
+    value,partyGp:pool.gp??0,partySp:pool.sp??0,goods,
+    gp:fallen?0:(next.coins?.gp??0)-(ch.coins?.gp??0),
+    sp:fallen?0:(next.coins?.sp??0)-(ch.coins?.sp??0),
+    treasureXp:award?.gained??0,limited:!!(trip.limited||award?.limited),
+    hp:next.hp,maxHp:next.maxHp,level:next.level,xp:next.xp??0};
+  next.returnsLog=[record,...(ch.returnsLog??[])].slice(0,12);
+  next.activeDescent=null;
+}

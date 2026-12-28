@@ -379,6 +379,13 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
           at: now(), day: lastBattle.day, where: ch.where ?? null, turn: ch.under?.turn ?? null,
           encounter: ch.encounter?.kind ?? null, fid
         } } : {}), updatedAt: now() };
+      if(ch.under && ch.activeDescent){
+        const t=ch.activeDescent;
+        const trip={...t,fights:t.fights+1,battleXp:t.battleXp+gained,
+          limited:!!(t.limited||award.limited),retreats:t.retreats+(f.escapeAt||result==="Retreat"?1:0)};
+        if(dead)rules.recovery.recordDescent(ch,next,trip,{day:lastBattle.day,turns:ch.under.turn-1,fallen:true});
+        else next.activeDescent=trip;
+      }
       if(cut){lastBattle.coinShare=cut;creditShare(next,cut);}
       if(!dead && f.escapeAt && lid && ch.under?.lid===lid){
         const {x,y}=f.escapeAt, u=ch.under, trail=u.trail??[];

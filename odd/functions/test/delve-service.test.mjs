@@ -315,12 +315,16 @@ test("a dungeon expedition is a week, charged on going down, and covers every de
   await down(g, brom);
   assert.equal(g.ch(brom).day, 8, "the same expedition: no second week"); assert.ok(told().some((t) => !/takes a week/.test(t)));
   await g.call("bob", { op: "delveLeave", id: brom });
+  assert.deepEqual(g.ch(brom).returnsLog.map(x=>[x.descent,x.value,x.treasureXp]),[[2,0,0],[1,0,0]]);
   // a night at the inn in Langstead ends the expedition
   const home = rules.westmark.PLACES.Langstead, at = rules.westmark.PLACES.Fosscraig;
   g.store.docs.set(g.p.character(brom), { ...g.ch(brom), hex: { q: home.q, r: home.r }, where: "Langstead", doing: "town" });
   const r = await g.call("bob", { op: "rest", id: brom, days: 1 }); assert.equal(r.ok, true, r.error); assert.equal(r.day, 9); assert.ok(!g.ch(brom).expedition);
   g.store.docs.set(g.p.character(brom), { ...g.ch(brom), hex: { q: at.q, r: at.r }, where: "Fosscraig", doing: "road" });
   await down(g, brom); assert.equal(g.ch(brom).day, 16, "a new expedition, a new week");
+  assert.equal(g.ch(brom).activeDescent.number,2);
+  assert.equal(g.ch(brom).activeDescent.descent,1);
+  assert.equal(g.ch(brom).returnsLog.length,2);
 });
 
 test("those who force a door get nothing from surprise; what is behind it can still be surprised (v1.567.00)", async () => {
@@ -471,6 +475,10 @@ test("partial pickup consumes time, survives reload and cannot be replayed",asyn
   g.setDice(4);
   const out=await g.act("delveLeave"), c=g.ch(g.id);
   assert.equal(out.awards[0].gained,84);
+  assert.equal(c.returnsLog[0].treasureXp,84);
+  assert.equal(c.returnsLog[0].gp,32);
+  assert.equal(c.returnsLog[0].sp,20);
+  assert.equal(c.returnsLog[0].level,2);
   assert.equal(c.level,2);
   assert.equal(c.hp,start.hp+3);
   assert.equal(c.coins.gp,start.coins.gp+32);
@@ -480,11 +488,13 @@ test("partial pickup consumes time, survives reload and cannot be replayed",asyn
   assert.ok(!JSON.stringify(c).includes("Potion of Healing"));
   assert.equal((await g.act("delveLeave")).ok,false);
   assert.equal(g.ch(g.id).xp,2083);
+  assert.equal(g.ch(g.id).returnsLog.length,1);
   const back=await down(g,g.id);
   assert.deepEqual(back.delve.parties[0].stock,left);
   assert.ok((await g.take({revision:left.revision,gp:68,sp:180,items:[0]})).ok);
   assert.equal(g.store.docs.get(dungeonPath("c1","fosscraig-1")).stock.R1.treasure,null);
   assert.equal((await g.act("delveLeave")).awards[0].gained,193);
+  assert.deepEqual(g.ch(g.id).returnsLog.map(x=>[x.number,x.descent,x.treasureXp]),[[1,2,193],[1,1,84]]);
   assert.ok(!(await down(g,g.id)).delve.parties[0].stock);
 });
 
@@ -1645,4 +1655,35 @@ test("G2: one torch passes between controlled characters, expires, then search i
     assert.ok((await g.call("bob",{op,id})).ok);
   assert.equal(g.ch(target).delveLight,null);
   assert.match((await g.call("bob",{op:"delveSearch",id})).error,/Light/);
+});
+
+test("G7 keeps the latest 12 descents and never credits an unrecovered pack on death",()=>{
+  const c={name:"Brom",hp:4,maxHp:4,xp:0,level:1,expedition:true,haul:[{items:[{kind:"magic",name:"Secret"}]}]};
+  for(let day=1;day<=13;day++){
+    const t=rules.recovery.beginDescent(c,"Fosscraig",day,1,[c.name]);
+    const next={...c,hp:day===13?0:4};
+    rules.recovery.recordDescent(c,next,t,{day,turns:3,fallen:!next.hp});
+    Object.assign(c,next);
+  }
+  assert.equal(c.returnsLog.length,12);
+  assert.equal(c.returnsLog[0].descent,13);
+  assert.equal(c.returnsLog[0].fallen,true);
+  assert.equal(c.returnsLog[0].goods.magic,0);
+  assert.equal(c.returnsLog[1].goods.magic,1);
+  assert.equal(c.returnsLog.at(-1).descent,2);
+  assert.ok(!JSON.stringify(c.returnsLog).includes("Secret"));
+});
+
+test("G7 saves a partial return for an adventurer already underground before the update",async()=>{
+  const g=await game(),id=await g.make("bob","Brom");
+  await down(g,id);
+  const old={...g.ch(id)};
+  delete old.activeDescent;
+  g.store.docs.set(g.p.character(id),old);
+  const out=await g.call("bob",{op:"delveLeave",id});
+  assert.ok(out.ok,out.error);
+  const record=g.ch(id).returnsLog[0];
+  assert.equal(record.partial,true);
+  assert.equal(record.treasureXp,0);
+  assert.equal(record.xpIn,undefined);
 });

@@ -506,6 +506,15 @@ try {
   await go("delveLeave");
   await publish();
   await scene("wilderness", "#wHexSvg");
+  mark("G7 return summary on desktop and phone");
+  for(const page of [desktop,phone]){
+    await page.locator("#tripReport").click();
+    const report=page.locator("#tripReview");
+    assert.match(await report.innerText(),/deepest level 2/);
+    assert.match(await report.innerText(),/treasure XP/);
+    assert.ok(await report.evaluate(el=>el.scrollWidth<=el.clientWidth));
+    await report.locator("button").click();
+  }
   await desktop.waitForFunction(
     () => document.querySelector(".ps-dock")?.getBoundingClientRect().bottom <= innerHeight,
     null,
@@ -588,12 +597,13 @@ try {
   for (const page of [phone,desktop]) {
     await page.locator("#prepareTrip").click();
     const prep=page.locator("#expeditionPrep");
-    await prep.locator("summary").first().click();
+    assert.ok(await prep.locator(".trip-log").count()>0);
+    await prep.locator("[data-hq] summary").first().click();
     await prep.locator("#hqDays").fill("0");
     assert.ok(await prep.locator("#hqRest").isDisabled());
     await prep.locator("#hqFull").click();
     assert.ok(await prep.locator("#hqRest").isEnabled());
-    await prep.locator("summary").last().click();
+    await prep.locator("[data-hq] summary").last().click();
     await prep.locator("[data-supply=torches]").check();
     assert.match(await prep.locator("#hqQuote").innerText(),/gp left/);
     assert.match(await prep.innerText(),/turns of light/);
@@ -603,7 +613,7 @@ try {
     if(page===desktop){
       await prep.locator("#hqBuy").click();
       await prep.getByText(/bought .*Torches/i).first().waitFor();
-      await prep.locator("summary").first().click();
+      await prep.locator("[data-hq] summary").first().click();
       await prep.locator("#hqRest").click();
       await prep.getByText(/Rested at/i).first().waitFor();
       await prep.locator("[data-prep=close]").click();

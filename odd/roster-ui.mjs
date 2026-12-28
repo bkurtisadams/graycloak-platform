@@ -313,10 +313,10 @@ export function sheetHtml(rs, ch, { tab = "sheet", canEdit, ref, people, me, edi
       <span>Level ${lvl}</span><span>${capped ? "Racial level limit reached" : `<b>${n(Math.max(0,sh.nextXp-xp))} XP</b> to ${esc(sh.nextTitle)} at ${n(sh.nextXp)}`}${sh.xpBonus ? " · " + signed(sh.xpBonus) + "% prime" : ""}</span>
     ${ch.doing==="dead" && (ch.under || ch.hex) ? `<span>Fallen at</span><span>${ch.under ? esc(context.place ?? ch.under.lid)+" · square "+n(ch.under.x)+", "+n(ch.under.y) : "Hex "+n(ch.hex.q)+", "+n(ch.hex.r)} · check packs from a living companion’s Gear tab.</span>` : ""}
     ${ch.lastBattle ? `<span>Last battle</span><span>${esc(ch.lastBattle.title)} · ${esc(ch.lastBattle.result)} · +${n(ch.lastBattle.xp)} XP${ch.lastBattle.lost ? " · levels lost "+n(ch.lastBattle.lost) : ""}${ch.lastBattle.broken ? " · weapon broken" : ""}</span>` : ""}
-    ${ch.lastRecovery ? `<span>Last haul</span><span>Day ${ch.lastRecovery.day} · party recovered ${n(ch.lastRecovery.value)} gp in value · +${n(ch.lastRecovery.gained)} XP${ch.lastRecovery.limited ? " (expedition cap)" : ""}${ch.lastRecovery.up ? ` · advanced to level ${ch.lastRecovery.level} (+${ch.lastRecovery.increase} HP)` : ""}</span>` : ""}
+    ${!ch.returnsLog?.length && ch.lastRecovery ? `<span>Last haul</span><span>Day ${ch.lastRecovery.day} · party recovered ${n(ch.lastRecovery.value)} gp in value · +${n(ch.lastRecovery.gained)} XP${ch.lastRecovery.limited ? " (expedition cap)" : ""}${ch.lastRecovery.up ? ` · advanced to level ${ch.lastRecovery.level} (+${ch.lastRecovery.increase} HP)` : ""}</span>` : ""}
       ${ch.haul?.length ? `<span>Unrecovered</span><span>${n(ch.haul.reduce((a,b)=>a+inventoryWeight(b),0))} gp-wt · XP on exit</span>` : ""}
       <span>Languages</span><span>${esc(sh.languages.map(langName).join(", "))}</span>
-    </div>`;
+    </div>${expeditionLog(ch)}`;
 }
 
 /** Chargen for a rolled character the viewer may finish. */
@@ -459,3 +459,32 @@ export const ROSTER_CSS = `
 .rs-danger { margin-top: 14px; padding-top: 8px; border-top: 1px solid #e5e9ef; }
 .fw-sub { font-size: 12px; color: #c9d2dd; font-weight: 400; margin-left: 6px; }
 `;
+
+// Reopening a return is a local read. In particular, never re-run settlement.
+export function expeditionLog(ch,expand=false){
+  const records=ch.returnsLog??[];
+  if(!records.length)return "";
+  return `<section class="trip-log"><strong>${esc(ch.name)} · Expedition records</strong>
+    <small>Latest ${records.length} of up to 12 descents · awards already applied</small>
+    ${records.map((r,i)=>{
+      const delta=r.partial?0:r.xp-r.xpIn-r.battleXp-r.treasureXp;
+      const label=r.partial?"Partial record":"Expedition "+n(r.number)+" · descent "+n(r.descent);
+      return `<details ${expand&&!i?"open":""}>
+        <summary>Day ${n(r.day)} · ${esc(r.place)} · ${r.fallen?"Fallen":"Returned"}<small>${label}</small></summary>
+        <div>${r.partial?"Entry predates records":"Entered day "+n(r.dayIn)+" · deepest level "+n(r.depth)} · ${n(r.turns)} completed turns</div>
+        ${r.company?`<div>Entered with · ${esc(r.company.join(", "))}</div>`:""}
+        ${r.fallen?"<b>Fell underground · no surface recovery</b>":`
+          <div>Returned · ${esc(r.returning.join(", "))}</div>
+          <b>Party haul · ${n(r.value)} gp in value</b>
+          <div>Coins recovered · ${n(r.partyGp)} gp · ${n(r.partySp)} sp</div>
+          <div>${esc(ch.name)} received · ${n(r.gp)} gp · ${n(r.sp)} sp</div>
+          <div>Gems ${n(r.goods.gem)} · Jewelry ${n(r.goods.jewelry)} · Magic items ${n(r.goods.magic)}</div>`}
+        <b>XP review</b>
+        ${r.partial?"":`<div>${n(r.fights)} fights · ${n(r.retreats)} retreats · +${n(r.battleXp)} battle XP</div>`}
+        <div>+${n(r.treasureXp)} treasure XP${r.limited?" · expedition cap applied":""}</div>
+        ${delta?`<div>Other XP changes · ${n(delta)}</div>`:""}
+        <div>XP ${r.partial?"":n(r.xpIn)+" → "}${n(r.xp)} · Level ${!r.partial&&r.level!==r.levelIn?n(r.levelIn)+" → ":""}${n(r.level)}</div>
+        <div>HP ${r.partial?"":n(r.hpIn)+" → "}${n(r.hp)}/${n(r.maxHp)}</div>
+      </details>`;
+    }).join("")}</section>`;
+}

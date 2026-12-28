@@ -216,7 +216,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       // on going down, and the one week covers every descent until the character next rests in town.
       const d0 = camp.day ?? 1, fresh = pt.members.filter((m) => !m.expedition), dayAfter = (m) => (m.day ?? d0) + (m.expedition ? 0 : U_WEEK);
       const told = fresh.length ? ` The expedition takes a week${fresh.length < pt.members.length ? ` (${names(fresh)})` : ""}: it is day ${Math.max(...pt.members.map(dayAfter))}.` : "";
-      for (const m of pt.members) put(m.id, { ...m, delveLight:null, restDays: 0, under: st, doing: "dungeon", where: L.name, encounter: null, day: dayAfter(m), expedition: true });
+      for (const m of pt.members) put(m.id, { ...m, delveLight:null, restDays: 0, under: st, doing: "dungeon", where: L.name, encounter: null, day: dayAfter(m), expedition: true,
+        activeDescent:rules.recovery.beginDescent(m,info.place,dayAfter(m),info.level,pt.members.map(x=>x.name)) });
       save(); say(`${names(pt.members)} went down the stairs into ${L.name}.${told}`, null, "travel", { journalDay: Math.max(d0, ...pt.members.map(dayAfter)), arrive: L.name, owners: owners(pt.members) });
       return done();
     }
@@ -739,7 +740,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       if(!existing)tx.set(mapPath,clean(dest));
       save();
       tx.set(exploration,clean({...explored,updatedAt:now()}));
-      for(const m of pt.members)put(m.id,{...m,where:dest.name,under:next});
+      for(const m of pt.members)put(m.id,{...m,where:dest.name,under:next,
+        ...(m.activeDescent?{activeDescent:{...m.activeDescent,depth:Math.max(m.activeDescent.depth,DUNGEONS[target].level)}}:{})});
       const text=who+" "+(down?"descended":"ascended")+" from "+L.name+" to "+dest.name+".";
       say(text,null,"travel");
       return {ok:true,lid:target,text};
@@ -775,6 +777,10 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
           awards.push({...receipt,id:m.id,name:m.name});
           Object.assign(next,award.fields,{coins,valuables,haul:[],lastRecovery:receipt});
         }
+        // Legacy saves may start below ground with no entry snapshot.
+        const trip=m.activeDescent??{place:info.place,partial:true};
+        rules.recovery.recordDescent(m,next,trip,{day,turns:st.turn-1,value,pool,
+          award:bags.length?next.lastRecovery:null,returning:pt.members.map(x=>x.name)});
         put(m.id,next);
       }
       const text = awards.length ? "Recovered "+value+" gp in value. "+awards.map(a=>a.name+" +"+a.gained+" XP"+(a.coinShare?" · "+describeCut(a.coinShare):"")+
