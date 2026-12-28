@@ -18,6 +18,8 @@
  * Book II specials: energy drain, ghoul paralysis, petrifying touch, poison,
  * swallowing, troll and vampire regeneration, breath, gaze.
  */
+import { resolveMassMelee, typeById } from "./mass-combat.mjs";
+import { TROOPS } from "./men-at-arms.mjs";
 import { MONSTERS } from "./monsters.mjs";
 import { monsterAttackProfile, monsterAttackDice } from "./monster-attacks.mjs";
 import { fightingCapabilityFor } from "./fighting-capability.mjs";
@@ -323,6 +325,40 @@ export function resolveMeleeRound(state, rng) {
     if (t.invulnerable) { note(`${f.name} strikes the sleeping ${t.name}, who is invulnerable (GM) and unharmed.`); continue; }
     slain.add(tid); add(tid, start.get(tid)); hit(f, t, start.get(tid));
     cards.push({ title: [{ fig: f.id }, { text: " slays the sleeping " }, { fig: t.id }], items: [{ text: "A sleeping figure is killed outright, one per attacker per round (Kurt's ruling)." }] });
+  }
+
+  // Large battles: group mutually engaged rank-and-file by troop type.
+  // The ordinary targeting checks above still govern frontage. Heroes, flanking
+  // attacks, special monsters and individual duels keep their normal exchanges.
+  if(state.force?.total>=20){
+    const groups=new Map();
+    for(const [id,target] of legal){
+      const a=byId(id), b=byId(target);
+      if(a.side!=="A" || !a.hiredBy || a.charId || b.side!=="B" || legal.get(target)!==id ||
+         !["goblin","kobold","orc","hobgoblin","gnoll","dwarf","elf","gnome","bandit","brigand","nomad","pirate","buccaneer"].includes(b.monsterKey) ||
+         [a,b].some(f=>f.invulnerable || f.charmed || f.stance==="parry" || helpless(f))) continue;
+      const type=TROOPS[a.troop]?.chainmail, cm=mon(b)?.attack.chainmail;
+      if(!typeById(type)||!typeById(cm?.attacksAs)||!typeById(cm?.defendsAs)||
+         cm.attackFigures!==1 || cm.defenseFigures!==1) continue;
+      const key=a.troop+":"+b.monsterKey;
+      if(!groups.has(key)) groups.set(key,{type,cm,pairs:[]});
+      groups.get(key).pairs.push([a,b]);
+    }
+    let used=false;
+    for(const {pairs,type,cm} of groups.values()){
+      const count=pairs.length;
+      if(count<2) continue;
+      const r=resolveMassMelee({attacker:{type,count},defender:{type:cm.attacksAs,defendType:cm.defendsAs,count},rng});
+      if(!used) state.force.massRounds++;
+      used=true;
+      pairs.forEach(([a,b],i)=>{
+        done.add(a.id); done.add(b.id);
+        recordContact(state.contacts,a.id,b.id,state.round);
+        if(i<r.attacker.casualties){add(a.id,a.hp);hit(b,a,a.hp);}
+        if(i<r.defender.casualties){add(b.id,b.hp);hit(a,b,b.hp);}
+      });
+      note(`Chainmail mass melee · ${count} ${TROOPS[pairs[0][0].troop].name} vs ${count} ${mon(pairs[0][1]).name} · ${r.attacker.casualties} hired troops and ${r.defender.casualties} enemies fell.`);
+    }
   }
 
   for (const [fid, tid] of legal) {

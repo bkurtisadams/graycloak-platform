@@ -71,7 +71,7 @@ export function figureFor(state, who, f) {
 export const PLAYER_COLOURS = Object.freeze(["#6d28d9", "#0f766e", "#c2410c", "#be185d", "#15803d", "#1d4ed8", "#a16207", "#475569"]);
 export const REFEREE_COLOUR = "#1f2b38";
 
-export const PUBLIC_STATE_KEYS = Object.freeze(["terrain", "phase", "round", "step", "firstSide", "init", "winner", "width", "height", "scale", "meleeBegun", "rev", "control", "people", "callers"]);
+export const PUBLIC_STATE_KEYS = Object.freeze(["force", "terrain", "phase", "round", "step", "firstSide", "init", "winner", "width", "height", "scale", "meleeBegun", "rev", "control", "people", "callers"]);
 const wallsOut = (walls) => (walls ?? []).map((row) => (typeof row === "string" ? row : row.map((w) => (w ? "#" : ".")).join("")));
 
 /** The fight as this viewer sees it: plain JSON, Firestore-safe. */
@@ -128,7 +128,7 @@ export function mayAct(state, who, action) {
 
 /* ------------------------------------------------------------------ events */
 
-export const PUBLIC_EVENTS = Object.freeze(["pursuit", "door-roll", "round", "initiative", "election", "step-skipped", "moved", "charge", "volley", "down", "over", "missiles", "melee", "talk", "draw-weapon", "ready", "unready", "orders-open", "step-back", "forced", "undo", "undo-move", "loot", "caller", "colour"]);
+export const PUBLIC_EVENTS = Object.freeze(["reinforcements", "pursuit", "door-roll", "round", "initiative", "election", "step-skipped", "moved", "charge", "volley", "down", "over", "missiles", "melee", "talk", "draw-weapon", "ready", "unready", "orders-open", "step-back", "forced", "undo", "undo-move", "loot", "caller", "colour"]);
 export const OWNER_EVENTS = Object.freeze(["charge-mode", "orders", "order-lapsed"]);
 export const REFEREE_EVENTS = Object.freeze(["opened", "behaviour", "morale-exempt", "gm", "leader"]);
 export const REDACTED_EVENTS = Object.freeze(["morale"]);

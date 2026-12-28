@@ -393,11 +393,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     // some of them with no room to stand (a small room, a narrow passage): the fight opens with those that fit, and says so
     let crowd = "";
     const toBlows = (state, e) => {
-      const m = monsterOf({ key: e.monsterKey, name: e.kind }), n = Math.max(0, Math.min(40, Math.trunc(Number(e.number)) || 0));
+      const m = monsterOf({ key: e.monsterKey, name: e.kind }), n = Math.max(0, Math.min(rules.reserves.FRONT, Math.trunc(Number(e.number)) || 0));
       const fighters = marching(pt.members).filter((c) => (c.hp ?? 1) > 0);
       // v1.581.00: a man of a class and level fights as a character of that class; casters also use their prepared combat spells
       const man = m ? null : npcOf({ name: e.kind });
-      const specs=man ? e.escort ?? Array.from({length:n},(_,i)=>({...man,name:n>1 ? oneOf(e.kind)+" "+(i+1) : oneOf(e.kind)})) : [];
+      const specs=man ? e.escort ?? Array.from({length:e.number},(_,i)=>({...man,name:e.number>1 ? oneOf(e.kind)+" "+(i+1) : oneOf(e.kind)})) : [];
       const men2=specs.map(spec=>W.classedNpc(spec,{roll:rollDie,hitDiceFor:rules.hitDiceFor,name:spec.name}));
       why = !openFightIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
       if (why) return null;
@@ -439,7 +439,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         restoreDefenders({wounds:{band:old.wounds}},"band",figures);
       }
       const stood = figures.filter((f) => f.side === "B").length, left = fighters.filter((_, i) => !lay.party[i]).map((c) => c.name), back = men.filter((_, i) => !lay.party[fighters.length + i]).length;
-      crowd = `${stood < n ? ` Only ${stood} of the ${n} in the ${groupName(e.kind,e.escort)} have room to come at the party; the other ${n - stood} hang back, and the referee may bring them on.` : ""}${left.length ? ` ${left.join(", ")} had no room to stand and must be placed.` : ""}${back ? ` ${back} of the ${men.length} men-at-arms had no room to stand and wait to be placed.` : ""}`;
+      const waitingRanks=men2.slice(stood).map((rec,i)=>({
+        ...roster.toFigure(rec,{id:0,side:"B"}),charId:null,npc:true,magic:rec.magic,
+        ...(specs[i+stood].role?{escortRole:specs[i+stood].role}:{}),
+        ...(specs[i+stood].cls==="fighter"?{}:{hostileCaster:true,remembered:prepare(specs[i+stood])})
+      }));
+      const reserveWounds=(e.room?doc.wounds?.[e.room]:doc.roam?.[e.returning]?.wounds)?.slice(stood)??[];
+      crowd = `${stood < e.number ? ` Only ${stood} of the ${e.number} in the ${groupName(e.kind,e.escort)} have room to come at the party; ${e.number - stood} wait in reserve to reinforce as space opens.` : ""}${left.length ? ` ${left.join(", ")} had no room to stand and must be placed.` : ""}${back ? ` ${back} of the ${men.length} men-at-arms had no room to stand and wait to be placed.` : ""}`;
       if(e.detection && e.surprise && !e.parleyed && !e.choice){
         const side=e.surprise==="party"?"B":"A";
         const blocked=figures.filter(f=>f.side==="A" && e.forcers?.includes(f.charId)).map(f=>f.id);
@@ -453,9 +459,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         return [f.id, owner && !isReferee(camp, owner) ? owner : "referee"];
       }));
       const fid = `delve-${now().toString(36)}-${rollDie(1000000).toString(36)}`;
-      const r = openFightIn(tx, { cid, fid, title: `${groupName(e.kind,e.escort)} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, ...(e.escort?{escort:e.escort}:{}), room: e.room ?? null, ...(e.room?{}:{origin:D.key(state.x,state.y),
-          returning:e.returning??null, kind:e.kind, monsterKey:m?.key??e.monsterKey??null, ...(m?.key==="hydra"?{heads:headsOf(e)}:{}), number:e.number }) } },
-        state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
+      const r = openFightIn(tx, { cid, fid, title: `${groupName(e.kind,e.escort)} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, ...(!e.room || e.number>stood || e.number>=20 ? {number:e.number}:{}), ...(e.escort?{escort:e.escort}:{}), room: e.room ?? null, ...(e.room?{}:{origin:D.key(state.x,state.y),
+          returning:e.returning??null, kind:e.kind, monsterKey:m?.key??e.monsterKey??null, ...(m?.key==="hydra"?{heads:headsOf(e)}:{}) }) } },
+        state: { figures, ...(waitingRanks.length?{waitingRanks}:{}), ...(reserveWounds.length?{reserveWounds}:{}), nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
       if (!r.ok) { why = r.error ?? "the fight couldn't be opened"; return null; }
       tx.set(`oddCampaigns/${cid}`, clean({ ...camp, live: { fid, at: now() } }));
       const armed = figures.filter((f) => f.npc && f.magic?.length);

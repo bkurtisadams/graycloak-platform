@@ -55,7 +55,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
   // Compute options from the authoritative board. No client-supplied IDs,
   // casualty counts or elapsed rounds are accepted for this party decision.
   function aftermath(state, header) {
-    if (!header?.auto || !header.delve?.room || state.phase !== "fight" ||
+    if (state.force?.reserve || !header?.auto || !header.delve?.room || state.phase !== "fight" ||
         !["elect","move-A","orders"].includes(state.step)) return null;
     const { present, active, helpless, adjacent } = rules.board;
     if (state.figures.some(f => (f.origSide && f.origSide !== f.side) ||
@@ -155,6 +155,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     if ((data?.rules ?? null) !== RULES) return refuse("rules", `the page runs rules ${data.rules ?? "unknown"}, the server ${RULES}: reload the page`);
     let state;
     try { state = fightStore.fromStored(fight); } catch (e) { return refuse("bad-request", e.message); }
+    delete state.force; delete state.entry; delete state.waitingRanks; delete state.reserveWounds;
     const ids = new Set((state.figures ?? []).map((f) => String(f.id)));
     for (const [k, v] of Object.entries(control)) if (!ids.has(String(k)) || typeof v !== "string" || !v || v.length > 128) return refuse("bad-request", `control for figure ${k} is not valid`);
     state.control = { ...control };
@@ -230,6 +231,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const wrong = fightStart.setupProblems(state);
     if (wrong.length) return refuse("bad-request", wrong.join("; "));
     const { rng, event: opened } = fightStart.openFight(state, newSeed());
+    rules.reserves.muster(state,extra.wild?.number??extra.delve?.number);
     if(extra.delve && state.terrain?.opening) rules.fightRunner.openSurprise(state);
     const events = [opened, { type: "round", round: state.round ?? 0 }, ...session.advance(state, rng)];
     const p = fightPaths(cid, fid);
@@ -322,6 +324,8 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         tx.set(path,clean({...doc,roam,updatedAt:now()}));
       }
     }
+    if(header.wild && state.force) remaining=state.force.reserve+state.force.stoodDown+
+      state.figures.filter(f=>(f.origSide??f.side)==="B" && !down(f) && !f.bound).length;
     const gpOf = (coins) => rules.coinsToGp(coins ?? {});
     const treasureValue = Math.max(0, chars.reduce((s, { f, ch }) => s + gpOf(f.remains?.coins ?? f.inv?.coins ?? ch.coins) - gpOf(ch.coins), 0));
     const survivors = chars.filter(({f})=>!down(f));
@@ -335,7 +339,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const surrendered = survivors.length && survivors.every(({f})=>f.status==="surrendered");
     const result = !survivors.length && chars.length ? "Party lost" : escaped ? "Retreat" :
       surrendered ? "Surrender" : state.phase !== "over" ? "Withdrawn" :
-      state.disposition==="leave" ? "Left defenders in place" : state.disposition==="bind" ? "Prisoners bound" : state.winner === "A" ? "Victory" : state.winner === "B" ? "Defeat" : "Draw";
+      state.disposition==="leave" ? "Left defenders in place" : state.disposition==="bind" ? "Prisoners bound" : state.winner === "A" && state.force?.stoodDown ? "Field held" : state.winner === "A" ? "Victory" : state.winner === "B" ? "Defeat" : "Draw";
     const settled = rules.settleEncounter({ monsters, treasureValue, members: survivors.filter(({f})=>!f.escapeAt).map(({ f, ch }) => ({ id: f.charId, level: drainedRecord(rules,ch,f).level ?? 1, fought: true, lootCut: 1, hireling: !!ch.retainer })), mode: "individual" });
     const title = header.title || "the fight", out = [], lines = [];
     // hired men who stood in the fight (v1.575.00): the dead come off their master's roll; if he fell, the rest leave his service
@@ -393,7 +397,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       out.push({ id: f.charId, name: ch.name, hp, maxHp, xp: gained, dead, lost, ...(cut?{coinShare:cut}:{}), ...(advance || lost ? { level } : {}) });
       lines.push(`${ch.name}: ${dead ? "slain" : `hp ${hp}/${maxHp}`}${!dead && ["fled","withdrew","surrendered"].includes(f.status) ? ", "+f.status : ""}${advance ? `, advanced to level ${level}` : ""}${lost ? `, lost ${lost} level(s)` : ""}${f.weaponBroken ? ", weapon broken" : ""}${lastBattle.spent ? `, ${lastBattle.spent} spell(s) spent` : ""}${gained ? `, +${gained} xp` : ""}${cut?", "+describeCut(cut):""}${fell ? `, ${fell} of his men-at-arms slain` : ""}${dead && ch.troops && M?.countOf(ch.troops) > fell ? ", and his men-at-arms leave his service" : ""}`);
     }
-    tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out, result, remaining,
+    tx.set(p.fight, clean({ ...header, settled: { at: now(), by: uid, awards: out, result, remaining, ...(state.force?{force:state.force}:{}),
       day:Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1)),
       note:successfulEscape?[explanation,"Next rest takes 2 turns"].filter(Boolean).join(" · "):"" } }));
     // the lobby chat hears how it ended
@@ -402,7 +406,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     // a fight with no roster characters in it changed nobody: only the referee's chat hears of it
     const headline=successfulEscape ? (chars.length===survivors.length?"Successful escape":"Escape with casualties") : result;
     const escapeInfo=successfulEscape ? " · "+[explanation,"Next rest takes 2 turns"].filter(Boolean).join(", ") : "";
-    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${headline} · round ${state.round ?? 0}${escapeInfo}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
+    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${headline} · round ${state.round ?? 0}${escapeInfo}${state.force?` · ${state.force.total} opposed · ${state.force.arrivals} reinforced · ${remaining} survivors`:""}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
     for (const r of ["referee", ...(lines.length ? members : [])]) tx.set(`oddCampaigns/${cid}/chat/${r}/entries/${id}`, entry);
     // Close only this fight in the same transaction as its rewards.
     if (camp?.live?.fid === fid) tx.set(p.campaign, clean({ ...camp, live: null }));

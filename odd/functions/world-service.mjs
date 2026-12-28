@@ -68,7 +68,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.39";
+export const SERVER_BUILD = "v1.1038.40";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -826,6 +826,8 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       // the encounter prompt (pass 9, approved board 11): the party's choice, the dice, the referee's say
       if (op === "evade" || op === "stand" || op === "parley" || op === "adjust" || op === "resolve") {
         const met = party.members.filter((c) => c.doing === "encounter");
+        if(camp.live?.fid && met.some(c=>c.encounter?.fid===camp.live.fid))
+          return refuse("bad-request","The fight is on already. Settle or cancel it first.");
         if (op === "resolve") {
           if (!ref) return refuse("forbidden", "only the referee resolves an encounter");
           for (const ch of met) put(ch.id, { ...ch, doing: "road", encounter: null });
@@ -841,7 +843,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         // Kurt (22 Nov 2026): the game runs a meeting's fight itself; outdoors too (6 Dec 2026). An open field, 1" = 10 yards,
         // three cells to the inch; the party on the west, the band the sighting distance east. Returns { fid, why, crowd }.
         const toBlows = (enc, location=hexOf(met[0]), place=met[0].where) => {
-          const FW = rules.delve?.FIGHT_W ?? 54, FH = rules.delve?.FIGHT_H ?? 30, MAXB = 60;
+          const FW = rules.delve?.FIGHT_W ?? 54, FH = rules.delve?.FIGHT_H ?? 30, MAXB = rules.reserves.FRONT;
           const fighters = marching(met).filter((c) => (c.hp ?? 1) > 0), m = enc.band ? null : monsterOf(enc.kind, enc.monsterKey);
           // a meeting from before its kind had a record (no number rolled): Book II's No. Appearing now
           const na = m && enc.number == null ? W.outdoorNumber(enc.kind,m,rollDie) : null;
@@ -875,11 +877,11 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           else for (let i = 0; i < n; i++) { const at = stand(m.size ?? 1, eastCols, 4); if (!at) break; figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, ...(heads?{heads,hp:heads*6,maxHp:heads*6,hpSet:true}:{}), name: heads?`${heads}-headed Hydra ${i+1}`:`${m.name} ${i + 1}`, ac: m.ac, size: m.size ?? 1, stance: "attack", target: null, action: "melee", ...at, placed: true }); stood++; }
           if (!stood) return { fid: null, why: "there is no room to stand them on the field", crowd: "", got };
           const total = enc.band ? 1 + (enc.band.men?.length ?? 0) : rolled;
-          const crowd = stood < total ? ` ${stood} of the ${total} ${enc.kind} come at the party; the rest hang back, and the referee may bring them on.` : "";
+          const crowd = stood < total ? ` ${stood} of the ${total} ${enc.kind} come at the party; ${total-stood} wait in reserve and reinforce before initiative as space opens.` : "";
           const ownerOf = new Map(fighters.map((c) => [c.id, c.owner]));
           const control = Object.fromEntries(figures.map((f) => { if (f.side === "B") return [f.id, "game"]; const owner = ownerOf.get(f.charId ?? f.hiredBy) ?? fighters[0].owner; return [f.id, owner && !isReferee(camp, owner) ? owner : "referee"]; }));
           const fid = `wild-${now().toString(36)}-${rollDie(1000000).toString(36)}`;
-          const r = fights.openIn(tx, { cid, fid, title: `${enc.kind} \u00b7 day ${enc.day ?? camp.day ?? 1} \u00b7 ${place ?? "the road"}`, uid, camp, control, extra: { wild: { hex: location } },
+          const r = fights.openIn(tx, { cid, fid, title: `${enc.kind} \u00b7 day ${enc.day ?? camp.day ?? 1} \u00b7 ${place ?? "the road"}`, uid, camp, control, extra: { wild: { hex: location, number:total } },
             state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: FW, height: FH, walls, chests: [], outdoors: true } });
           if (!r.ok) return { fid: null, why: r.error ?? "the fight couldn't be opened", crowd: "", got };
           tx.set(p.campaign, clean({ ...stored, live: { fid, at: now() } }));

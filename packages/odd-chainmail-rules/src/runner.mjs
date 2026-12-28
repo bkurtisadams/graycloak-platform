@@ -32,6 +32,7 @@
  * width, height, walls, chests[], leader {A,B}, moraleChecked[],
  * fearChecked[], leaderLostDone {A,B}, lairNoted[].
  */
+import { reinforce, standDown } from "./reserves.mjs";
 import { rollInitiative, electFirstMover, opponent } from "./turn-sequence.mjs";
 import { alive, present, active, distIn, isTrapped, GONE } from "./board.mjs";
 import { MONSTERS, moraleDiceBonus, fearRadius } from "./monsters.mjs";
@@ -229,6 +230,11 @@ function applyStep(state, action, rng) {
     case "begin-round": {
       if (state.step !== Step.INIT) return fail(`not at the start of a round (step ${state.step})`);
       state.round = (state.round ?? 0) + 1;
+      if(state.force?.reserve){
+        reinforce(state,rng,events);
+        checkOver(state,events);
+        if(state.phase==="over") return {ok:true,events};
+      }
       for (const f of state.figures) {
         f.moved = 0; f.secondTarget = null; f.charging = false;
         if (f.status === "paralyzed" && state.round >= (f.paralyzedUntil ?? 0)) f.status = null;
@@ -420,7 +426,7 @@ export function checkOver(state, events = []) {
   for (const f of state.figures) if (f.target != null && !present(state.figures.find((e) => e.id === f.target) ?? {})) f.target = null;
   const trollDown = (f) => f.monsterKey === "troll" && !alive(f) && !f.burned && f.firstHitRound != null && !GONE.includes(f.status);
   const up = (s) => state.figures.some((f) => f.side === s && (present(f) || trollDown(f)));
-  const aUp = up("A"), bUp = up("B");
+  const aUp = up("A"), bUp = up("B") || !!state.force?.reserve;
   if (state.phase === "fight" && (!aUp || !bUp)) {
     const gotAway=!aUp && state.figures.some(f=>f.charId && f.escapeAt && alive(f));
     state.phase = "over"; state.winner = gotAway ? "escape" : aUp ? "A" : bUp ? "B" : "none";
@@ -532,6 +538,8 @@ export function moralePass(state, rng) {
       out.push({ type: "morale", reason: "casualties", side, monsterKey: u.monsterKey, name: u.name, plural: u.plural, sideKilled, sideTotal: sideFigs.length, killed, unitTotal: figs.length, row: line.row, scoreToRemain: line.scoreToRemain, bond, roll: rollOf(res.roll), needed: res.needed, holds: res.holds, outcome: res.outcome });
     }
   }
+  if(state.force?.reserve && out.some(e=>e.type==="morale" && e.side==="B" && !e.holds) &&
+     !state.figures.some(f=>f.side==="B" && present(f))) standDown(state,out,"rout");
   state.fearChecked = [...fearChecked]; state.moraleChecked = [...moraleChecked]; state.lairNoted = [...lairNoted];
   return out;
 }

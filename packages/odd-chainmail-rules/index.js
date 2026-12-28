@@ -21,6 +21,7 @@ export * from "./src/grapple.mjs";
 export * from "./src/hit-dice.mjs";
 export * from "./src/jousting.mjs";
 export * from "./src/mass-combat.mjs";
+export * as reserves from "./src/reserves.mjs";
 export * from "./src/monster-attacks.mjs";
 export * from "./src/monsters.mjs";
 export * from "./src/mounted-combat.mjs";

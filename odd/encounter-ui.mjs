@@ -1,8 +1,8 @@
-import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.39";
+import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.40";
 // Encounter templates receive a snapshot of the current role, party and payment options.
 // Commands and network updates stay with the owning scene.
-import { wilderness as wl, roster as rs, underworld as uw } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.39";
+import { wilderness as wl, reserves, roster as rs, underworld as uw } from "../packages/odd-chainmail-rules/index.js";
+import { esc } from "./ui-text.mjs?v=1.1038.40";
 
 const aboutN = (n) => (n == null ? "unknown" : n === 1 ? "one" : n <= 3 ? `${n}` : n <= 6 ? "a handful" : n <= 12 ? "about a dozen" : n <= 25 ? "about a score" : n <= 60 ? "two or three score" : n <= 150 ? "a hundred or more" : "hundreds");
 export function encounterFacts(e) {
@@ -22,7 +22,7 @@ function passageHtml(e, payer, disabled, below=false) {
 export function encounterPromptHtml(c, hex, {group, player, liveFight, busy, error, payer}) {
   const e = c.encounter ?? {};
   const party = group?.members.filter(m=>m.doing==="encounter") ?? [c];
-  const head = `${error ? `<div role="alert">${esc(error)}</div>` : ""}<h3>At day's end: ${esc(e.band ? `a ${e.kind} and his men` : e.kind ?? "something")} <small>${esc(e.type ?? "")} \u00b7 ${esc(e.terrain ?? hex.t)} \u00b7 day ${e.day ?? c.day}</small></h3>${encounterFacts(e)}${e.band ? `<div class="note">A ${esc(rs.CLASS_LABEL[e.band.leader.cls] ?? "")} of rank with ${e.band.men.length} armed men${e.band.mounted ? " on horseback" : ""}.</div>` : ""}`;
+  const head = `${error ? `<div role="alert">${esc(error)}</div>` : ""}<h3>At day's end: ${esc(e.band ? `a ${e.kind} and his men` : e.kind ?? "something")} <small>${esc(e.type ?? "")} \u00b7 ${esc(e.terrain ?? hex.t)} \u00b7 day ${e.day ?? c.day}</small></h3>${encounterFacts(e)}${e.number>reserves.FRONT?`<p class="note"><b>Large force.</b> Up to ${reserves.FRONT} can deploy first. Reserves join before initiative as space opens. Hired troops fighting in ranks may use Chainmail mass melee.</p>`:""}${e.band ? `<div class="note">A ${esc(rs.CLASS_LABEL[e.band.leader.cls] ?? "")} of rank with ${e.band.men.length} armed men${e.band.mounted ? " on horseback" : ""}.</div>` : ""}`;
   const reacted = e.reaction ? ` Reaction: <b>${esc(e.reaction.result ?? "")}</b>${e.reaction.total != null ? ` (${e.reaction.total})` : e.reaction.why ? ` (${esc(e.reaction.why)})` : ""}.` : "";
   const cannot = !group?.walks;
   if (e.choice) {

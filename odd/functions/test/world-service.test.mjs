@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import * as rules from "../../../packages/odd-chainmail-rules/index.js";
 import { createCharacterService } from "../character-service.mjs";
 import { createWorldService, worldPaths } from "../world-service.mjs";
-import { createFightService } from "../fight-service.mjs";
+import { createFightService, fightPaths } from "../fight-service.mjs";
 
 function memoryStore() {
   const docs = new Map(), copy = (v) => structuredClone(v);
@@ -36,7 +36,7 @@ function game({ dice = [], withFights = false } = {}) {
   const rcall = (uid, data) => roster.handle({ uid, data: { cid: "c1", ...data } });
   const call = (uid, data) => world.handle({ uid, data: { cid: "c1", ...data } });
   const setDice = (...v) => { dice = v; i = 0; };
-  return { store, call, rcall, setDice, p: worldPaths("c1") };
+  return { store, fights, call, rcall, setDice, p: worldPaths("c1") };
 }
 async function brom(g, uid = "bob", name = "Brom") {
   const id = (await g.rcall(uid, { op: "roll" })).character.id;
@@ -925,4 +925,95 @@ test("M6 · Book II giant frequencies and repeated printed rows",()=>{
     const types=Array.from({length:8},(_,i)=>W.wanderingMonster(terrain,n=>n===8?i+1:1).type);
     assert.equal(types.filter(x=>x===type).length,count);
   }
+});
+
+test("M7 · 180 goblins survive reload, reinforce in waves, and cannot award early victory",async()=>{
+  const g=game({withFights:true}),id=await brom(g);
+  await walkDay(g,"bob",id,{dir:"NE"},[6],MEET);
+  const r=await g.call("bob",{op:"stand",id});
+  assert.ok(r.fid,r.error);
+  const path=`oddCampaigns/c1/fights/${r.fid}/server/state`;
+  const {fromStored,toStored,rngOf}=rules.fightStore;
+  const s=fromStored(g.store.docs.get(path));
+  assert.equal(s.force.total,180);
+  assert.equal(s.force.reserve,156);
+  const view=rules.fightView.viewFor(s,{uid:"bob"});
+  assert.equal(view.force.reserve,156);
+  assert.equal(view.entry,undefined);
+  const exit=fromStored(toStored(s));
+  exit.figures[0].hp=0;
+  rules.fightRunner.checkOver(exit);
+  assert.equal(exit.winner,"B");
+  const deploy=st=>{
+    st.step="init";
+    const r=rules.fightRunner.apply(st,{type:"begin-round"},rngOf(st));
+    assert.ok(r.ok,r.error);
+    return r.events.find(e=>e.type==="reinforcements");
+  };
+  while(s.force.reserve){
+    for(const b of s.figures.filter(f=>f.side==="B")) b.hp=0;
+    rules.fightRunner.checkOver(s);
+    assert.equal(s.phase,"fight");
+    const old=s.force.reserve;
+    const replay=fromStored(toStored(s));
+    const e=deploy(s);
+    assert.equal(e.count,Math.min(8,old));
+    assert.equal(s.force.reserve,old-e.count);
+    assert.deepEqual(deploy(replay),e);
+    assert.deepEqual(toStored(s),toStored(replay));
+    const fresh=s.figures.slice(-e.count);
+    assert.ok(fresh.every(b=>b.hp>0 && s.control[b.id]==="game" && b.inv));
+    assert.equal(new Set(fresh.map(f=>f.x+","+f.y)).size,e.count);
+  }
+  assert.equal(s.force.arrivals,156);
+  assert.equal(new Set(s.figures.map(f=>f.id)).size,181);
+  for(const f of s.figures.filter(f=>f.side==="B")) f.hp=0;
+  rules.fightRunner.checkOver(s);
+  assert.equal(s.winner,"A");
+});
+
+test("M7 · hired ranks exchange one simultaneous Chainmail attack per formation",()=>{
+  const figures=[];
+  for(let i=1;i<=6;i++){
+    const a=rules.roster.toFigure(rules.menAtArms.soldier("heavyFoot",i),{id:i,side:"A"});
+    figures.push({...a,placed:true,x:3,y:i,facing:0,hiredBy:"bob",troop:"heavyFoot",hpSet:false},
+      {id:10+i,placed:true,x:4,y:i,facing:4,side:"B",kind:"monster",monsterKey:"goblin",name:"Goblin "+i,ac:6});
+  }
+  const s={figures,width:10,height:10,walls:Array.from({length:10},()=>Array(10).fill(false)),chests:[]};
+  rules.fightStart.openFight(s,70);
+  rules.reserves.muster(s,40);
+  s.round=1;
+  for(const f of figures) f.target=f.side==="A"?f.id+10:f.id-10;
+  const result=rules.melee.resolveMeleeRound(s,()=>0.99);
+  assert.equal(s.force.massRounds,1);
+  assert.equal(result.cards.length,1);
+  assert.match(result.cards[0].title[0].text,/Chainmail mass melee/);
+  assert.ok(result.fell.length>0);
+  assert.equal(new Set(result.fell).size,result.hits.length);
+});
+
+test("M7 · maximum natural force, restart, retreat and one-time settlement",async()=>{
+  const g=game({withFights:true}),id=await brom(g);
+  await walkDay(g,"bob",id,{dir:"NE"},[6],[...MEET.slice(0,-4),10,10,10,10]);
+  const {fid}=await g.call("bob",{op:"stand",id});
+  const p=fightPaths("c1",fid),read=k=>g.store.docs.get(p[k]);
+  const act=(uid,type)=>g.fights.act({uid,data:{cid:"c1",fid,rev:read("fight").rev,
+    rules:rules.fightStore.RULES_VERSION,action:{type}}});
+  assert.equal(read("state").force.reserve,376);
+  assert.equal((await g.call("kurt",{op:"resolve",id})).ok,false);
+  read("state").force.reserve=100;
+  assert.ok((await act("kurt","restart")).ok);
+  const s=read("state");
+  assert.equal(s.force.reserve,376);
+  s.figures[0].status="withdrew";
+  s.figures[1].hp=0;
+  rules.fightRunner.checkOver(s);
+  assert.equal(s.phase,"over");
+  const result=await act("bob","settle");
+  assert.ok(result.ok,result.error);
+  const {remaining,force}=read("fight").settled;
+  assert.equal(remaining,399);
+  assert.equal(force.arrivals,0);
+  assert.equal(force.reserve,376);
+  assert.equal((await act("bob","settle")).ok,false);
 });
