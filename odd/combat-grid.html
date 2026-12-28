@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.44">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.44">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.44">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.44">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.45">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.45">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.45">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.45">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.44">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.45">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -252,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.44";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.44";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.44";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.44";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.44";
+import { esc } from "./ui-text.mjs?v=1.1038.45";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.45";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.45";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.45";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.45";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.44";
-import {openHistory} from "./battle-history.mjs?v=1.1038.44";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.45";
+import {openHistory} from "./battle-history.mjs?v=1.1038.45";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.44";
-import { compareBuild } from "./build-version.mjs?v=1.1038.44";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.44";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.45";
+import { compareBuild } from "./build-version.mjs?v=1.1038.45";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.45";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.44";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.44";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.45";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.45";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.44";
+import * as vg from "./village-ui.mjs?v=1.1038.45";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1864,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.44";
+const BUILD = "v1.1038.45";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.44";
+const SERVER_NEEDED = "v1.1038.45";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2903,12 +2903,21 @@ function delveHereCard(sp) {
   if (!sp.walks) return description ? `<section class="dv-card" aria-label="Here">${description}</section>` : "";
   const busy = delve.busy ? "disabled" : "", parts = [], qf = sp.quarter ?? Math.max(10, Math.ceil(sp.feet / 4));
   const front = sp.members.filter((x) => (x.rank ?? 0) === 0).slice(0, 3).map((x) => x.name), forcedBy = sp.members.length > 1 ? `The front rank forces it: <b>${esc(front.join(", "))}</b>.` : `<b>${esc(front[0] ?? "He")}</b> forces it.`;
-  if (sp.stock) parts.push(`<details class="dv-act" data-hoard><summary>Room treasure · Choose a load</summary>${cacheHtml(sp,delve.busy)}</details>`);
-  for (const d of sp.doors) parts.push(`<details class="dv-act" data-door="${d.x},${d.y}"><summary>${esc(d.side)} door · ${sp.restDue?"Rest first":sp.left<qf?"End turn first":d.listened?"Listened · Force":"Listen or force"} · ${qf} ft</summary>
-    <div class="note">${sp.restDue?"Rest first. ":sp.left<qf?"End this turn first. ":""}${forcedBy} A 1 or 2 on a d6 opens it. Each try takes a quarter turn (${qf} feet), opened or not.</div>
-    <div class="note">Those who force it get nothing from surprise.</div>
-    <div class="row"><button type="button" data-dv-listen="${d.x},${d.y}" ${sp.restDue ? "disabled" : d.listened ? "disabled title=\"The party has listened here this turn\"" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : `${busy} title="A quarter turn (${qf} feet). A man hears on a 1 in 6; an elf, dwarf or halfling on a 1 or 2. The undead make no sound."`}>Listen · ${qf} ft</button><button type="button" class="primary" data-dv-force="${d.x},${d.y}" ${sp.restDue ? "disabled" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : busy}>Force the door · ${qf} ft</button></div></details>`);
-  if (sp.stairs === "up" && (sp.level??1)===1) parts.push(`<details class="dv-act" open><summary>Stairs up · Climb out${sp.haulValue ? " · "+sp.haulValue+" gp":""}</summary><div class="note">Out of the dungeon, to the ruin above.${sp.carriers ? `<br>Recover ${sp.haulValue} gp in value. XP is shared by those climbing out. Retainers earn half shares.<br>${sp.carriers.map(c=>esc(c.name)+" · "+c.hauled+" wt · +"+c.projected.gained+" XP"+(c.projected.up ? " · level "+c.projected.level : "")+(c.projected.limited ? " (capped)" : "")).join(" / ")}` : ""}</div><div class="row"><button type="button" class="primary" data-dv="leave" ${busy}>Climb out</button></div></details>`);
+  if (sp.stock) parts.push(`<details class="dv-act" data-hoard><summary>Room treasure · ${sp.restDue?"Rest first":sp.spent?"End turn first":"Choose a load"}</summary>${cacheHtml(sp,delve.busy)}</details>`);
+  for (const d of sp.doors) {
+    const key=d.x+","+d.y, available=!sp.restDue && sp.left>=qf;
+    const label=sp.restDue?"Rest first":!available?"End turn first":d.listened?"Already listened":"Listen or force";
+    const buttons=available?`<div class="row door-buttons">
+      ${d.listened?"":`<button type="button" data-dv-listen="${key}" ${busy}>Listen · ${qf} ft</button>`}
+      <button type="button" data-dv-force="${key}" ${busy}>Force · ${qf} ft</button></div>`:"";
+    const direct=sp.doors.length===1 && !sp.stairs && !sp.stock;
+    parts.push(`<div class="door-choice"><details class="dv-act" data-door="${key}">
+      <summary>${esc(d.side)} door · ${label}</summary>
+      <div class="note">${forcedBy} A 1 or 2 on a d6 opens it. Each attempt costs a quarter turn. Those forcing it lose the benefit of surprise.</div>
+      <div class="note">Listen once per turn. Humans hear on 1 in 6, elves, dwarves and halflings on 2 in 6. Undead make no sound.</div>
+      ${direct?"":buttons}</details>${direct?buttons:""}</div>`);
+  }
+  if (sp.stairs === "up" && (sp.level??1)===1) parts.push(`<details class="dv-act"><summary>Stairs up · Climb out${sp.haulValue ? " · "+sp.haulValue+" gp":""}</summary><div class="note">Out of the dungeon, to the ruin above.${sp.carriers ? `<br>Recover ${sp.haulValue} gp in value. XP is shared by those climbing out. Retainers earn half shares.<br>${sp.carriers.map(c=>esc(c.name)+" · "+c.hauled+" wt · +"+c.projected.gained+" XP"+(c.projected.up ? " · level "+c.projected.level : "")+(c.projected.limited ? " (capped)" : "")).join(" / ")}` : ""}</div><div class="row"><button type="button" class="primary" data-dv="leave" ${busy}>Climb out</button></div></details>`);
   if(sp.stairs==="down" || (sp.stairs==="up" && sp.level>1)){
     const down=sp.stairs==="down", target=down?sp.nextLevel:sp.level-1;
     const reason=down && sp.dark?"Light a torch or lantern first.":!target?"No deeper level.":sp.restDue?"Rest before changing levels.":sp.left<10?"End the turn first.":"";
@@ -2930,9 +2939,7 @@ function renderDelveStage(el, g, uid) {
   const detailed=wideTable.matches;
   const colourOfMember = (m) => table.game?.people?.[m?.owner]?.color ?? "#1f2b38";
   const reach = delveReach(V, sp);
-  const mins = sp ? (sp.turn - 1) * 10 + Math.round(((sp.spent ?? 0) / (sp.feet || 1)) * 10) : 0, below = mins < 60 ? `${mins} minute${mins===1?"":"s"} below` : `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""} below`;
-  const turn0 = !sp ? "No party on this level" : sp.meeting ? `Turn ${sp.turn} \u00b7 ${sp.meeting.type === "room" ? "room occupants" : sp.meeting.type==="returning"?"returning patrol":"wandering patrol"}` : sp.restDue ? `Turn ${sp.turn} \u00b7 the party must rest ${sp.restTurns > 1 ? "two turns" : "a turn"}` : `Turn ${sp.turn} \u00b7 ${sp.left} feet left of ${sp.feet} \u00b7 rest due in ${sp.restIn} turn${sp.restIn === 1 ? "" : "s"}`;
-  const turn = sp ? `${sp.day ? `Party day ${sp.day} \u00b7 ` : ""}${turn0} \u00b7 ${below}` : turn0;
+  const turn=statusStrip(sp,esc,delve.busy);
   const top = `<div class="dg-top"><span class="dg-pill">10 ft per square · Drag to pan · Pinch or scroll to zoom</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<details class="delve-ref"><summary>Referee${canMask && !masked?" · Full map":""}</summary><span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}${V0?.full ? `<label>Dungeon group size
     <select id="dvMode" style="width:100%;min-height:40px" ${delve.busy?"disabled":""}>
     ${Object.entries(dl.ENCOUNTER_MODES).map(([key,label])=>`<option value="${key}" ${key===(V0.dungeonMode??"referee")?"selected":""}>${label}</option>`).join("")}
@@ -2971,20 +2978,22 @@ function renderDelveStage(el, g, uid) {
     ${m.id===leadId?"<small>Leader</small>":`<button data-lead="${esc(m.id)}">Lead</button>`}</div>`).join("")}</details>`:"";
   const tools=sp && !meeting ? `<div class="walk-tools"><button data-view="out" aria-label="Zoom out">−</button><button data-view="in" aria-label="Zoom in">+</button><button data-view="party">Party</button><button data-view="all">Fit</button><button data-stairs>Stairs ↑</button></div>
     <div hidden class="walk-prompt" role="status"><span></span><button class="primary" data-walk>Walk</button><button data-cancel>Cancel</button></div>` : "";
-  const twoTurnRest = sp?.restTurns > 1;
-  const restLabel = twoTurnRest ? "Rest a turn · 2 needed" : "Rest a turn";
-  const restTip = twoTurnRest ? "The next rest takes two turns after pursuit. This action spends one turn." : "A whole turn motionless";
-  const acts = !sp?.walks || sp.meeting ? "" : [
-    !sp.dark && !sp.spent && !sp.restDue && ["search","Search · 1 turn","Search for treasure and secret doors in one full turn"],
-    !sp.spent && ["rest",sp.restDue?"Rest · "+sp.restTurns+" left":restLabel,restTip],
-    (!sp.restDue || sp.spent) && ["end","End turn","Check for wandering monsters on a roll of 6"]
-  ].filter(Boolean).map(([key,label,tip])=>
+  const acts = turnActions(sp).map(([key,label,tip])=>
     `<button type="button" data-dv="${key}" class="${guide.primary===key?"done":""}" ${busy} title="${esc(tip)}">${esc(label)}</button>`).join("");
+  // A roster subscription can refresh the same scene while Supplies is open.
+  const previousPack=el.querySelector(".delve-pack[open]");
+  const packKey=JSON.stringify([V.lid,sp?.id,here?.id]);
+  const keepPack=previousPack?.dataset.partyKey===packKey;
+  const packScroll=previousPack?.scrollTop??0;
   el.innerHTML = `<div class="lcard world dungeon walking"><div class="dg-stage dark">${dmap.delveSvg(V, { reach, sel: sp?.id ?? null, colourOfMember, detailed, activeId:here?.id ?? leadId })}<div class="dg-over">${top}${toast}<div class="dg-mid">${card}</div>${tools}</div><div class="dg-tip" id="dgTip" hidden></div>${meeting}</div>
     <div class="dv-dock">${acts ? `<span class="dv-acts action-options" role="group" aria-label="Dungeon actions">${acts}</span>` : ""}
       <span class="dv-note" data-guide>${note}${pace && !meeting && !PLAYER ? ` <b>${esc(pace)} · pace ${sp.rate}″</b>`:""}</span>
       ${sp && !meeting && sp.members.some(m=>m.pack) ? `<button type="button" class="pack-open" ${busy}>${sp.dark?"Light a torch or lantern · Supplies":"Supplies · "+lightStatus(sp)}</button>${packPanel(sp,esc)}` : ""}
       ${formation}${chips}${others}</div></div>`;
+  const nearby=el.querySelectorAll(".dv-card details");
+  for(const detail of nearby) detail.ontoggle=()=>{
+    if(detail.open)for(const other of nearby)if(other!==detail)other.open=false;
+  };
   if(sp && !meeting && sp.members.some(m=>m.pack?.light?.remaining===1)){
     const warning=el.querySelector(".pack-open");
     if (warning) {warning.setAttribute("role","status");warning.style.border="2px solid #bf6911";}
@@ -2994,20 +3003,28 @@ function renderDelveStage(el, g, uid) {
     const light=el.querySelector(".pack-open");
     if(light) light.classList.add("primary");
   }
-  if (detailed) arrangeDelve(el,sp,below,here?.id ?? leadId);
+  if (detailed) arrangeDelve(el,sp,here?.id ?? leadId);
+  else el.querySelector(".walking").prepend(el.querySelector(".dg-top"));
   if(sp && !meeting && !delve.busy) mapDrawer(el,".dv-dock","dungeon actions",delve,[sp.id,sp.day,sp.turn,sp.left,sp.at.x,sp.at.y,sp.walks,sp.restDue,sp.dark,delve.error]);
   if (delve.marching===sp?.id && el.querySelector(".march-edit")) el.querySelector(".march-edit").open=true;
   bindPartyStrip(el);
-  bindDelve(el, V, sp, reach);
+  bindDelve(el, V, sp, reach, packKey, keepPack, packScroll);
 }
-function bindDelve(el, V, sp, reach) {
+function bindDelve(el, V, sp, reach, packKey, keepPack, packScroll) {
   bindCache(el,sp,async data=>{
     const r=await delveOp("delveTake",data);
     if (r.ok) delve.cacheDraft=null;
   },delve);
   const pack=el.querySelector(".delve-pack");
   if (pack) {
-    el.querySelector(".pack-open").onclick=()=>pack.showModal();
+    pack.dataset.partyKey=packKey;
+    const openPack=()=>{
+      const dock=el.querySelector(".dv-dock");
+      if(dock.classList.contains("phone-folded"))el.querySelector(".map-drawer-toggle")?.click();
+      pack.showModal();
+    };
+    for(const button of el.querySelectorAll(".pack-open,[data-exp-light]"))button.onclick=openPack;
+    if(keepPack && !delve.busy){openPack();pack.scrollTop=packScroll;}
     pack.onclick=e=>{
       const button=e.target.closest("[data-fuel]");
       if (!button || !pack.open || !pack.isConnected) return;

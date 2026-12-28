@@ -172,14 +172,12 @@ export function updateLog(log,write) {
   else if (log.scrollHeight>height) {log.scrollTop=position;document.getElementById("odLatest").hidden=false;}
 }
 
-export function arrangeDelve(el,p,below,activeId) {
+export function arrangeDelve(el,p,activeId) {
   const root=el.querySelector(".walking"), map=root.querySelector(".dg-stage");
   const dock=root.querySelector(".dv-dock"), actions=dock.querySelector(".dv-acts");
   const top=root.querySelector(".dg-top");
   const waiting=p?.restDue && !p.spent && !p.meeting;
   top.classList.add("od-bar");
-  top.querySelector(".dg-chip").innerHTML=p?`<b>Day ${p.day??"—"}</b><b>Turn ${p.turn}</b><span>${esc(below)}</span>
-    <strong class="${waiting?"od-rest":""}">${p.meeting?"Encounter":waiting?"Rest required":p.dark?"Darkness":"Exploration"}</strong>`:"No party on this level";
   top.querySelector(".dg-pill").textContent="10 ft per square";
   top.querySelector(".dg-pill").title="Right-drag to pan · Wheel to zoom";
   root.prepend(top);
@@ -188,7 +186,7 @@ export function arrangeDelve(el,p,below,activeId) {
   const strip=document.createElement("div");
   strip.className="od-actions"+(waiting?" od-rest":"");
   const note=dock.querySelector(".dv-note");
-  const heading=p.meeting?"Encounter":waiting?"Mandatory rest":p.left+" ft remaining";
+  const heading=p.meeting?"Encounter":waiting?"Mandatory rest":p.dark?"Mapped paths only":p.stairs?"Stairs "+p.stairs:p.stock?"Room treasure":p.doors?.length?"At the door":"Exploration";
   strip.innerHTML=`${icon(waiting?"moon":p.meeting?"danger":"steps")}<div><strong>${heading}</strong></div>`;
   if(actions && waiting) {
     actions.querySelectorAll("button:disabled:not([data-dv=rest])").forEach(b=>b.remove());

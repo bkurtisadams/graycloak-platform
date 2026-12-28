@@ -1,13 +1,13 @@
-import {mobileNavigation} from "./odd-mobile.mjs?v=1.1038.44";
-import {mountReferee,refereeRole,campaignAction} from "./odd-referee.mjs?v=1.1038.44";
+import {mobileNavigation} from "./odd-mobile.mjs?v=1.1038.45";
+import {mountReferee,refereeRole,campaignAction} from "./odd-referee.mjs?v=1.1038.45";
 export {refereeRole,campaignAction};
-import {battleReader,mountHistory,byDeath,memorial} from "./odd-history.mjs?v=1.1038.44";
+import {battleReader,mountHistory,byDeath,memorial} from "./odd-history.mjs?v=1.1038.45";
 export {battleReader};
-import {journalFeed,mountJournal,record} from "./odd-journal.mjs?v=1.1038.44";
+import {journalFeed,mountJournal,record} from "./odd-journal.mjs?v=1.1038.45";
 export {journalFeed};
-import {locations} from "./odd-locations.mjs?v=1.1038.44";
+import {locations} from "./odd-locations.mjs?v=1.1038.45";
 // Presentation only. Character visibility and player-specific fight queries stay on the campaign page.
-import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.44";
+import {access,esc,mountRoster,quickSheet} from "./odd-roster.mjs?v=1.1038.45";
 export {access};
 const icon=id=>`<svg aria-hidden="true"><use href="odd-icons.svg#${id}"/></svg>`;
 const jump=(key,text)=>`<button class="oc-link" data-oc="${key}">${text} ${icon("chevron-right")}</button>`;
@@ -60,7 +60,7 @@ export function layout(page,{camp,game,player,banner,controls,status,tab,edit,ve
 }
 async function atlas(base,c,button) {
   try{
-    const a=await import(new URL(base+"atlas.mjs?v=1.1038.44",document.baseURI).href);
+    const a=await import(new URL(base+"atlas.mjs?v=1.1038.45",document.baseURI).href);
     const modal=document.createElement("dialog");
     modal.className="oc-atlas";
     document.body.append(modal);

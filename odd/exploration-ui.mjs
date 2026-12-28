@@ -2,7 +2,7 @@ import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.44";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.45";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -136,8 +136,15 @@ export function lightStatus(p) {
 
 export function packPanel(p,esc) {
   const active=p.members.some(m=>m.pack?.light);
+  const status=expeditionStatus(p);
+  const leader=p.members.find(m=>m.id===p.leader);
+  const total=key=>p.members.reduce((n,m)=>n+(m.pack?.[key]??0),0);
   return '<dialog class="delve-pack" aria-label="Expedition supplies"><form method="dialog"><button>Done</button></form>'+
-    '<h3>Expedition supplies</h3><b>'+lightStatus(p)+'</b>'+
+    '<h3>Expedition supplies</h3><div class="exp-report">'+
+    esc(leader?.name??"Party")+' leads · '+p.abreast+' abreast · Pace '+p.rate+'″<br>'+
+    '<b>'+lightStatus(p)+'</b> · '+status.rest+'<br>'+
+    total("torches")+' spare torches · '+total("lanterns")+' lanterns · '+total("oil")+' oil · '+total("food")+' weeks of food'+
+    (p.haulValue?' · '+p.haulValue+' gp carried':'')+'</div>'+
     (p.dark?'<p role="alert"><b>Darkness</b> · Only mapped paths are available at half speed. Light a torch or lantern to search, recover treasure or descend.</p>':"")+
     (!active && !p.members.some(m=>m.pack?.torches || (m.pack?.lanterns && m.pack?.oil))?'<p>No usable fuel. Follow Stairs ↑ to leave and resupply in town.</p>':"")+
     '<p>Light gives away your approach except through a door. A failed forcing attempt warns the room. Fuel burns before each turn’s encounter check, including searches and rests. Leaving ends the light.</p>'+
@@ -151,10 +158,45 @@ export function packPanel(p,esc) {
       const actions=b.light && m.mine ? pass+button("extinguish","Put out · discard remaining fuel") : !active && m.mine ?
         (b.torches?button("torch","Use 1 torch · 6 turns"):"")+
         (b.lanterns && b.oil?button("lantern","Use 1 oil · 24 turns"):""):"";
-      return '<section><b>'+esc(m.name)+'</b> · '+m.move+'″'+(m.move===p.rate?' · sets pace':'')+light+
+      return '<section><b>'+esc(m.name)+'</b> · '+(m.hp!=null?m.hp+'/'+m.maxHp+' HP · ':'')+m.move+'″'+(m.move===p.rate?' · sets pace':'')+light+
         '<div>'+b.load+' coins of weight · '+(b.over?'Overloaded':b.headroom+' more before slowing')+'</div>'+
         '<div>Torches '+b.torches+' · Lanterns '+b.lanterns+' · Oil '+b.oil+'</div>'+
         '<div>Spikes '+b.spikes+' · Rope '+b.rope*50+' ft · Rations '+b.food+' wk</div>'+
         (b.launcher?'<div>'+esc(b.launcher)+' · '+b.ammo+' shots</div>':'')+actions+'</section>';
     }).join("")+'<p>Search, rest and end turn each trigger a wandering check ('+(p.checkFaces??1)+' in 6). Rations are shown for planning.</p></dialog>';
+}
+
+// Time is an estimate during movement. The turn counter is authoritative.
+export function expeditionStatus(p) {
+  const minutes=(p.turn-1)*10+(p.feet?Math.round(p.spent*10/p.feet):0);
+  const lights=p.members.filter(m=>m.pack?.light?.remaining>0);
+  const turns=Math.max(0,...lights.map(m=>m.pack.light.remaining));
+  const light=turns===1?"Last light":turns?"Light "+turns+" turns":p.dark?"Dark":"No tracked light";
+  const rest=p.restDue?"Rest due ×"+p.restTurns:"Rest in "+p.restIn;
+  const movement=p.dark?Math.floor(p.left/20)*10:p.left;
+  return {minutes,turns,light,rest,movement,lights};
+}
+
+export function statusStrip(p,esc,busy=false) {
+  if(!p)return "No party on this level";
+  const s=expeditionStatus(p);
+  const canOpen=!p.meeting && p.members.some(m=>m.pack);
+  const field=(value,warn=false)=>'<span'+(warn?' class="exp-warn"':'')+'>'+esc(String(value))+'</span>';
+  const lamp=field(s.light,p.dark || s.turns===1);
+  return '<span class="exp-status" role="group" aria-label="Expedition status">'+
+    field("L"+p.level+" · Day "+p.day)+field("Turn "+p.turn+" · "+s.minutes+" min")+
+    field(p.meeting?"Encounter":s.movement+" ft left")+
+    (canOpen?'<button type="button" data-exp-light aria-haspopup="dialog" title="Light and supplies" '+(busy?'disabled':'')+'>'+lamp+'</button>':lamp)+
+    field(s.rest,p.restDue || p.restIn===1)+field(p.members.length+" in party · "+p.abreast+" abreast")+'</span>';
+}
+
+export function turnActions(p) {
+  if(!p?.walks || p.meeting)return [];
+  const check="Wandering check · "+(p.checkFaces??1)+" in 6";
+  const actions=[];
+  if(!p.spent && !p.restDue && !p.dark)
+    actions.push(["search","Search · 1 turn","Search for treasure and secret doors. "+check]);
+  if(!p.spent)actions.push(["rest",p.restDue?"Rest · "+p.restTurns+" left":p.restTurns>1?"Rest · 2 needed":"Rest a turn",check]);
+  if(!p.restDue || p.spent)actions.push(["end","End turn",check]);
+  return actions;
 }

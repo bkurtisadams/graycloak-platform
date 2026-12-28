@@ -150,3 +150,28 @@ test("G3: private packs are unknown and followers have no group departure button
   assert.doesNotMatch(html,/data-prep="road"|data-prep-sheet|<Ann>/);
   assert.match(html,/&lt;Ann&gt;/);
 });
+
+test("G4: status tracks time, darkness, last light and recovery",async()=>{
+  const {expeditionStatus,statusStrip,turnActions}=await import("../exploration-ui.mjs");
+  const p={walks:true,day:12,level:2,turn:4,feet:120,left:60,spent:60,abreast:2,restIn:1,
+    members:[{pack:{light:{remaining:1}}}],checkFaces:3};
+  assert.equal(expeditionStatus(p).minutes,35);
+  assert.match(statusStrip(p,String),/Last light/);
+  assert.equal(expeditionStatus({...p,dark:true,left:50}).movement,20);
+  assert.match(turnActions(p)[0][2],/3 in 6/);
+  const keys=state=>turnActions({...p,spent:0,...state}).map(a=>a[0]);
+  assert.deepEqual(keys({}),["search","rest","end"]);
+  assert.deepEqual(keys({dark:true}),["rest","end"]);
+  assert.deepEqual(keys({restDue:true,restTurns:2}),["rest"]);
+  assert.deepEqual(keys({restDue:true,spent:10}),["end"]);
+  assert.deepEqual(keys({meeting:{}}),[]);
+  assert.deepEqual(keys({walks:false}),[]);
+});
+
+test("G4: door guidance respects attempts, remaining movement and dark stairs",()=>{
+  const p={walks:true,feet:120,left:30,quarter:30,doors:[{listened:true}]};
+  assert.match(dungeonGuide(p,false,"").hint,/Already listened/);
+  assert.equal(dungeonGuide({...p,left:20},false,"").primary,"end");
+  assert.match(dungeonGuide({...p,dark:true,stairs:"up",level:1},false,"").hint,/climb out/);
+  assert.match(dungeonGuide({...p,dark:true,stairs:"down"},false,"").hint,/before descending/);
+});

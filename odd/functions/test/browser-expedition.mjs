@@ -414,6 +414,18 @@ try {
       await frame();
       assert.equal(await toggle.getAttribute("aria-expanded"),"true");
     };
+    mark("G4 expedition status and supplies with folded controls");
+    for(const page of [desktop,phone]){
+      const status=page.locator(".exp-status");
+      assert.match(await status.innerText(),/Turn .*min/);
+      assert.match(await status.innerText(),/Rest in/);
+      assert.ok(await status.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
+    await phone.locator(".map-drawer-toggle").click();
+    await phone.locator("[data-exp-light]").click();
+    await phone.locator(".exp-report").waitFor({timeout:5000});
+    assert.match(await phone.locator(".exp-report").innerText(),/Brom leads/);
+    await phone.locator(".delve-pack form button").click();
     await expandMap("#dvSvg");
     await camera("#dvSvg", "[data-view=all]", "[data-view=party]", "[data-view=in]");
     mark("dungeon supplies and stairs");
@@ -429,6 +441,7 @@ try {
     desktop.once("dialog",dialog=>dialog.accept());
     await desktop.locator("[data-fuel=extinguish]").click();
     await phone.locator(".pack-open").filter({hasText:"Light a torch"}).waitFor();
+    assert.equal(await phone.locator("[data-exp-light]").innerText(),"Dark");
     await phone.locator(".pack-open").click();
     await phone.locator("[data-fuel=torch]").click();
     for (const page of [phone,desktop]) await page.locator(".pack-open").filter({hasText:"6 turns"}).waitFor({timeout:5000});
@@ -452,6 +465,7 @@ try {
   const stairs=desktop.locator('[data-dv="stairs"]');
   await stairs.filter({hasText:"Level 2"}).click();
   await stairs.filter({hasText:"Level 1"}).waitFor();
+  assert.match(await desktop.locator(".exp-status").innerText(),/L2/);
   for(const page of [desktop,phone])await page.waitForFunction(()=>document.querySelector("#crumb")?.textContent.includes("Level 2"));
   for(const p of players)assert.equal(trip.ch(p).under.lid,"fosscraig-2");
   await phone.reload();

@@ -595,7 +595,7 @@ a.odd-new{border-style:dashed;align-items:center;justify-content:center;text-dec
 a.odd-new:hover{background:rgba(128,128,128,.08)}
 </style>
 <link rel="stylesheet" href="adnd-campaign-directory.css?v=192000">
-<link rel="stylesheet" href="odd-overview.css?v=1.1038.44">
+<link rel="stylesheet" href="odd-overview.css?v=1.1038.45">
 </head>
 <body>
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -1253,7 +1253,7 @@ async function render(){
   if(!camp&&!_roleResolved&&typeof GCCAuth!=='undefined'&&GCCAuth.getUser()){pageNote('Loading...');return}
   if(!camp){page.innerHTML=`<div class="not-found"><div class="not-found-title">Campaign Not Found</div><div>This campaign doesn't exist or has been deleted.</div><div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div></div>`;document.title='Not Found — GCC';return}
   const pm_=_isPlayerMode;
-  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.44');
+  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.45');
   const cleaned=dedupeCampaignData(camp);
   if(!pm_){
     const refsChanged=reconcileCharRefs(camp);

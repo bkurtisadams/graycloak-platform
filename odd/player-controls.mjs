@@ -1,4 +1,4 @@
-import {esc} from "./ui-text.mjs?v=1.1038.44";
+import {esc} from "./ui-text.mjs?v=1.1038.45";
 // Presentation only. The world service validates every action.
 export function roadBlocked(p) {
   if (p.encounter) return "Resolve the encounter before travelling.";
@@ -77,12 +77,20 @@ export function journeyGuide(p,controls,{gear,town,noRoute,busy}) {
 export function dungeonGuide(p,busy,fallback) {
   if(busy) return updating();
   if(!p || p.meeting || !p.walks) return cue("wait",fallback);
-  if(p.dark && !p.restDue) return cue("blocked",p.left<20?"Dark · End the turn or light a torch.":"Dark · Use Supplies for light or follow mapped paths at half speed.",p.left<20?"end":null);
+  if(p.dark && !p.restDue) {
+    if(p.stairs==="up" && (p.level===1 || p.left>=10))
+      return cue("act",p.level===1?"Use Supplies to light the way or open Stairs up to climb out.":"Ascend in darkness or open Supplies for light.");
+    if(p.stairs==="down")return cue("blocked","Light a torch or lantern in Supplies before descending.");
+    return cue("blocked",p.left<20?"Dark · End the turn or light a torch.":"Dark · Use Supplies for light or follow mapped paths at half speed.",p.left<20?"end":null);
+  }
   if(p.restDue) return cue("rest",fallback,p.spent?"end":"rest");
   if(!p.feet) return cue("blocked",fallback);
+  if(p.left<10 && p.stairs==="up" && p.level===1)return cue("act","Climb out or end the turn to continue exploring.","end");
   const hint=delveHint(p,fallback);
   const doorCost=p.quarter ?? Math.max(10,Math.ceil(p.feet/4));
   const end=p.left<10 || (p.stock ? p.spent : p.doors?.length && p.left<doorCost);
+  if(!end && !p.stock && !p.stairs && p.doors?.length===1)
+    return cue("act",p.doors[0].listened?"Already listened this turn. Force the door or move away.":"Listen first or force the door. Each attempt costs "+doorCost+" ft.");
   return cue("act",hint,end?"end":null);
 }
 

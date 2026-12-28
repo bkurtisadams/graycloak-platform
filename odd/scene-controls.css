@@ -153,3 +153,18 @@
  #lobbyStage .walking .dg-stage {min-height:125px}
  #lobbyStage #mapActionPanel {max-height:26dvh}
 }
+
+/* Keep status visible when the map drawer is folded or a room card is open. */
+#lobbyStage .walking > .dg-top {flex:none;box-sizing:border-box;background:var(--card);padding:5px 8px;position:relative;z-index:7}
+#lobbyStage .walking > .dg-top > .dg-pill:first-child {display:none}
+#lobbyStage .walking > .dg-top .dg-chip {flex:1;min-width:0;padding:0;border:0;background:none;color:var(--ink)}
+#lobbyStage .walking .exp-status {width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 6px;align-items:center;font:600 12px/1.25 system-ui;font-variant-numeric:tabular-nums}
+#lobbyStage .walking .exp-status button {min-height:32px;padding:3px;border:1px solid var(--rule);font:inherit;color:inherit;background:var(--card);border-radius:5px;cursor:pointer}
+#lobbyStage .walking .exp-status .exp-warn {background:#ffebbd;color:#713e06;border-radius:4px;padding:2px}
+.exp-report {border-left:3px solid #bf9137;padding:3px 9px;overflow-wrap:anywhere}
+@media(min-width:1100px){
+ #lobbyStage .walking .exp-status {display:flex;flex-wrap:wrap;gap:5px 15px;font-size:13px}
+ #lobbyStage .walking .exp-status button {padding-inline:9px}
+}
+#lobbyStage .walking .door-buttons {display:flex;gap:6px;flex-wrap:wrap}
+#lobbyStage .walking .door-buttons button {flex:1;min-height:42px;white-space:normal}
