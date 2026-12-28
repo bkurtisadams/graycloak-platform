@@ -1128,3 +1128,31 @@ test("P5 ranked openings follow the trail in rooms and corridors without stackin
     assert.deepEqual(grid.party.map(s=>grid.party[0].x-s.x),[0,1,2,3].map(i=>Math.floor(i/abreast)*2));
   }
 });
+
+test("P5.2 the first step on the zombie seed is clear and wandering checks still work",async()=>{
+  const g=await game({level:null}),id=await g.make("bob","Harl");
+  await g.call("kurt",{op:"dungeonMake",opts:{seed:155562014}});
+  await g.call("kurt",{op:"dungeonOpen"});
+  await down(g,id);
+  assert.deepEqual([g.ch(id).under.x,g.ch(id).under.y],[39,30]);
+  const move=await g.call("bob",{op:"delveMove",id,to:{x:40,y:30}});
+  assert.equal(move.moved,10,move.error);
+  assert.equal(g.ch(id).encounter,null);
+  g.setDice(6,3,3,3,3,3,3);
+  const end=await g.call("bob",{op:"delveEnd",id});
+  assert.ok(end.wandering,end.error);
+  assert.equal(g.ch(id).encounter.type,"wandering");
+});
+
+test("P5.2 an existing entrance encounter must be resolved before cleanup",async()=>{
+  const level=LEVEL();
+  level.updatedAt=123;
+  level.stock.R1.monster={name:"Zombies",key:"zombie",table:2};
+  const g=await game({level}),id=await g.make("bob","Harl");
+  await down(g,id);
+  await g.call("bob",{op:"delveMove",id,to:{x:2,y:1}});
+  assert.equal(g.ch(id).encounter.room,"R1");
+  const r=await g.call("kurt",{op:"dungeonClearEntrance",room:"R1",updatedAt:123});
+  assert.match(r.error,/Resolve the entrance encounter/);
+  assert.equal(g.ch(id).encounter.monsterKey,"zombie");
+});

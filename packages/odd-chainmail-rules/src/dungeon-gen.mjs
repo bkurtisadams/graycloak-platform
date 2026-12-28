@@ -20,6 +20,7 @@
  * Room exits are doors and chamber exits open passages (Table V.C 19–20 reads that way).
  */
 import { mulberry32 } from "./dice.mjs";
+import { entranceReport } from "./delve.mjs";
 import { stockLevel } from "./underworld.mjs";
 
 export const ROCK = "#", PASSAGE = ".", ROOM = "r", DOOR = "+", SECRET = "s", ONE_WAY = "o";
@@ -314,6 +315,16 @@ export function generateLevel(opts = {}) {
     rooms, doors, stairs, traps, deadEnds
   };
   if (stock) level.stock = stockLevel(rooms.map((r) => r.id), dungeonLevel, rng);
+  return clearGeneratedEntrance(level);
+}
+
+// Apply after all rolls so identical seeds keep the same other rooms.
+// Never call on a saved map at load time or on a party's arrival.
+export function clearGeneratedEntrance(level) {
+  const landing = entranceReport(level);
+  if (!landing) return level;
+  if (level.stock && landing.room) level.stock[landing.room.id] = {monster:null, treasure:null};
+  if (landing.traps.length) level.traps = level.traps.filter(t=>!landing.traps.includes(t));
   return level;
 }
 

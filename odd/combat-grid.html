@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.33.1">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.33.1">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.33.1">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.33.1">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.33.2">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.33.2">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.33.2">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.33.2">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.33.1">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.33.2">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -252,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.33.1";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.33.1";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.33.1";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.33.1";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.33.1";
+import { esc } from "./ui-text.mjs?v=1.1038.33.2";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.33.2";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.33.2";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.33.2";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.33.2";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.33.1";
-import {openHistory} from "./battle-history.mjs?v=1.1038.33.1";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.33.2";
+import {openHistory} from "./battle-history.mjs?v=1.1038.33.2";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.33.1";
-import { compareBuild } from "./build-version.mjs?v=1.1038.33.1";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.33.1";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.33.2";
+import { compareBuild } from "./build-version.mjs?v=1.1038.33.2";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.33.2";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.33.1";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.33.1";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.33.2";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.33.2";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.33.1";
+import * as vg from "./village-ui.mjs?v=1.1038.33.2";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1847,9 +1847,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.33.1";
+const BUILD = "v1.1038.33.2";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.33.1";
+const SERVER_NEEDED = "v1.1038.33.2";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -3038,6 +3038,13 @@ function dungeonPartyNote() {
   const ready = table.chars.filter((c) => c.status === "ready" && c.doing !== "dead").map((c) => c.name);
   return `No party on this level yet${ready.length ? ` \u00b7 ${esc(join(ready))} ${ready.length > 1 ? "are" : "is"} on the kingdom map` : ""}`;
 }
+function entranceNotice(L) {
+  const entry=dl.entranceReport(L);
+  if(!entry)return "No stairs up";
+  if(!entry.danger)return "";
+  return [entry.monster?.name??(entry.monster?"Monster":""),
+    entry.traps.length?entry.traps.length+" trap"+(entry.traps.length===1?"":"s"):""].filter(Boolean).join(" · ");
+}
 function renderDungeonStage(el, g, uid) {
   const L = dungeon.level, info = world.dungeons?.[dungeon.lid] ?? { place: "Fosscraig", name: "Fosscraig \u00b7 Level 1", level: 1 };
   setCrumb(["The Westmark", info.place, `Level ${info.level}`]);
@@ -3046,9 +3053,14 @@ function renderDungeonStage(el, g, uid) {
   if (!L) { el.innerHTML = `<div class="lcard world dungeon">${err}<div class="dg-stage blank">${dungeonGenHtml(info)}</div><div class="dg-party">${dungeonPartyNote()}</div></div>`; bindDungeonGen(el); return; }
   const open = L.status === "open", busy = dungeon.busy ? "disabled" : "";
   const chip = dungeon.editing ? `<span class="dg-chip${open ? " open" : ""}">Editing \u00b7 ${open ? "open" : "draft"}</span>` : open ? `<span class="dg-chip open">Open \u00b7 the players can go down</span>` : `<span class="dg-chip">Draft \u00b7 the players can\u2019t see this level</span>`;
+  const hazard=entranceNotice(L);
+  const landing=dl.entranceReport(L);
+  const entryInfo=landing?.danger
+    ? `<button type="button" class="danger" data-dg="clearEntrance" ${busy}>Clear entrance · ${esc(hazard)}</button>`
+    : `<span class="dg-pill" title="Wandering encounters still apply.">${landing?"Entrance · no placed hazards":"No stairs up"}</span>`;
   const top = dungeon.editing
     ? `<div class="dg-top">${chip}<span class="dg-pill">click a square to paint with the tool \u00b7 drag for a room \u00b7 right-drag pans</span></div>`
-    : `<div class="dg-top">${chip}<span class="dg-pill">10 feet a square \u00b7 seed ${L.seed} \u00b7 wheel zooms, right-drag pans</span><span class="dg-acts"><button type="button" data-dg="reroll" ${busy || (open ? "disabled title=\"The players can go down; edit it instead\"" : "")}>Reroll the level</button><button type="button" data-dg="restock" ${busy || (open ? "disabled title=\"The players can go down; edit the rooms instead\"" : "")}>Restock the rooms</button><button type="button" data-dg="edit" ${busy}>Edit the map</button>${open ? "" : `<button type="button" class="primary" data-dg="open" ${busy}>Open to the players</button>`}</span></div>`;
+    : `<div class="dg-top">${chip}<span class="dg-pill">10 feet a square \u00b7 seed ${L.seed} \u00b7 wheel zooms, right-drag pans</span><span class="dg-acts">${entryInfo}<button type="button" data-dg="reroll" ${busy || (open ? "disabled title=\"The players can go down; edit it instead\"" : "")}>Reroll the level</button><button type="button" data-dg="restock" ${busy || (open ? "disabled title=\"The players can go down; edit the rooms instead\"" : "")}>Restock the rooms</button><button type="button" data-dg="edit" ${busy}>Edit the map</button>${open ? "" : `<button type="button" class="primary" data-dg="open" ${busy}>Open to the players</button>`}</span></div>`;
   const tools = dungeon.editing ? `<div class="dg-tools"><span class="lab">Tool</span>${DG_TOOLS.filter(([k])=>k!=="stairs" || info.below!==null).map(([k, t]) => `<button type="button" class="${dungeon.tool === k ? "on" : ""}" data-dg-tool="${k}">${t}</button>`).join("")}<span class="foot"><button type="button" data-dg="undo" ${busy || (L.undoable ? "" : "disabled")}>Undo</button><button type="button" class="primary" data-dg="done">Done</button></span></div>` : "";
   const V = open && delve.lid === dungeon.lid ? delve.view : null;
   if (open && !V && !delve.loading && !delve.error) { Object.assign(delve, { lid: dungeon.lid, view: null, vb: null, userVb: false }); loadDelve(true); }
@@ -3072,7 +3084,7 @@ function dungeonGenHtml(info) {
     <div class="fld"><span>Check Table I every</span><span class="radios"><label><input type="radio" name="dgRun" value="ours" ${o.straightRun === 30 && o.afterRun === 20 ? "checked" : ""}>30\u2032 on a straight run, 20\u2032 after anything else</label><label><input type="radio" name="dgRun" value="dmg" ${o.straightRun === 60 ? "checked" : ""}>the DMG\u2019s 60\u2032 and 30\u2032 (more passage)</label></span></div>
     <label class="fld">Dead ends kept<span>${num("deadEnds", o.deadEnds, 70, 0, 10)}</span></label>
     <label ${info.below===null?'style="display:none"':""} class="fld">Ways down<span><select data-dg-gen="stairsDown">${[1, 2, 3, 4].map((n) => `<option value="${n}" ${o.stairsDown === n ? "selected" : ""}>${n === 1 ? "1" : `1\u2013${n}`}</option>`).join("")}</select><span class="hint">to Level ${(info.level ?? 1) + 1}</span></span></label>
-    <label class="chk"><input type="checkbox" data-dg-gen="stock" ${o.stock ? "checked" : ""}>Stock the rooms by Book III p.7 (monster 1\u20132, treasure 1\u20133 / 1)</label>
+    <label class="chk"><input type="checkbox" data-dg-gen="stock" ${o.stock ? "checked" : ""}>Keep the entrance clear on generation. Stock the other rooms by Book III p.7 (monster 1\u20132, treasure 1\u20133 / 1)</label>
     <div class="go"><button type="button" data-dg="cancel">Cancel</button><button type="button" class="primary" data-dg="make" ${busy}>${dungeon.busy ? "Laying it out\u2026" : "Generate the level"}</button></div>
   </form></div>`;
 }
@@ -3169,8 +3181,15 @@ function bindDungeon(el, L) {
     else if (k === "done") { dungeon.editing = false; renderLobbyStage(); }
     else if (k === "undo") dungeonOp("dungeonUndo");
     else if (k === "reroll") { if (confirm("Lay the level out again with a new seed? Your edits and notes on this draft are lost.")) { dungeon.sel = null; dungeonOp("dungeonMake", { opts: { ...(L.opts ?? {}), seed: DG_GEN().seed } }); } }
-    else if (k === "restock") { if (confirm("Stock every room again by Book III p.7? Your notes stay; monsters and treasure are rolled afresh.")) dungeonOp("dungeonRestock"); }
-    else if (k === "open") { if (confirm(`Open ${L.name} to the players? After this it can be edited but not laid out or restocked again.`)) dungeonOp("dungeonOpen"); }
+    else if (k === "clearEntrance") {
+      const entry=dl.entranceReport(L);
+      if(entry?.danger && confirm(`Remove ${entranceNotice(L)} from the entrance on ${L.name}? Treasure, notes and the map stay intact. Wandering encounters still apply. Use Edit the map → Undo to restore this change.`)){
+        const r=await dungeonOp("dungeonClearEntrance",{updatedAt:L.updatedAt??null,room:entry.room?.id??null});
+        if(r?.code==="stale" && dungeon.lid===L.id)await loadDungeon();
+      }
+    }
+    else if (k === "restock") { if (confirm("Restock the other rooms and empty the entrance of monsters and treasure? Notes and manually placed traps stay.")) dungeonOp("dungeonRestock"); }
+    else if (k === "open") { if (confirm(`Open ${L.name} to the players? ${entranceNotice(L)?"Entrance warning · "+entranceNotice(L)+". ":""}After this it can be edited but not laid out or restocked again.`)) dungeonOp("dungeonOpen"); }
   }));
   // the room card
   const room = dungeon.sel;

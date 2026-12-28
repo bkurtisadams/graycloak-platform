@@ -69,7 +69,7 @@ export function createDungeonOps({ rules, now, rollDie }) {
     const layout=prepared[lid]?.[1];
     const level=layout ? layout(now) : make(lid,options({rooms:info.target,width:110,height:84}));
     // Never spawn a new party inside a stocked room on an automatic landing.
-    for(const room of level.rooms)if(room.start)level.stock[room.id]={monster:null,treasure:null};
+    G.clearGeneratedEntrance(level);
     level.status="open";
     level.openedAt=now();
     return level;
@@ -155,17 +155,35 @@ export function createDungeonOps({ rules, now, rollDie }) {
     if (op === "dungeonMake") {
       if (L?.status === "open") return refuse("bad-request", "the players can go down already; edit it instead of laying it out again");
       const [flag,layout]=prepared[lid]??[];
-      const fresh = layout && data.opts?.[flag]===true ? layout(now) : make(lid, options(data.opts));
+      const fresh = layout && data.opts?.[flag]===true ? G.clearGeneratedEntrance(layout(now)) : make(lid, options(data.opts));
       tx.set(path, clean(fresh));
       return { ok: true, level: view(fresh) };
     }
     if (!L) return refuse("not-found", "that level isn't laid out yet");
     if (op === "dungeonPaint") { const why = paint(L, data); return why ? refuse("bad-request", why) : put(); }
     if (op === "dungeonRoom") { const why = room(L, data); return why ? refuse("bad-request", why) : put(); }
+    if (op === "dungeonClearEntrance") {
+      const entry = rules.delve.entranceReport(L);
+      if (!entry || !entry.danger) return refuse("bad-request","There are no entrance hazards to clear.");
+      if ((data.updatedAt ?? null) !== (L.updatedAt ?? null) || data.room !== (entry.room?.id ?? null))
+        return refuse("stale","The level changed. Reload the map before clearing its entrance.");
+      if (L.status === "open" && entry.monster) {
+        const active = (await tx.list("oddCampaigns/"+cid+"/characters"))
+          .some(c=>c.under?.lid===lid && c.encounter?.room===entry.room.id);
+        if (active) return refuse("bad-request","Resolve the entrance encounter before clearing the room.");
+      }
+      remember(L);
+      if (entry.monster) L.stock[entry.room.id].monster = null;
+      L.traps = (L.traps ?? []).filter(t=>!entry.traps.includes(t));
+      return put();
+    }
     if (op === "dungeonRestock") {
       if (L.status === "open") return refuse("bad-request", "the level is open to the players");
       remember(L);
       L.stock = U.stockLevel(L.rooms.map((r) => r.id), L.level, rng);
+      // Restock changes only room contents. Leave referee-painted traps alone.
+      const landing = rules.delve.entranceReport(L);
+      if (landing?.room) L.stock[landing.room.id] = { monster:null, treasure:null };
       return put();
     }
     if (op === "dungeonUndo") {

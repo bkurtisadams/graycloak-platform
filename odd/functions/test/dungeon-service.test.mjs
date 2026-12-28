@@ -138,3 +138,46 @@ test("automatic Fosscraig levels have a clear landing and stop at Level 6",async
     assert.ok(JSON.stringify(level).length<100000);
   }
 });
+
+test("P5.2 generation and draft restocking leave the actual landing clear",async()=>{
+  const g=game();
+  for(const seed of [155562014,...Array.from({length:100},(_,i)=>i+1)]){
+    const {level}=await g.call("kurt",{op:"dungeonMake",opts:{seed}});
+    const entry=rules.delve.entranceReport(level);
+    assert.ok(entry.room && !entry.danger,"landing for seed "+seed);
+    assert.equal(level.stock[entry.room.id].treasure,null);
+    assert.ok(Object.values(level.stock).some(s=>s.monster));
+  }
+  for(let n=0;n<10;n++){
+    const {level}=await g.call("kurt",{op:"dungeonRestock"});
+    const entry=rules.delve.entranceReport(level);
+    assert.deepEqual(level.stock[entry.room.id],{monster:null,treasure:null});
+  }
+});
+
+test("P5.2 referee cleanup preserves the rest of a live map and supports undo",async()=>{
+  const g=game(),path=dungeonPath("c1","fosscraig-1");
+  const {level}=await g.call("kurt",{op:"dungeonMake",opts:{seed:155562014}});
+  const other=level.rooms[1], at=rules.delve.entrance(level);
+  const room=rules.delve.roomAt(level,at.x,at.y).id;
+  const legacy=g.store.docs.get(path);
+  legacy.status="open";
+  legacy.stock[room]={monster:{name:"Zombies",key:"zombie"},treasure:{gp:50}};
+  legacy.notes[room]="Ancient inscription";
+  legacy.traps=[{x:at.x-1,y:at.y,text:"Entrance pit"},{x:other.x,y:other.y,text:"Keep this trap"}];
+  const before=structuredClone(legacy);
+  const request={op:"dungeonClearEntrance",room,updatedAt:legacy.updatedAt};
+  await g.call("kurt",{op:"dungeon"});
+  assert.equal((await g.call("bob",request)).code,"forbidden");
+  assert.equal((await g.call("kurt",{...request,updatedAt:0})).code,"stale");
+  assert.deepEqual(g.store.docs.get(path),before);
+  const result=await g.call("kurt",request);
+  assert.ok(result.ok,result.error);
+  const expected=structuredClone(before);
+  expected.stock[room].monster=null;
+  expected.traps.shift();
+  assert.deepEqual({...g.store.docs.get(path),undo:[]},expected);
+  assert.equal((await g.call("kurt",request)).ok,false);
+  await g.call("kurt",{op:"dungeonUndo"});
+  assert.deepEqual(g.store.docs.get(path),before);
+});

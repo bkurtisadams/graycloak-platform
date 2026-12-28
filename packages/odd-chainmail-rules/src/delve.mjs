@@ -40,6 +40,19 @@ export const stairsAt = (L, x, y) => (L.stairs ?? []).find((s) => s.x === x && s
 export const trapAt = (L, x, y) => (L.traps ?? []).find((t) => t.x === x && t.y === y) ?? null;
 export const entrance = (L) => (L.stairs ?? []).find((s) => s.dir === "up") ?? null;
 
+// Use the expedition's actual landing, even on a renamed or edited map.
+// Only the landing square itself is protected if the stairs are in a passage.
+export function entranceReport(L) {
+  const at = entrance(L);
+  if (!at) return null;
+  const room = roomAt(L, at.x, at.y);
+  const monster = room ? L.stock?.[room.id]?.monster ?? null : null;
+  const traps = (L.traps ?? []).filter(t => room
+    ? roomAt(L, t.x, t.y) === room
+    : t.x === at.x && t.y === at.y);
+  return { at, room, monster, traps, danger: !!monster || traps.length > 0 };
+}
+
 /** Feet a party covers in a turn: two moves at its slowest member's rate; four in flight. */
 export const partyRate = (moves) => Math.max(0, Math.min(...(moves.length ? moves : [12])));
 export function turnFeet(rate, { flight = false } = {}) { return rate * 20 * (flight ? 2 : 1); }
