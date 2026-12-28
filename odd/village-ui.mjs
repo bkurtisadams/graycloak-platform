@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.33";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.33.1";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -206,13 +206,14 @@ export function tradePanelHtml(env, c, here, placeName) {
 /** The dock under the village (the mockup's): the company by rank, the hint, and the road out. */
 export function villageDockHtml(env, c, g, placeName) {
   const multi = g.length > 1, free = !env.busy && !env.view.at;
+  const badge=m=>multi?((m.id===(env.travel?.id??c.party??c.id)?" · leads":"")+(m.id===c.id?" · Playing":"")):"";
   const chip = (m) => {
     const p = env.people?.[m.owner] ?? {}, pct = m.maxHp ? Math.max(0, Math.min(100, Math.round(((m.hp ?? 0) / m.maxHp) * 100))) : 0, tone = pct <= 34 ? "bad" : pct <= 67 ? "hurt" : "";
-    if (m.summaryOnly) return `<div class="ps-ch"><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(env.clsAbbr(m))} ${m.level ?? 1}</small></div></div>`;
-    const draggable = multi && free && env.may(m) && g.filter(env.may).length > 1;
-    return `<div class="ps-ch${m.id === c.id ? " on" : ""}" data-mo="${esc(m.id)}" ${draggable ? `draggable="true" tabindex="0" aria-label="${esc(m.name)}: drag, or press the left and right arrows, to change his place in the marching order"` : ""} data-ps-open="${esc(m.id)}" title="${esc(m.name)}: open the sheet">${draggable ? env.grip : ""}<div class="mo-b"><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(env.clsAbbr(m))} ${m.level ?? 1}</small></div>${m.maxHp ? `<div class="bar"><i class="${tone}" style="width:${pct}%"></i></div>` : ""}<div class="s"><span>${m.maxHp ? `hp ${m.hp}/${m.maxHp}` : ""}</span><span>${M.countOf(m.troops) ? `<span title="${esc(M.describe(m.troops))}">${M.countOf(m.troops)} men \u00b7 </span>` : ""}${m.coins?.gp ?? 0} gp</span></div></div></div>`;
+    if (m.summaryOnly) return `<div class="ps-ch"><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(env.clsAbbr(m))} ${m.level ?? 1}${badge(m)}</small></div></div>`;
+    const draggable = multi && free && env.travel?.walks && env.may(m) && g.filter(env.may).length > 1;
+    return `<div class="ps-ch${m.id === c.id ? " on" : ""}" data-mo="${esc(m.id)}" ${draggable ? `draggable="true" tabindex="0" aria-label="${esc(m.name)}: drag, or press the left and right arrows, to change his place in the marching order"` : ""} data-ps-open="${esc(m.id)}" title="${esc(m.name)}: open the sheet">${draggable ? env.grip : ""}<div class="mo-b"><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(env.clsAbbr(m))} ${m.level ?? 1}${badge(m)}</small></div>${m.maxHp ? `<div class="bar"><i class="${tone}" style="width:${pct}%"></i></div>` : ""}<div class="s"><span>${m.maxHp ? `hp ${m.hp}/${m.maxHp}` : ""}</span><span>${M.countOf(m.troops) ? `<span title="${esc(M.describe(m.troops))}">${M.countOf(m.troops)} men \u00b7 </span>` : ""}${m.coins?.gp ?? 0} gp</span></div></div></div>`;
   };
-  const names = ["Front rank", "Second rank", "Third rank", "Fourth rank", "Fifth rank"], ranks = []; g.forEach((m, i) => (ranks[Math.floor(i / (g.find(m=>m.id===c.party)?.abreast??c.abreast??3))] ??= []).push(m));
+  const names = ["Front rank", "Second rank", "Third rank", "Fourth rank", "Fifth rank"], ranks = []; g.forEach((m, i) => (ranks[Math.floor(i / (env.travel?.abreast??g.find(m=>m.id===c.party)?.abreast??c.abreast??3))] ??= []).push(m));
   const chips = multi ? ranks.map((row, r) => `<div class="mo-rank"><div class="mo-h">${names[r] ?? `Rank ${r + 1}`}</div><div class="mo-row">${row.map(chip).join("")}</div></div>`).join("") : g.map(chip).join("");
   const note = multi ? "Click to walk; the party follows its leader. Party members are listed below the map." : "Click to walk. He is alone: parties are made in the Actors tab, by dragging one character onto another.";
   const fosscraigLead = placeName === "Langstead" && !c.expedition

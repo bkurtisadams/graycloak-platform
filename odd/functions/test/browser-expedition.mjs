@@ -559,6 +559,12 @@ try {
     await desktop.locator("#roadRanks button[data-dir='1']").first().click();
     await desktop.locator("#setRanks").click();
     await desktop.locator("#dlgWin").waitFor({state:"hidden",timeout:5000});
+    await desktop.waitForFunction(id=>document.querySelector(".pb-party [data-ps-open]")?.dataset.psOpen===id || document.querySelector(".pb-party .ps-ch")?.innerText.includes("Ada"),ada.id);
+    const chips=desktop.locator(".pb-party .ps-ch");
+    assert.match(await chips.first().innerText(),/Front rank/i);
+    assert.match(await chips.nth(1).innerText(),/second rank/i);
+    assert.match(await chips.nth(1).innerText(),/leads/);
+    assert.equal(await desktop.locator(".pb-party button").count(),0);
     assert.equal(trip.ch(ada).march,0);
     assert.equal(trip.ch(bob).abreast,1);
     mark("assemble two PCs under one login and reload");
@@ -586,6 +592,7 @@ try {
     if(await front.isEnabled())await front.click();
     await desktop.locator("#coWidth").selectOption("1");
     assert.equal(await desktop.locator("#coRanks div").count(),2);
+    assert.match(await desktop.locator('[data-member="'+newPC.id+'"] [data-co-role]').innerText(),/Selected leader · Second rank/);
     await desktop.locator("#coSave").click();
     await desktop.locator("#dlgWin").waitFor({state:"hidden",timeout:5000});
     assert.equal(trip.ch(bob).party,newPC.id);
@@ -595,6 +602,7 @@ try {
     assert.equal(await desktop.locator("#coLead").inputValue(),newPC.id);
     assert.equal(await desktop.locator("#companyForm input:checked").count(),2);
     assert.equal(trip.ch(bob).march,0);
+    assert.match(await desktop.locator('[data-actor="'+newPC.id+'"].pt-row').first().innerText(),/second rank/i);
     assert.equal(await desktop.locator("[data-member]").first().getAttribute("data-member"),bob.id);
     mark("switch active adventurer without changing leadership");
     const switchTo=await desktop.locator("#coQuick").inputValue()===bob.id?newPC.id:bob.id;

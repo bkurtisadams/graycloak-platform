@@ -288,8 +288,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
 
     if (op === "delveLead") {
       if (!ref && !owns(pt.leader, uid)) return refuse("forbidden", "only the leader's player hands the lead on");
-      const g = P.lead(below(), ids[0], cellKey);
-      for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
+      // Freeze the effective order before changing the leader-first service list.
+        const g = P.lead(below(), ids[0], cellKey);
+        marching(pt.members).forEach((m,march)=>put(m.id,{...byId(m.id),party:g.party,march,abreast:widthOf(pt)}));
       say(`${byId(ids[0]).name} leads the party now.`, null, "party");
       return done({ party: g.party });
     }

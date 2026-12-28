@@ -68,7 +68,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.33";
+export const SERVER_BUILD = "v1.1038.33.1";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -458,8 +458,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         if (!party) return refuse("bad-request", "he isn't travelling");
         if (party.members.some(m => m.doing === "encounter")) return refuse("bad-request", "Resolve the encounter before changing leaders.");
         if (!ref && !owns(party.leader, uid)) return refuse("forbidden", "only the leader's player hands the lead on");
+        // Freeze the effective order before changing the leader-first service list.
         const g = P.lead(above(), ids[0], hk);
-        for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
+        marching(party.members).forEach((m,march)=>put(m.id,{...byId(m.id),party:g.party,march,abreast:widthOf(party)}));
         log(tx, p, camp, `${byId(ids[0]).name} leads the party now.`, null, { kind: "party", journalDay: dayTogether(party.members, day0) });
         return done({ ok: true, party: g.party });
       }

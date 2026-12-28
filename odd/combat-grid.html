@@ -7,13 +7,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.33">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.33">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.33">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.33">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.33.1">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.33.1">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.33.1">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.33.1">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.33">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.33.1">
 <style>
+#roadManage{margin-top:12px}
+#roadManage summary{cursor:pointer;padding:8px 0}
+#roadManage button,#roadManage select{min-height:42px;margin:4px 0}
+#roadManage label{display:block}
+#roadManage select{max-width:100%}
+
 .rank-plan {display:grid;gap:.4rem;margin:.6rem 0}
 .rank-plan div {display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;overflow-wrap:anywhere}
 .rank-plan b {min-width:5rem}
@@ -246,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.33";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.33";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.33";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.33";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.33";
+import { esc } from "./ui-text.mjs?v=1.1038.33.1";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.33.1";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.33.1";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.33.1";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.33.1";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.33";
-import {openHistory} from "./battle-history.mjs?v=1.1038.33";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.33.1";
+import {openHistory} from "./battle-history.mjs?v=1.1038.33.1";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.33";
-import { compareBuild } from "./build-version.mjs?v=1.1038.33";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.33";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.33.1";
+import { compareBuild } from "./build-version.mjs?v=1.1038.33.1";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.33.1";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.33";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.33";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.33.1";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.33.1";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.33";
+import * as vg from "./village-ui.mjs?v=1.1038.33.1";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1449,15 +1455,15 @@ function switchCompanyActor(id){
   }
   return "";
 }
-function companyRow(c,ids,selected){
+function companyRow(c,selected){
   const id=esc(c.id),current=c.id===companyActive(),block=switchBlock(c.id);
   const f=online.api?.fight && myFigs().find(x=>x.charId===c.id);
   const hp=f?.hp??c.hp,max=f?.maxHp??c.maxHp??hp;
-  const role=ids[0]===c.id?"Company leader":ids.includes(c.id)?"Member":"Reserve";
+
   return `<article class="co-row" data-member="${id}" ${current?'aria-current="true"':""}>
     <label><input type="checkbox" value="${id}" ${selected.includes(c.id)?"checked":""}>
     <span><b>${esc(c.name)}</b> · ${esc(rs.CLASS_LABEL[c.cls]??c.cls)} ${c.level??1}
-    <small>${role}${c.party===c.id && c.group.length>1?" · Leads party":""}</small></span></label>
+    <small><span data-co-role></span>${c.party===c.id && c.group.length>1?" · Leads travel":""}</small></span></label>
     <div class="co-vitals"><meter min="0" max="${Math.max(1,max)}" value="${hp}" low="${max*0.35}" high="${max*0.67}" optimum="${max}" aria-label="Health"></meter>
       ${hp}/${max} HP</div>
     <small>${esc(c.where)} · ${esc(c.state)} · Day ${charDay(charOf(c.id)??c)}</small>
@@ -1491,6 +1497,16 @@ function contractCards(contracts){
       </article>`;
     }).join("")}</section>`;
 }
+// The travel leader stays first in service records, independent of formation.
+function orderedParty(pt){
+  const order=new Map((pt.order??[]).map((id,i)=>[id,i]));
+  const pos=m=>order.get(m.id)??m.march??Infinity;
+  return [...pt.members].sort((a,b)=>pos(a)-pos(b));
+}
+function rankName(index,width){
+  const n=Math.floor(index/([1,2,3].includes(width)?width:3));
+  return ["Front rank","Second rank","Third rank","Fourth rank","Fifth rank"][n]??"Rank "+(n+1);
+}
 function widthChoice(id,width=3) {
   return `<label>Formation <select id="${id}">${["Single file","Pairs","Three abreast"].map((name,i)=>
     `<option value="${i+1}" ${width===i+1?"selected":""}>${name}</option>`).join("")}</select></label>`;
@@ -1505,10 +1521,15 @@ function rankPlan(list,width,edit=false) {
   return html;
 }
 function roadFormation(sp){
-  const list=(sp.order??sp.members.map(m=>m.id)).map(id=>sp.members.find(m=>m.id===id)).filter(Boolean);
+  const list=orderedParty(sp);
+  const choices=list.filter(m=>m.mine||sp.walks&&m.id!==sp.id);
+  const manage=choices.length?`<details id="roadManage"><summary>Change leader or leave party</summary>
+    <label>Adventurer <select id="roadMember">${choices.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")}</select></label>
+    <button id="roadLead">Make leader</button> <button id="roadLeave">Leave party</button>
+    <p>Apply formation edits first. Changing the party closes this window.</p></details>`:"";
   openDialog("Marching order",`<p>${esc(sp.members[0].name)} leads travel. Front ranks face the enemy first. Arrows change position without changing leadership.</p>
     ${widthChoice("roadWidth",sp.abreast)}<div class="rank-plan" id="roadRanks" aria-live="polite"></div>
-    ${sp.walks?'<button class="primary" id="setRanks">Apply formation</button>':"The leader sets the formation."}<p role="alert" id="rankError"></p>`);
+    ${sp.walks?'<button class="primary" id="setRanks">Apply formation</button>':"The leader sets the formation."}${manage}<p role="alert" id="rankError"></p>`);
   const box=$("#roadRanks"),choice=$("#roadWidth");
   choice.disabled=!sp.walks;
   const paint=()=>{box.innerHTML=rankPlan(list,Number(choice.value),sp.walks);};
@@ -1518,8 +1539,27 @@ function roadFormation(sp){
     const i=Number(b.dataset.pos),j=i+Number(b.dataset.dir);
     [list[i],list[j]]=[list[j],list[i]];paint();
   };
+  if(manage){
+    const pick=$("#roadMember"),lead=$("#roadLead"),leave=$("#roadLeave");
+    const sync=()=>{
+      lead.hidden=!sp.walks||pick.value===sp.id;
+      leave.hidden=!choices.find(m=>m.id===pick.value)?.mine;
+    };
+    pick.onchange=sync;sync();
+    const change=async give=>{
+      const m=choices.find(m=>m.id===pick.value);
+      if(!confirm(give?"Make "+m.name+" the travel leader?":m.name+" will travel separately. Leave the party?"))return;
+      pick.disabled=lead.disabled=leave.disabled=true;
+      if($("#setRanks"))$("#setRanks").disabled=true;
+      const r=await worldOp(give?"lead":"party",give?{id:m.id}:{ids:[m.id]});
+      if(!box.isConnected)return;
+      if(!r.ok){$("#rankError").textContent=r.error+" Close and reopen Marching order.";return;}
+      $("#dlgWin").hidden=true;dlg.kind=null;
+    };
+    lead.onclick=()=>change(true);leave.onclick=()=>change(false);
+  }
   if(sp.walks)$("#setRanks").onclick=async e=>{
-    e.target.disabled=true;choice.disabled=true;box.inert=true;
+    e.target.disabled=true;choice.disabled=true;box.inert=true;if(manage)$("#roadManage").inert=true;
     const r=await worldOp("formation",{id:sp.members[0].id,membership:sp.membership,abreast:Number(choice.value),order:list.map(m=>m.id)});
     if(!box.isConnected)return;
     if(!r.ok){$("#rankError").textContent=r.error+" Close and reopen Marching order.";return;}
@@ -1544,7 +1584,7 @@ async function openCompany(){
   const selected=ids.length?ids:members.filter(c=>c.available).slice(0,limit).map(c=>c.id);
   const order=result.company.order??ids;
   const sorted=[...order.map(id=>members.find(c=>c.id===id)).filter(Boolean),...members.filter(c=>!order.includes(c.id))];
-  const rows=sorted.map(c=>companyRow(c,ids,selected)).join("");
+  const rows=sorted.map(c=>companyRow(c,selected)).join("");
   openDialog(name||"Build a company",`<div id="companyForm">
     <p>Play switches your view. The leader still directs travel. Check adventurers and use the arrows to set marching order, front first.</p>
     ${contractCards(result.company.contracts)}
@@ -1562,17 +1602,18 @@ async function openCompany(){
     ${iRef()?`<details><summary>Referee · Campaign limit</summary><label>Adventurers per player in each party<input id="coLimit" type="number" min="1" max="12" value="${limit}"></label><button id="coApply">Apply limit</button></details>`:""}
     <div id="coError" class="rs-err" role="alert"></div></div>`);
   const form=$("#companyForm"),lead=$("#coLead"),save=$("#coSave");
-  const chosen=()=>Array.from(form.querySelectorAll("input:checked"),i=>members.find(c=>c.id===i.value));
+  const chosen=()=>Array.from(form.querySelectorAll("[data-member] input:checked"),i=>members.find(c=>c.id===i.value));
   function update(){
     const list=chosen(),preferred=lead.value||ids[0];
+    lead.replaceChildren(...list.map(c=>new Option(c.name,c.id,false,c.id===preferred)));
     for(const row of form.querySelectorAll("[data-member]")){
       const index=list.findIndex(c=>c.id===row.dataset.member);
+      row.querySelector("[data-co-role]").textContent=index<0?"Reserve":(lead.value===row.dataset.member?"Selected leader":"Selected")+" · "+rankName(index,Number($("#coWidth").value));
       row.querySelector('[data-shift="-1"]').disabled=index<=0;
       row.querySelector('[data-shift="1"]').disabled=index<0||index===list.length-1;
       row.querySelector("b").textContent=(index<0?"":(index+1)+". ")+members.find(c=>c.id===row.dataset.member).name;
     }
     $("#coRanks").innerHTML=rankPlan(list,Number($("#coWidth").value));
-    lead.replaceChildren(...list.map(c=>new Option(c.name,c.id,false,c.id===preferred)));
     const issue=online.api?.fight?"Finish the battle before assembling.":!list.length?"Choose a member.":list.length>limit?"Remove an adventurer.":
       list.some(c=>!c.available||c.where!==list[0].where)?"Meet in one town before assembling.":
       !$("#coName").value.trim()?"Name your company.":"";
@@ -1585,7 +1626,7 @@ async function openCompany(){
     const adjacent=rows[rows.indexOf(row)+dir];
     if(adjacent){if(dir<0)adjacent.before(row);else adjacent.after(row);update();row.scrollIntoView({block:"nearest"});}
   };
-  form.oninput=e=>{if(e.target!==lead)update();};
+  form.oninput=update;
   update();
   const close=()=>{$("#dlgWin").hidden=true;dlg.kind=null;};
   for(const b of form.querySelectorAll("[data-co-recruit]"))b.onclick=()=>openRecruitment(b.dataset.coRecruit);
@@ -1806,9 +1847,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.33";
+const BUILD = "v1.1038.33.1";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.33";
+const SERVER_NEEDED = "v1.1038.33.1";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -1914,9 +1955,10 @@ function townParty(c, placeName) {
   const party = partyFor(c.id);
   if (!party || !party.members.every((m) => m.doing === "town" && (m.where ?? world.home) === placeName)) return null;
   const members = party.members.map((m) => charOf(m.id) ?? { ...m, summaryOnly: true });
-  members.sort((a, b) => (a.march ?? 1e6) - (b.march ?? 1e6));
+  const position=m=>party.order?.includes(m.id)?party.order.indexOf(m.id):m.march??1e6;
+  members.sort((a,b)=>position(a)-position(b));
   const leader = members.find((m) => m.id === party.id);
-  return leader ? { leader, members, where: placeName, day: party.day } : null;
+  return leader ? { leader, members, abreast:party.abreast, where: placeName, day: party.day } : null;
 }
 /** The company walks: the one acted for goes to the spot, the rest fall in behind him along the way he came. */
 function villageWalk(c, uid, placeName, to) {
@@ -2039,8 +2081,13 @@ function bindVillage(el, c, uid) {
   $("#vgRoad")?.addEventListener("click", () => leaveScene(c, uid));
   $("#wLeave")?.addEventListener("click", () => { lobby.view.at = null; renderLobbyStage(); });
   // the marching order: drop a name on another to take his place; the arrow keys move the one in focus
-  const order = () => villageGroup(c, uid, placeName).map((m) => m.id);
-  const march = (ids) => { ids.forEach((id, i) => { const x = charOf(id); if (x) x.march = i; }); online.api.world("march", table.cid, { id: c.id, order: ids }); renderLobbyStage(); };
+  const marchGroup=partyFor(c.id);
+  const order=()=> (marchGroup?orderedParty(marchGroup):villageGroup(c,uid,placeName)).map(m=>m.id);
+  const march=async ids=>{
+    if(!marchGroup?.walks || world.busy)return;
+    await worldOp("formation",{id:c.id,order:ids,abreast:marchGroup.abreast??3,membership:marchGroup.membership});
+    if(lobby.focusMo)renderLobbyStage();
+  };
   el.querySelectorAll(".vg-dock .ps-ch[draggable]").forEach((chp) => {
     const id = chp.dataset.mo;
     chp.addEventListener("dragstart", (ev) => { lobby.dragMo = id; ev.dataTransfer.effectAllowed = "move"; ev.dataTransfer.setData("text/plain", id); chp.classList.add("drag"); });
@@ -2202,7 +2249,7 @@ function partyPopHtml(byHex, sp) {
   const h = viewHexes()[k] ?? {}, person = (m) => table.game.people?.[m.owner] ?? {};
   const mem = (m) => `<div class="wp-m"><span class="dot" style="background:${esc(person(m).color ?? "#888")}"></span><b>${esc(m.name)}</b><small>${esc(clsAbbr(m))} ${m.level ?? 1}${person(m).name ? ` \u00b7 ${esc(person(m).name)}` : ""}</small>${m.maxHp ? `<span class="hp">hp ${m.hp}/${m.maxHp}</span>` : ""}</div>`;
   const road = list.filter(onRoad), town = list.filter((pt) => !onRoad(pt));
-  const rows = road.map((pt) => `<div class="wp-pt${pt.id === sp?.id ? " on" : ""}"><div class="wp-h"><span>${pt.members.length > 1 ? `Party of ${pt.members.length} \u00b7 ${esc(pt.members[0].name)} leads` : "Alone"}${pt.encounter ? " \u00b7 an encounter waits" : ""}</span>${pt.id === sp?.id ? `<i>selected</i>` : `<button type="button" data-wp-sel="${esc((pt.members.find((m) => m.mine && charOf(m.id)) ?? pt.members.find((m) => charOf(m.id)))?.id ?? "")}">Select</button>`}</div>${pt.members.map(mem).join("")}</div>`).join("");
+  const rows = road.map((pt) => `<div class="wp-pt${pt.id === sp?.id ? " on" : ""}"><div class="wp-h"><span>${pt.members.length > 1 ? `Party of ${pt.members.length} \u00b7 ${esc(pt.members[0].name)} leads` : "Alone"}${pt.encounter ? " \u00b7 an encounter waits" : ""}</span>${pt.id === sp?.id ? `<i>selected</i>` : `<button type="button" data-wp-sel="${esc((pt.members.find((m) => m.mine && charOf(m.id)) ?? pt.members.find((m) => charOf(m.id)))?.id ?? "")}">Select</button>`}</div>${orderedParty(pt).map(mem).join("")}</div>`).join("");
   const inside = town.length ? `<div class="wp-pt in"><div class="wp-h"><span>Inside ${esc(h.place ?? "the town")}</span></div>${town.flatMap((pt) => pt.members).map(mem).join("")}</div>` : "";
   return `<div class="w-pop" id="wPop" data-hexk="${k}" hidden><div class="wp-top"><b>${esc(hexNo(k))}${h.place ? ` \u00b7 ${esc(h.place)}` : ""}</b><button type="button" id="wPopX" aria-label="Close">\u00d7</button></div>${rows}${inside}${road.length > 1 ? `<div class="note">Select a party to move it. Parties on the same hex join from the strip under the map.</div>` : ""}</div>`;
 }
@@ -2316,12 +2363,11 @@ function partyBarHtml(uid, sp, c) {
   const prompt = !sp && !(world.parties ?? []).some(onRoad) && mapRecovery(myChars(uid),uid);
   if (prompt) return `<div class="ps-dock road-recovery"><strong>Your adventurers have fallen.</strong><button type="button" id="wRecover">${prompt}</button></div>`;
   if (!sp) return `<div class="ps-dock"><span class="note">${PLAYER ? "Your characters are in town: leave the scene there to come out onto the map." : (world.parties ?? []).some(onRoad) ? "Click a Party token to see who is there; drag it to a lit hex to move the party." : "No party is on the road. A party comes onto this map when it leaves its town scene."}</span></div>`;
-  const multi = sp.members.length > 1, leadMine = sp.members[0].mine, free = !sp.encounter && !world.busy;
-  const chips = sp.members.map((m, i) => {
+  const multi = sp.members.length > 1, free = !sp.encounter && !world.busy;
+  const chips = orderedParty(sp).map((m, i) => {
     const x = charOf(m.id), p = table.game?.people?.[m.owner] ?? {}, hp = x?.hp ?? m.hp, max = x?.maxHp ?? m.maxHp;
     const pct = max ? Math.max(0, Math.min(100, Math.round(((hp ?? 0) / max) * 100))) : 0, tone = pct <= 34 ? "bad" : pct <= 67 ? "hurt" : "";
-    const acts = `${multi && m.mine ? `<button data-pb-leave="${esc(m.id)}" ${free ? "" : "disabled"} title="${esc(m.name)} leaves the party and goes his own way">Leave</button>` : ""}${multi && i > 0 && leadMine ? `<button data-pb-lead="${esc(m.id)}" ${free ? "" : "disabled"} title="Hand the lead to ${esc(m.name)}">Lead</button>` : ""}`;
-    return `<div class="ps-ch${m.id === c?.id ? " on" : ""}" ${x ? `data-ps-open="${esc(m.id)}" title="${esc(m.name)}: open the sheet"` : ""}><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(clsAbbr(m))} ${m.level ?? 1}${m.mine && PLAYER ? "" : ` \u00b7 ${esc(p.name ?? "")}`}${multi && i === 0 ? " \u00b7 leads" : ""}</small></div>${max ? `<div class="bar"><i class="${tone}" style="width:${pct}%"></i></div>` : ""}<div class="s"><span>${max ? `hp ${hp}/${max}` : ""}</span><span class="pb-acts">${acts}</span></div></div>`;
+    return `<div class="ps-ch${m.id === c?.id ? " on" : ""}" ${x ? `data-ps-open="${esc(m.id)}" title="${esc(m.name)}: open the sheet"` : ""}><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(clsAbbr(m))} ${m.level ?? 1}${m.mine && PLAYER ? "" : ` \u00b7 ${esc(p.name ?? "")}`}${multi && m.id === sp.id ? " · leads" : ""}</small></div>${max ? `<div class="bar"><i class="${tone}" style="width:${pct}%"></i></div>` : ""}<div class="s"><span>${max ? `hp ${hp}/${max}` : ""}</span><span>${multi?rankName(i,sp.abreast):""}${multi&&m.id===c?.id?" · Playing":""}</span></div></div>`;
   }).join("");
   const mine = sp.members.filter((m) => m.mine);
   const near = (world.parties ?? []).filter((pt) => pt.id !== sp.id && onRoad(pt) && pt.hex.q === sp.hex.q && pt.hex.r === sp.hex.r);
@@ -2350,7 +2396,7 @@ function partyBarHtml(uid, sp, c) {
     <div class="pb-day">${actionGuide("road",{...guide,hint:(quiet?result.message+" ":"")+guide.hint+(cost?" · "+cost:"")},
       place+" · "+dayLabel+(cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""))}</div>
     <div class="road-actions action-options" role="group" aria-label="Travel actions">
-      ${multi&&free?`<button id="roadOrder">Marching order<small>${["","Single file","Pairs","Three abreast"][sp.abreast??3]}</small></button>`:""}
+      ${multi&&free?`<button id="roadOrder">Party &amp; marching order<small>${["","Single file","Pairs","Three abreast"][sp.abreast??3]}</small></button>`:""}
       ${cue.camp && gear?`<button class="${emphasis("gear")}" id="roadGear">Manage equipment</button>`:""}
       ${shortcut?`<button class="${emphasis("town")}" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}
       ${stops.length && (!shortcut || stops.length>1)?`<select id="roadDest" aria-label="Reachable destinations"><option value="">Choose destination</option>
@@ -2364,8 +2410,6 @@ function bindPartyBar(el, sp) {
   el.querySelector("#roadOrder")?.addEventListener("click",()=>roadFormation(sp));
   if (!sp) return;
   const stop = (fn) => (ev) => { ev.stopPropagation(); fn(ev.currentTarget); };
-  el.querySelectorAll("[data-pb-leave]").forEach((b) => b.addEventListener("click", stop(async (t) => { const id = t.dataset.pbLeave, r = await worldOp("party", { ids: [id] }); if (r.ok && lobby.view) { world.msg = `${charOf(id)?.name ?? "He"} goes his own way.`; renderLobbyStage(); } })));
-  el.querySelectorAll("[data-pb-lead]").forEach((b) => b.addEventListener("click", stop((t) => worldOp("lead", { id: t.dataset.pbLead }))));
   el.querySelectorAll("[data-pb-join]").forEach((b) => b.addEventListener("click", stop(async (t) => { const r = await worldOp("party", { ids: sp.members.filter((m) => m.mine).map((m) => m.id), with: t.dataset.pbJoin }); if (r.ok) { world.msg = ""; renderLobbyStage(); } })));
   $("#pbEnter")?.addEventListener("click", () => enterSceneHere(sp));
   const campHere=async()=>{
@@ -2760,7 +2804,7 @@ async function delveOp(op, data = {}) {
     return r;
   }
   if (r.ok) {
-    if (r.delve) delve.view=r.delve;
+    if (r.delve) {delve.view=r.delve;if(sbTab==="party")renderRoster();}
     const moved=r.moved!=null ? "Moved "+r.moved+" ft." : "";
     delve.msg=r.text ?? [moved,...(r.events??[])].filter(Boolean).join(" ");
   } else {
@@ -2823,7 +2867,7 @@ function renderDelveStage(el, g, uid) {
   const detailed=wideTable.matches;
   const colourOfMember = (m) => table.game?.people?.[m?.owner]?.color ?? "#1f2b38";
   const reach = delveReach(V, sp);
-  const mins = sp ? (sp.turn - 1) * 10 + Math.round(((sp.spent ?? 0) / (sp.feet || 1)) * 10) : 0, below = mins < 60 ? `${mins} minutes below` : `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""} below`;
+  const mins = sp ? (sp.turn - 1) * 10 + Math.round(((sp.spent ?? 0) / (sp.feet || 1)) * 10) : 0, below = mins < 60 ? `${mins} minute${mins===1?"":"s"} below` : `${Math.floor(mins / 60)} hr${mins % 60 ? ` ${mins % 60} min` : ""} below`;
   const turn0 = !sp ? "No party on this level" : sp.meeting ? `Turn ${sp.turn} \u00b7 ${sp.meeting.type === "room" ? "a room's keepers" : "wandering monsters"}` : sp.restDue ? `Turn ${sp.turn} \u00b7 the party must rest ${sp.restTurns > 1 ? "two turns" : "a turn"}` : `Turn ${sp.turn} \u00b7 ${sp.left} feet left of ${sp.feet} \u00b7 rest due in ${sp.restIn} turn${sp.restIn === 1 ? "" : "s"}`;
   const turn = sp ? `${sp.day ? `Party day ${sp.day} \u00b7 ` : ""}${turn0} \u00b7 ${below}` : turn0;
   const top = `<div class="dg-top"><span class="dg-pill">10 ft per square · Drag to pan · Pinch or scroll to zoom</span><span class="dg-chip">${turn}</span>${PLAYER ? "" : `<details class="delve-ref"><summary>Referee${canMask && !masked?" · Full map":""}</summary><span class="dg-acts">${canMask ? `<label class="dg-pill w-asplayers" title="Unticked, the whole level shows, as only the referee knows it"><input type="checkbox" id="dvAsPlayers" ${masked ? "checked" : ""}> as the players see it</label>` : ""}<button type="button" data-dv="refmap">The referee\u2019s map</button></span></details>`}</div>`;
@@ -2839,7 +2883,7 @@ function renderDelveStage(el, g, uid) {
   const chip = (m) => {
     const x = charOf(m.id), p = table.game?.people?.[m.owner] ?? {}, hp = x?.hp ?? m.hp, max = x?.maxHp ?? m.maxHp;
     const pct = max ? Math.max(0, Math.min(100, Math.round(((hp ?? 0) / max) * 100))) : 0, tone = pct <= 34 ? "bad" : pct <= 67 ? "hurt" : "";
-    return `<div class="ps-ch${m.id === leadId ? " on" : ""}" data-mo="${esc(m.id)}" ${mayOrder ? `draggable="true" tabindex="0" aria-label="${esc(m.name)}: drag, or press the left and right arrows, to change his place in the marching order"` : ""} ${x ? `data-ps-open="${esc(m.id)}" title="${esc(m.name)}: open the sheet"` : ""}>${mayOrder ? MO_GRIP : ""}<div class="mo-b"><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(clsAbbr(m))} ${m.level ?? 1}${multi && m.id === leadId ? " \u00b7 leads" : ""}</small></div>${max ? `<div class="bar"><i class="${tone}" style="width:${pct}%"></i></div>` : ""}<div class="s"><span>${max ? `hp ${hp}/${max}` : ""}</span><span class="pb-acts">${multi && m.mine ? `<button type="button" data-dv-leave="${esc(m.id)}" ${free ? "" : "disabled"} title="${esc(m.name)} leaves the party and goes his own way">Leave</button>` : ""}</span></div></div></div>`;
+    return `<div class="ps-ch${m.id === companyActive() ? " on" : ""}" data-mo="${esc(m.id)}" ${mayOrder ? `draggable="true" tabindex="0" aria-label="${esc(m.name)}: drag, or press the left and right arrows, to change his place in the marching order"` : ""} ${x ? `data-ps-open="${esc(m.id)}" title="${esc(m.name)}: open the sheet"` : ""}>${mayOrder ? MO_GRIP : ""}<div class="mo-b"><div class="n"><span class="dot" style="background:${esc(p.color ?? "#888")}"></span>${esc(m.name)} <small>${esc(clsAbbr(m))} ${m.level ?? 1}${multi && m.id === leadId ? " · leads" : ""}${multi&&m.id===companyActive()?" · Playing":""}</small></div>${max ? `<div class="bar"><i class="${tone}" style="width:${pct}%"></i></div>` : ""}<div class="s"><span>${max ? `hp ${hp}/${max}` : ""}</span><span class="pb-acts">${multi && m.mine ? `<button type="button" data-dv-leave="${esc(m.id)}" ${free ? "" : "disabled"} title="${esc(m.name)} leaves the party and goes his own way">Leave</button>` : ""}</span></div></div></div>`;
   };
   const rankNames = ["Front rank", "Second rank", "Third rank", "Fourth rank", "Fifth rank"], byRank = [];
   for (const m of sp?.members ?? []) (byRank[m.rank ?? 0] ??= []).push(m);
@@ -5412,7 +5456,7 @@ function renderRoster() {
   /* The parties (approved mockup 25 Nov 2026): a card to each party where the scene is, its members in marching order;
      a character is dragged onto a party to join it, or onto the new party to go apart. Parties elsewhere fold under their place. */
   const areaOf = (c) => (c.under ? `u|${c.under.lid}` : `h|${hexKeyOf(c)}`), spotOf = (c) => (c.under ? `${areaOf(c)}|${c.under.x},${c.under.y}` : areaOf(c)), pidOf = (c) => c.party ?? c.id;
-  const byParty = new Map(); for (const c of shown.filter(alive)) { const k = `${pidOf(c)}|${spotOf(c)}`; if (!byParty.has(k)) byParty.set(k, []); byParty.get(k).push(c); }
+  const byParty = new Map(); for (const c of table.chars.filter(alive)) { const k = `${pidOf(c)}|${spotOf(c)}`; if (!byParty.has(k)) byParty.set(k, []); byParty.get(k).push(c); }
   const parties = [...byParty.values()].map((list) => {
     const members = list.map((c, i) => [c, i]).sort((a, b) => (a[0].march ?? 1e6) - (b[0].march ?? 1e6) || (a[0].createdAt ?? 0) - (b[0].createdAt ?? 0) || a[1] - b[1]).map(([c]) => c);
     const leader = members.find((c) => c.id === pidOf(c)) ?? members.slice().sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))[0];
@@ -5420,25 +5464,29 @@ function renderRoster() {
   }).sort((a, b) => (a.leader.name ?? "").localeCompare(b.leader.name ?? ""));
   const acting = lobby.view?.id ? charOf(lobby.view.id) : null, hereArea = acting && alive(acting) ? areaOf(acting) : null, busy = world.busy || delve.busy;
   const currentTownParty = townParty(acting, acting?.where ?? world.home);
-  if (currentTownParty) {
-    const memberIds = new Set(currentTownParty.members.map((m) => m.id));
-    for (let i = parties.length - 1; i >= 0; i--) {
-      if (parties[i].members.some((m) => memberIds.has(m.id))) parties.splice(i, 1);
-    }
-    if (!q || currentTownParty.members.some((m) => m.name.toLowerCase().includes(q))) {
-      parties.unshift({ ...currentTownParty, area: hereArea, under: false });
-    }
+  const current=acting?.under ? delve.view?.parties?.find(pt=>pt.members.some(m=>m.id===acting.id)) : acting&&partyFor(acting.id);
+  const activeGroup=currentTownParty??(current&&acting&&alive(acting)?{
+    leader:charOf(current.leader??current.id)??{...current.members.find(m=>m.id===(current.leader??current.id)),summaryOnly:true},
+    members:orderedParty(current).map(m=>charOf(m.id)??{...m,summaryOnly:true}),
+    where:acting.where,day:current.day,abreast:current.abreast,under:!!acting.under
+  }:null);
+  if(activeGroup){
+    const memberIds=new Set(activeGroup.members.map(m=>m.id));
+    for(let i=parties.length-1;i>=0;i--)if(parties[i].members.some(m=>memberIds.has(m.id)))parties.splice(i,1);
+    parties.unshift({...activeGroup,area:hereArea});
   }
-  const RANKS = ["front rank", "second rank", "third rank", "fourth rank", "fifth rank"], may = (c) => ref || rs.levelOf(c, uid) >= rs.OWNERSHIP.OWNER;
+  if(q)for(let i=parties.length-1;i>=0;i--)if(!parties[i].members.some(m=>m.name?.toLowerCase().includes(q)))parties.splice(i,1);
+  const may = (c) => ref || rs.levelOf(c, uid) >= rs.OWNERSHIP.OWNER;
   const ptRow = (pt, c, i, live) => {
+    const rank=rankName(i,pt.abreast??pt.leader.abreast).toLowerCase();
     if (c.summaryOnly) {
       const color = g.people?.[c.owner]?.color ?? "#7b8794";
-      return `<div class="pt-row limited"><span class="pt-nogrip"></span><span class="dot" style="background:${esc(color)}"></span><span class="pt-n"><b>${esc(c.name)}</b> <small>${esc(nameOf(c.owner))}</small></span>${c.id === pt.leader.id ? '<span class="pt-leads">leads</span>' : ""}</div>`;
+      return `<div class="pt-row limited"><span class="pt-nogrip"></span><span class="dot" style="background:${esc(color)}"></span><span class="pt-n"><b>${esc(c.name)}</b> <small>${esc(nameOf(c.owner))} · ${rank}</small></span>${c.id === pt.leader.id ? '<span class="pt-leads">leads</span>' : ""}</div>`;
     }
     const lvl = ref ? 3 : rs.levelOf(c, uid), p = g.people?.[c.owner] ?? {}, multi = pt.members.length > 1, lead = c.id === pt.leader.id;
-    const sub = lvl < 2 ? esc(p.name ?? "") : `${esc(clsAbbr(c))} ${c.level ?? 1} \u00b7 ${multi ? RANKS[Math.floor(i / 3)] ?? `rank ${Math.floor(i / 3) + 1}` : esc(p.name ?? "Player")}`;
+    const sub = lvl < 2 ? esc(p.name ?? "")+(multi?" · "+rank:"") : `${esc(clsAbbr(c))} ${c.level ?? 1} \u00b7 ${multi ? rank : esc(p.name ?? "Player")}`;
     const drag = live && may(c) && !busy && !c.encounter && c.doing !== "encounter";
-    return `<div class="pt-row${lvl < 2 ? " limited" : ""}" data-actor="${esc(c.id)}" tabindex="0" ${drag ? 'draggable="true"' : ""} title="${esc(c.name)}: click for the sheet${drag ? "; drag onto a party to join it" : ""}">${drag ? MO_GRIP : `<span class="pt-nogrip"></span>`}<span class="dot" style="background:${esc(p.color ?? "#7b8794")}"></span><span class="pt-n"><b>${esc(c.name || "?")}</b> <small>${sub}</small></span>${multi ? (lead ? `<span class="pt-leads">leads</span>` : live && (ref || rs.levelOf(pt.leader, uid) >= rs.OWNERSHIP.OWNER) ? `<button type="button" class="pt-lead" data-pt-lead="${esc(c.id)}" ${busy ? "disabled" : ""} title="Hand the lead to ${esc(c.name)}">Lead</button>` : "") : ""}${KEBAB(c)}</div>`;
+    return `<div class="pt-row${lvl < 2 ? " limited" : ""}" data-actor="${esc(c.id)}" tabindex="0" ${drag ? 'draggable="true"' : ""} title="${esc(c.name)}: click for the sheet${drag ? "; drag onto a party to join it" : ""}">${drag ? MO_GRIP : `<span class="pt-nogrip"></span>`}<span class="dot" style="background:${esc(p.color ?? "#7b8794")}"></span><span class="pt-n"><b>${esc(c.name || "?")}</b> <small>${sub}${c.id===companyActive()?" · Playing":""}</small></span>${multi ? (lead ? `<span class="pt-leads">leads</span>` : live && (ref || rs.levelOf(pt.leader, uid) >= rs.OWNERSHIP.OWNER) ? `<button type="button" class="pt-lead" data-pt-lead="${esc(c.id)}" ${busy ? "disabled" : ""} title="Hand the lead to ${esc(c.name)}">Lead</button>` : "") : ""}${KEBAB(c)}</div>`;
   };
   const ptCard = (pt, live) => `<div class="pt-card${pt.members.some(m=>m.id===acting?.id) ? " ac-current" : ""}" data-pt="${esc(pt.leader.id)}"><div class="pt-h"><b>${pt.members.length > 1 ? `${esc(pt.leader.name)}\u2019s party` : esc(pt.leader.name)}</b><span>${pt.members.length > 1 ? pt.members.length : "alone"} \u00b7 day ${pt.day}</span></div>${pt.members.map((c, i) => ptRow(pt, c, i, live)).join("")}</div>`;
   const areas = new Map(); for (const pt of parties) { if (!areas.has(pt.area)) areas.set(pt.area, []); areas.get(pt.area).push(pt); }
@@ -5508,8 +5556,14 @@ function renderRoster() {
       // within his own party: the marching order, dropped before the row he lands on (after it, on its lower half)
       const onRow = ev.target.closest?.(".pt-row"), ids = pt.members.map((m) => m.id).filter((x) => x !== id); if (!onRow?.dataset.actor || onRow.dataset.actor === id) return;
       const rb = onRow.getBoundingClientRect(); ids.splice(ids.indexOf(onRow.dataset.actor) + (ev.clientY > rb.top + rb.height / 2 ? 1 : 0), 0, id);
-      ids.forEach((x, n) => { const m = charOf(x); if (m) m.march = n; });
-      if (c.under) delveOp("delveMarch", { id: pt.leader.id, order: ids }); else { online.api.world("march", table.cid, { id, order: ids.filter((memberId) => { const m = charOf(memberId); return m && may(m); }) }); renderLobbyStage(); }
+      // Submit the complete formation, including members with private sheets.
+      // A rejected request must not leave a local-only order behind.
+      if(c.under) delveOp("delveMarch",{id:pt.leader.id,order:ids});
+      else {
+        const group=partyFor(id);
+        if(group?.walks) worldOp("formation",{id,order:ids,abreast:group.abreast??3,membership:group.membership});
+        else {world.error="Only the travel leader or referee can set marching order.";renderLobbyStage();}
+      }
     });
   });
 }

@@ -857,3 +857,17 @@ test("legacy wage agreements begin on activation without retroactive charges",as
   assert.equal(result.paid,0);
   assert.equal((await g.call("bob",start)).ok,false);
 });
+
+test("P5.1 handing travel leadership to a new member preserves formation and positions",async()=>{
+  const g=game(),a=await brom(g),b=await brom(g,"bob","Kef"),c=await brom(g,"ann","Ada");
+  const stamp=(await g.call("bob",{op:"companyRead"})).company.stamp;
+  assert.ok((await g.call("bob",{op:"companySave",name:"Watch",ids:[a,b],order:[b,a],abreast:2,stamp})).ok);
+  const joined=await g.call("ann",{op:"party",ids:[c],with:a});
+  assert.ok(joined.ok,joined.error);
+  const result=await g.call("bob",{op:"lead",id:c});
+  assert.ok(result.ok,result.error);
+  const pt=result.parties.find(p=>p.id===c);
+  assert.equal(pt.abreast,2);
+  assert.deepEqual(pt.order,[b,a,c]);
+  assert.equal(pt.members[0].id,c);
+});

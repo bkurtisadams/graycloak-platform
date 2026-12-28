@@ -529,3 +529,16 @@ test("restoring a smaller combat board blocks the unused canvas margins",()=>{
   assert.equal(state.walls[29][53],true);
   assert.equal(state.width,30);
 });
+
+test("P5.1 ranks respect the formation and keep a rear leader independent of order",()=>{
+  const {orderedParty,rankName}=new Function(body("orderedParty")+body("rankName")+"return {orderedParty,rankName}")();
+  const members=["leader","guard","scout","cleric"].map(id=>({id}));
+  const order=["guard","scout","cleric","leader"];
+  assert.deepEqual(orderedParty({members,order}).map(m=>m.id),order);
+  assert.equal(members[0].id,"leader");
+  assert.deepEqual([0,1,2,3].map(i=>rankName(i,2)),["Front rank","Front rank","Second rank","Second rank"]);
+  assert.equal(rankName(3,1),"Fourth rank");
+  assert.equal(rankName(2,3),"Front rank");
+  assert.equal(rankName(5,1),"Rank 6");
+  assert.equal(rankName(3,undefined),"Second rank");
+});
