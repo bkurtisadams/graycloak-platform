@@ -1149,3 +1149,121 @@ test("Hiro and Skeleton 2 cannot strike or shoot across a blocked diagonal",()=>
   assert.ok(rules.board.meleeContact(s,a,b));
   assert.ok(rules.board.lineOfSight(s,b,a));
 });
+
+async function largeBattle(total){
+  const g=game({withFights:true}),id=await brom(g);
+  await walkDay(g,"bob",id,{dir:"NE"},[6],MEET);
+  const {fid}=await g.call("bob",{op:"stand",id});
+  const paths=fightPaths("c1",fid),read=k=>g.store.docs.get(paths[k]);
+  const s=rules.fightStore.fromStored(read("state"));
+  rules.reserves.muster(s,total);
+  return {s,g,id,paths,fid,read};
+}
+
+test("G10 · full-force morale checks once per threshold, surviving waves slow and replay",async()=>{
+  const {s}=await largeBattle(36);
+  const line=s.figures.filter(f=>f.side==="B");
+  const check=(st,dice)=>rules.fightRunner.moralePass(st,()=>dice);
+  for(const f of line.slice(0,11))f.hp=0;
+  assert.deepEqual(check(s,0),[]);
+  line[11].hp=0;
+  const first=check(s,0.99);
+  assert.equal(first[0].sideTotal,36);
+  assert.equal(first[0].holds,true);
+  assert.equal(s.force.wave,4);
+  assert.deepEqual(check(s,0),[]);
+  for(const f of line)f.hp=0;
+  const copy=rules.fightStore.fromStored(rules.fightStore.toStored(s));
+  const routed=check(s,0);
+  assert.equal(routed[0].threshold,2);
+  assert.equal(routed.at(-1).reason,"rout");
+  assert.equal(s.force.stoodDown,12);
+  assert.equal(s.force.reserve,0);
+  rules.fightRunner.checkOver(s);
+  assert.equal(s.winner,"A");
+  assert.equal(check(copy,.99)[0].holds,true);
+  assert.equal(copy.force.wave,2);
+  copy.round++;
+  const events=[];
+  rules.reserves.reinforce(copy,()=>.2,events);
+  rules.reserves.reinforce(copy,()=>.2,events);
+  assert.equal(events.length,1);
+  assert.equal(events[0].count,2);
+  assert.deepEqual(check(copy,0),[]);
+});
+
+test("G10 · a wiped front can rout reserves without converting them to kills or XP",async()=>{
+  const {s,g,paths,fid,read,id}=await largeBattle(72);
+  const ch=g.store.docs.get(g.p.character(id));
+  const monster=rules.MONSTERS.find(m=>m.key===s.entry.key);
+  const kills=rules.settleEncounter({monsters:Array(24).fill(monster.hd),members:[{id,level:ch.level,fought:true,lootCut:1}]});
+  const expected=rules.recovery.forecast(ch,kills.members[0].award,ch.hp);
+  for(const f of s.figures)if(f.side==="B")f.hp=0;
+  rules.fightRunner.moralePass(s,()=>0);
+  rules.fightRunner.checkOver(s);
+  assert.equal(s.force.stoodDown,48);
+  g.store.docs.set(paths.state,rules.fightStore.toStored(s));
+  const r=await g.fights.act({uid:"bob",data:{cid:"c1",fid,rev:read("fight").rev,
+    rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  assert.ok(r.ok,r.error);
+  const settled=read("fight").settled;
+  assert.equal(settled.remaining,48);
+  assert.equal(settled.awards[0].xp,expected.gained);
+  assert.match(g.store.docs.get(g.p.character(id)).lastBattle.forceSummary,/48 reserves routed/);
+  assert.equal(settled.result,"Field held");
+  assert.equal(settled.force.withdrawal,"rout");
+});
+
+test("G10 · morale exemptions and occupied entry lanes protect live troops",async()=>{
+  const {s}=await largeBattle(30);
+  const line=s.figures.filter(f=>f.side==="B");
+  for(const f of line)f.monsterKey="troll";
+  s.entry.key="troll";
+  for(const f of line.slice(0,12))f.hp=0;
+  assert.deepEqual(rules.fightRunner.moralePass(s,()=>0),[]);
+  s.entry.cells=[{x:line[12].x,y:line[12].y,facing:4}];
+  s.round++;
+  rules.reserves.reinforce(s,()=>0,[]);
+  assert.equal(s.force.blocked,true);
+  assert.equal(s.force.reserve,6);
+  line[12].hp=0;
+  s.round++;
+  rules.reserves.reinforce(s,()=>0,[]);
+  assert.equal(s.force.blocked,false);
+  assert.equal(s.force.arrivals,1);
+});
+
+test("G10 · 500 opponents retain unique identities and bounded deployments and documents",async()=>{
+  const {s}=await largeBattle(500);
+  assert.equal(s.entry.cells,null);
+  for(let i=0;i<65 && s.force.reserve;i++){
+    for(const f of s.figures)if(f.side==="B")f.hp=0;
+    s.round++;
+    const events=[];
+    rules.reserves.reinforce(s,()=>0.5,events);
+    assert.ok(events[0].count>0 && events[0].count<=8);
+    assert.equal(s.force.reserve+s.figures.length-1,500);
+  }
+  assert.equal(s.force.arrivals,476);
+  assert.equal(new Set(s.figures.map(f=>f.id)).size,501);
+  const stored=rules.fightStore.toStored(s),view=rules.fightView.viewFor(s,{uid:"bob"});
+  assert.ok(Buffer.byteLength(JSON.stringify(stored))<800000);
+  assert.ok(Buffer.byteLength(JSON.stringify(view))<400000);
+  assert.ok(!view.entry && !view.rngState);
+});
+
+test("Inn party rest heals each wound independently and leaves unrelated guests alone",async()=>{
+  const g=game(), a=await brom(g), b=await brom(g,"bob","Bera"), other=await brom(g,"bob","Cal");
+  const get=id=>g.store.docs.get(g.p.character(id));
+  const ids=[a,b];
+  assert.ok((await g.call("bob",{op:"party",ids})).ok);
+  Object.assign(get(a),{hp:2,maxHp:3});
+  Object.assign(get(b),{hp:1,maxHp:4,restDays:1,restThrough:1});
+  const before=structuredClone(get(other));
+  const request={op:"companyRest",place:"Langstead",ids,days:5,expected:ids.map(id=>rules.roster.restSnapshot(get(id)))};
+  const r=await g.call("bob",request);
+  assert.ok(r.ok,r.error);
+  assert.deepEqual(ids.map(id=>[get(id).hp,get(id).day]),[[3,6],[4,6]]);
+  assert.equal((await g.call("bob",request)).code,"stale");
+  assert.deepEqual(get(other),before);
+});

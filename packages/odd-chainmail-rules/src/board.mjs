@@ -54,6 +54,18 @@ export const centre = (f) => ({ x: f.x + (sz(f) - 1) / 2, y: f.y + (sz(f) - 1) /
 export function isWall(state, x, y) {
   return x < 0 || y < 0 || x >= state.width || y >= state.height || !!state.walls[y][x];
 }
+// One immutable-board operation only. Positions may change between decisions.
+export function occupancy(state,except){
+  const cells=new Map();
+  for(const f of state.figures){
+    if(f===except || !f.placed || !present(f))continue;
+    for(let y=f.y;y<f.y+sz(f);y++)for(let x=f.x;x<f.x+sz(f);x++){
+      const k=y*state.width+x;
+      if(!cells.has(k))cells.set(k,f);
+    }
+  }
+  return cells;
+}
 export function occupant(state, x, y, except) {
   return state.figures.find((f) => f !== except && f.placed && present(f) && covers(f, x, y));
 }

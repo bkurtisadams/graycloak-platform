@@ -52,7 +52,7 @@ const pick = (f, keys) => { const o = {}; for (const k of keys) if (f[k] !== und
 const copy = (v) => JSON.parse(JSON.stringify(v ?? null));
 
 /** One figure as this viewer sees it. */
-export function figureFor(state, who, f) {
+export function figureFor(state, who, f, sides) {
   if (controls(state, who, f)) { // his own: everything, but unidentified items only as he sees them
     const out = { ...copy(f), mine: true };
     if (out.inv) out.inv = seenInv(out.inv);
@@ -60,7 +60,7 @@ export function figureFor(state, who, f) {
     return out;
   }
   const out = { elevation: 0, movementAction: "walk", ...pick(f, PUBLIC_FIGURE_KEYS), hpFrac: hpFraction(f), casting: !!f.action?.startsWith?.("cast:") };
-  const mySides = new Set(figuresOf(state, who).map((g) => g.side));
+  const mySides = sides ?? new Set(figuresOf(state, who).map((g) => g.side));
   if (mySides.has(f.side)) Object.assign(out, pick(f, ALLY_FIGURE_KEYS));
   return copy(out);
 }
@@ -86,7 +86,8 @@ export function viewFor(state, who) {
   const encounter = Object.fromEntries(Object.entries(groups).map(([k, g]) => [k, pick(g, ENCOUNTER_PUBLIC_KEYS)]));
   const key = `${state.round}:${state.step}`;
   const readyIds = Object.entries(state.ready ?? {}).filter(([, k]) => k === key).map(([id]) => Number(id));
-  return { ...copy(pick(state, PUBLIC_STATE_KEYS)), ...base, readyIds, needIds: needsReady(state).map((f) => f.id), encounter: copy(encounter), mine: figuresOf(state, who).map((f) => f.id), figures: state.figures.map((f) => figureFor(state, who, f)), searchables: searchablesFor(state, figuresOf(state, who).map((f) => f.id)) };
+  const mine=figuresOf(state,who), ids=mine.map(f=>f.id), sides=new Set(mine.map(f=>f.side));
+  return { ...copy(pick(state, PUBLIC_STATE_KEYS)), ...base, readyIds, needIds: needsReady(state).map((f) => f.id), encounter: copy(encounter), mine: ids, figures: state.figures.map((f) => figureFor(state, who, f, sides)), searchables: searchablesFor(state, ids) };
 }
 
 /* ------------------------------------------------------------------ authority */

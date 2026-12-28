@@ -45,9 +45,10 @@ export const woundFrac = (e) => (e.maxHp ? Math.max(0, e.hp) / e.maxHp : 1);
 export const leaderOf = (state, side) => state.figures.filter((e) => e.side === side && present(e) && e.kind === "pc").sort((a, b) => b.level - a.level)[0] ?? null;
 export const engagedByAlly = (state, f, t) => state.figures.some((a) => a !== f && a.side === f.side && active(a) && a.target === t.id && meleeContact(state,a, t));
 /** Best reachable cell toward t. charge: only cells in contact. maxCost in half-cells. */
-export function approach(state, f, t, { charge = false, maxCost = Infinity } = {}) {
+export function approach(state, f, t, { charge = false, maxCost = Infinity, paths } = {}) {
   const was = f.charging; f.charging = charge;
-  const reach = reachFor(state, f); f.charging = was;
+  const reach = paths?.get(charge) ?? reachFor(state, f); f.charging = was;
+  paths?.set(charge,reach);
   let best = null;
   for (const n of reach.values()) {
     if (n.passOnly || n.cost === 0 || n.cost > maxCost) continue;
@@ -145,8 +146,12 @@ export function decide(state, f, events = []) {
   if (f.breathLeft !== 0 && (m?.key.startsWith("dragon-") || m?.key === "chimera")) special = `, breath ready (${f.breathLeft ?? 3} left)`;
   const dist = (e) => distIn(f, e);
   const half = Math.floor(moveBudget(moveInches(f)) / 2) - (f.moved ?? 0);
-  const canTouch = (e) => meleeContact(state,f, e) || !!approach(state, f, e)?.touch;
-  const chargeTo = (e) => (prof !== "mindless" && !meleeContact(state,f, e) && mayCharge(f) ? approach(state, f, e, { charge: true }) : null);
+  // Compare all targets against the same two movement maps. Discard
+  // both as soon as this actor moves so the next actor sees new blockers.
+  const paths=new Map();
+  const approachTarget=(target,opts)=>approach(state,f,target,{...opts,paths});
+  const canTouch = (e) => meleeContact(state,f, e) || !!approachTarget(e)?.touch;
+  const chargeTo = (e) => (prof !== "mindless" && !meleeContact(state,f, e) && mayCharge(f) ? approachTarget(e, { charge: true }) : null);
   const onMe = foes.find((e) => e.target === f.id && meleeContact(state,e, f) && active(e));
   const byDist = foes.slice().sort((a, b) => dist(a) - dist(b));
   let t = byDist[0], why = "nearest";
@@ -161,7 +166,7 @@ export function decide(state, f, events = []) {
   } else if (prof === "cunning") {
     if (onMe) { t = onMe; why = "it is attacking him"; }
     else {
-      const gang = foes.filter((e) => engagedByAlly(state, f, e) && (meleeContact(state,f, e) || approach(state, f, e, { maxCost: half })?.touch));
+      const gang = foes.filter((e) => engagedByAlly(state, f, e) && (meleeContact(state,f, e) || approachTarget(e, { maxCost: half })?.touch));
       if (gang.length) { t = gang.sort((a, b) => dist(a) - dist(b))[0]; why = "ganging up with allies"; }
     }
   } else if (prof === "intelligent") {
@@ -173,11 +178,11 @@ export function decide(state, f, events = []) {
   why += special;
   f.stance = "attack"; f.action = "melee"; f.target = t.id;
   if (meleeContact(state,f, t)) { f.facing = dir8(centre(t).x - centre(f).x, centre(t).y - centre(f).y) ?? f.facing; return `${n} fights ${t.name}: adjacent, ${why}`; }
-  const walk = approach(state, f, t);
+  const walk = approachTarget(t);
   if (walk?.touch) { moveTo(f, walk.n.x, walk.n.y); f.target = t.id; return `${n} closes on ${t.name}: ${why}`; }
   const ch = chargeTo(t);
   if (ch) { f.charging = true; moveTo(f, ch.n.x, ch.n.y); f.target = t.id; f.action = "melee"; return `${n} charges ${t.name}: ${why}${why.includes("charge range") ? "" : ", in charge range"}`; }
-  const step = approach(state, f, t, { maxCost: prof === "cunning" ? half : Infinity });
+  const step = approachTarget(t, { maxCost: prof === "cunning" ? half : Infinity });
   if (step) { moveTo(f, step.n.x, step.n.y); f.target = t.id; return `${n} advances on ${t.name}${prof === "cunning" ? " in good order (half move, so he can join a melee)" : ""}: ${why}`; }
   return `${n} holds: can't get closer to ${t.name}`;
 }

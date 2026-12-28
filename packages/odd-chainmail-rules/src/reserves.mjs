@@ -1,6 +1,6 @@
 // Westmark deployment rulings. Only the server supplies the roster and entry cells.
 // Keep ordinary ranks as one template, never pre-roll a board full of unused figures.
-import {present, occupant, isWall} from "./board.mjs";
+import {present, occupancy, isWall} from "./board.mjs";
 import {openFight} from "./fight-start.mjs";
 import {MONSTERS} from "./monsters.mjs";
 
@@ -13,19 +13,22 @@ export function muster(state,total){
   const wave=Math.min(8,line.length);
   state.force={total,reserve:total-line.length,wave,arrivals:0,stoodDown:0,massRounds:0};
   if(!state.force.reserve) return;
-  const cells=line.map(({x,y,facing})=>({x,y,facing}));
-  if(state.outdoors){
-    const size=first.size??1;
-    cells.length=0;
-    for(let x=state.width-1-size;x>=Math.ceil(state.width/2);x-=size)
-      for(let y=1;y+size<state.height;y+=size) cells.push({x,y,facing:4});
-  }
+  // Outdoor deployment is a rectangle. Generate only the cells visited,
+  // rather than serializing hundreds of coordinates on every revision.
+  const cells=state.outdoors?null:line.map(({x,y,facing})=>({x,y,facing}));
   state.entry={cells,size:first.size??1,key:key??null,heads:first.heads??null};
+}
+
+function* entrances(state,size){
+  if(state.entry.cells){yield* state.entry.cells;return;}
+  for(let x=state.width-1-size;x>=Math.ceil(state.width/2);x-=size)
+    for(let y=1;y+size<state.height;y+=size)yield {x,y,facing:4};
 }
 
 export function standDown(state,events,reason){
   const force=state.force;
   if(!force?.reserve) return;
+  force.withdrawal=reason;
   force.stoodDown=force.reserve;
   force.reserve=0;
   events.push({type:"reinforcements",round:state.round,count:0,left:0,reason,withdrawn:force.stoodDown});
@@ -34,17 +37,20 @@ export function standDown(state,events,reason){
 export function reinforce(state,rng,events){
   const force=state.force;
   if(!force?.reserve || state.round<2 || !state.figures.some(f=>f.side==="A"&&present(f))) return;
-  const {cells,size,key,heads}=state.entry;
+  if(force.lastAttempt===state.round)return;
+  force.lastAttempt=state.round;
+  const {size,key,heads}=state.entry;
   const living=state.figures.filter(f=>f.side==="B"&&present(f)).length;
-  const limit=Math.min(force.wave,force.reserve,FRONT-living);
+  const limit=Math.min(8,force.wave,force.reserve,FRONT-living);
   if(limit<=0) return;
+  const occupied=occupancy(state);
   const fits=({x,y})=>{
     for(let i=x;i<x+size;i++) for(let j=y;j<y+size;j++)
-      if(isWall(state,i,j)||occupant(state,i,j)) return false;
+      if(isWall(state,i,j)||occupied.has(j*state.width+i)) return false;
     return true;
   };
   const m=MONSTERS.find(m=>m.key===key), figures=[];
-  for(const cell of cells){
+  for(const cell of entrances(state,size)){
     if(figures.length===limit) break;
     if(!fits(cell)) continue;
     const ordinal=force.total-force.reserve+1;
@@ -59,6 +65,7 @@ export function reinforce(state,rng,events){
       if(f.hostileCaster && wound.slotsLeft && wound.remembered)
         Object.assign(f,{startingSlots:wound.slotsLeft,remembered:wound.remembered});
     }
+    for(let i=f.x;i<f.x+size;i++)for(let j=f.y;j<f.y+size;j++)occupied.set(j*state.width+i,f);
     state.control[f.id]="game";
     state.figures.push(f);
     figures.push(f);
@@ -67,10 +74,12 @@ export function reinforce(state,rng,events){
   if(!figures.length){
     // A sealed entrance cannot prolong combat indefinitely. No kills or XP.
     if(!living) standDown(state,events,"blocked");
+    else force.blocked=true;
     return;
   }
   // Seed this detachment from the replay stream. Never reset the main board.
   openFight({figures,chests:[]},Math.floor(rng()*4294967296));
+  force.blocked=false;
   force.arrivals+=figures.length;
   events.push({type:"reinforcements",round:state.round,count:figures.length,left:force.reserve});
 }

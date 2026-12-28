@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.50">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.50">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.50">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.50">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.51.1">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.51.1">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.51.1">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.51.1">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.50">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.51.1">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -253,28 +253,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.50";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.50";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.50";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.50";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.50";
+import { esc } from "./ui-text.mjs?v=1.1038.51.1";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.51.1";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.51.1";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.51.1";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.51.1";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
-import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.50";
+import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.51.1";
 import {bindCamera, mapPoint, fingers, fitBounds} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.50";
-import {openHistory} from "./battle-history.mjs?v=1.1038.50";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.51.1";
+import {openHistory} from "./battle-history.mjs?v=1.1038.51.1";
 import { connectOnline } from "./online.mjs";
-import {itinerary,roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.50";
-import { compareBuild } from "./build-version.mjs?v=1.1038.50";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.50";
+import {itinerary,roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.51.1";
+import { compareBuild } from "./build-version.mjs?v=1.1038.51.1";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.51.1";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.50";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.50";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.51.1";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.51.1";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.50";
+import * as vg from "./village-ui.mjs?v=1.1038.51.1";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -706,7 +706,7 @@ function renderEvents(events) {
     else if (e.type === "morale") {
       const why = e.reason === "leader" ? `Their leader ${esc(e.leader)} has fallen: check at \u22122`
         : e.reason === "fear" ? `${esc(e.source)} is within ${e.radius}": they check as for excess casualties`
-        : `A third of side ${e.side} has fallen (${e.sideKilled} of ${e.sideTotal}); ${e.killed} of ${e.unitTotal} ${esc(e.plural ?? `${e.name}s`)} killed. ${e.row} row needs ${e.scoreToRemain}+`;
+        : `${e.threshold===2?"Two thirds":"A third"} of side ${e.side} has fallen (${e.sideKilled} of ${e.sideTotal}); ${e.killed} of ${e.unitTotal} ${esc(e.plural ?? `${e.name}s`)} killed. ${e.row} row needs ${e.scoreToRemain}+`;
       const bond = e.bond && e.bond !== "none" ? `; leader ${e.bond === "with" ? "with them (+1 a die)" : "within 12\" (+1)"}` : "";
       logAppend(`<div class="card"><div class="who">Morale: ${esc(e.plural ?? `${e.name}s`)}, side ${e.side}</div><div class="line note">${why}${bond}</div><div class="line">${rollText(e.roll)} vs ${e.needed}+: ${outcomeText(e)}</div></div>`);
     }
@@ -1864,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.50";
+const BUILD = "v1.1038.51.1";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.50";
+const SERVER_NEEDED = "v1.1038.51.1";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -1917,6 +1917,12 @@ async function worldOp(op, data) {
   if(r.code==="stale") refreshParties();
   if (!r.ok) world.error = r.error ?? "That didn't work.";
   else if (r.character) { const i = table.chars.findIndex((c) => c.id === r.character.id); if (i >= 0) table.chars[i] = r.character; }
+  if (r.ok && Array.isArray(r.characters)) {
+    for(const m of r.characters){
+      const i=table.chars.findIndex(x=>x.id===m.id);
+      if(i>=0)table.chars[i]=m;
+    }
+  }
   if (r.ok && r.parties) { partyRead++; world.parties = r.parties; if (sbTab === "party") renderRoster(); }
   if (r.ok && ["move", "camp", "rumour", "evade"].includes(op)) await loadWorld(true); else renderLobbyStage();
   return r;
@@ -1949,7 +1955,7 @@ function villageHtml(c, uid) {
   const counters = villageTokensHtml(here, c, uid);
   let card = "";
   if (!v.at && v.door && VILLAGE_SPOTS[v.door]) card = vg.doorCardHtml(v.door, place, placeName);
-  else if (v.at === "inn") return villageMapHtml(placeName, place, markers, counters, `${esc(placeName)} \u00b7 ${esc(place.kind ?? "village")} \u00b7 Party day ${charDay(c)}`) + vg.innPanelHtml(villageEnv(uid), c, here, place, placeName);
+  else if (v.at === "inn") return villageMapHtml(placeName, place, markers, counters, `${esc(placeName)} \u00b7 ${esc(place.kind ?? "village")} \u00b7 Party day ${charDay(c)}`) + vg.innPanelHtml({...villageEnv(uid),travel:partyFor(c.id)}, c, here, place, placeName);
   else if (v.at === "market") return villageMapHtml(placeName, place, markers, counters, `${esc(placeName)} \u00b7 ${esc(place.kind ?? "village")} \u00b7 Party day ${charDay(c)}`) + tradePanelHtml(c, uid, here, placeName);
   return villageMapHtml(placeName, place, markers, counters, `${esc(placeName)} \u00b7 ${esc(place.kind ?? "village")} \u00b7 Party day ${charDay(c)}`) + (card ? `<div class="w-card${v.at ? "" : " vg-doorcard"}">${card}</div>` : "");
 }
@@ -2058,14 +2064,7 @@ function prepareTrip(c,uid,message=""){
   vg.bindHeadquarters(panel,env,people,async(op,chosen,data)=>{
     if(world.busy || !current() || !chosen.length)return;
     panel.querySelectorAll("[data-hq] button").forEach(b=>b.disabled=true);
-    const r=await worldOp(op,{...data,place,expected:chosen.map(rs.townSnapshot)});
-    if(r.ok && r.characters){
-      for(const m of r.characters){
-        const i=table.chars.findIndex(x=>x.id===m.id);
-        if(i>=0)table.chars[i]=m;
-      }
-      renderLobbyStage();
-    }
+    const r=await worldOp(op,{...data,place,expected:chosen.map(op==="companyRest"?rs.restSnapshot:rs.townSnapshot)});
     const actor=charOf(c.id);
     if(current() && panel.isConnected && !$("#dlgWin").hidden && actor?.doing==="town" && lobby.view?.id===c.id)
       prepareTrip(actor,uid,r.ok?r.text:r.error);
@@ -2171,11 +2170,28 @@ function bindVillage(el, c, uid) {
   if (lobby.focusMo) { el.querySelector(`.vg-dock .ps-ch[data-mo="${CSS.escape(lobby.focusMo)}"]`)?.focus(); lobby.focusMo = null; }
   const daysInput=$("#innDays");
   if(daysInput) {
+    const rows=[...el.querySelectorAll("[data-rest-id]")];
+    const chosen=rows.map(row=>charOf(row.dataset.restId));
+    const expected=chosen.map(rs.restSnapshot);
+    $("#innParty")?.addEventListener("change",e=>{
+      lobby.view.restSolo=!e.target.checked;
+      lobby.view.restDays=null;
+      renderLobbyStage();
+    });
+    $("#wRest").onclick=async()=>{
+      if(world.busy || !daysInput.reportValidity())return;
+      const r=await worldOp("companyRest",{ids:chosen.map(x=>x.id),expected,place:placeName,days:Number(daysInput.value)});
+      if(r.ok){
+        if(lobby.view?.id===c.id)lobby.view.restDays=null;
+        world.msg=r.text;
+        renderLobbyStage();
+      }
+    };
     const updateRest=()=>{
       const valid=daysInput.value!=="" && daysInput.validity.valid;
       $("#wRest").disabled=world.busy || !valid;
       if(valid) lobby.view.restDays=Number(daysInput.value);
-      $("#restEstimate").textContent=valid?vg.restEstimate(villageEnv(uid),c,Number(daysInput.value)):"Choose 1 to 60 whole days.";
+      rows.forEach((row,i)=>row.textContent=valid?vg.restEstimate(villageEnv(uid),chosen[i],Number(daysInput.value)):(i?"":"Choose 1 to 60 whole days."));
     };
     daysInput.addEventListener("input",updateRest);
     el.querySelectorAll("[data-rest-days]").forEach(b=>b.onclick=()=>{daysInput.value=b.dataset.restDays;updateRest();});
@@ -2221,7 +2237,6 @@ function bindVillage(el, c, uid) {
   el.querySelectorAll("[data-ma-n]").forEach((b) => b.addEventListener("change", () => { lobby.view.hireN = { ...(lobby.view.hireN ?? {}), [b.dataset.maN]: Math.max(1, Math.trunc(Number(b.value)) || 1) }; renderLobbyStage(); }));
   el.querySelectorAll("[data-ma-hire]").forEach((b) => b.addEventListener("click", async () => { const k = b.dataset.maHire, n = Math.max(1, Math.trunc(Number(el.querySelector(`[data-ma-n="${k}"]`)?.value)) || 1); const r = await put("hire", { type: k, n }); if (r.ok) { world.msg = `${n} ${b_troop(k, n)} hired for ${r.cost} gp.`; lobby.view.hireN = null; renderLobbyStage(); } }));
   el.querySelectorAll("[data-ma-go]").forEach((b) => b.addEventListener("click", () => put("dismiss", { type: b.dataset.maGo, n: 1 })));
-  $("#wRest")?.addEventListener("click", async () => { if(world.busy || !daysInput.reportValidity())return; const days=Number(daysInput.value); const r = await worldOp("rest", { id: c.id, days }); if(r.ok) lobby.view.restDays=1; if (r.ok) world.msg = `${c.name} rested ${days} day${days === 1 ? "" : "s"}${r.healed ? ` and healed ${r.healed}` : ""}. It is day ${r.day}.`; renderLobbyStage(); });
   $("#wRumour")?.addEventListener("click", async () => { const r = await worldOp("rumour", { id: c.id }); if (r.ok) world.msg = `For ${r.cost} gp: \u201c${r.text}\u201d`; renderLobbyStage(); });
   el.querySelectorAll("[data-w-buy]").forEach((b) => b.addEventListener("click", () => worldOp("shop", { id: c.id, buy: b.dataset.wBuy })));
   el.querySelectorAll("[data-sell-valuable]").forEach(b=>b.addEventListener("click",async()=>{
@@ -2230,7 +2245,7 @@ function bindVillage(el, c, uid) {
   }));
   el.querySelectorAll("[data-w-sell]").forEach((b) => b.addEventListener("click", () => worldOp("shop", { id: c.id, sell: Number(b.dataset.wSell) })));
   // the trade panel: another pack, and giving to the character named in the "to" box
-  el.querySelectorAll("[data-tr-who]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.trWho === c.id) return; lobby.view = { ...lobby.view, id: b.dataset.trWho, giveTo: null, restDays: null, heirEdit: false, hireN: null, offerGp: null }; world.msg = ""; world.error = ""; renderLobbyStage(); }));
+  el.querySelectorAll("[data-tr-who]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.trWho === c.id) return; lobby.view = { ...lobby.view, id: b.dataset.trWho, giveTo: null, restSolo:false, restDays: null, heirEdit: false, hireN: null, offerGp: null }; world.msg = ""; world.error = ""; renderLobbyStage(); }));
   $("#trTo")?.addEventListener("change", (ev) => { lobby.view.giveTo = ev.target.value; renderLobbyStage(); });
   const gave = (r) => { if (r.ok && r.other) { const i = table.chars.findIndex((x) => x.id === r.other.id); if (i >= 0) table.chars[i] = r.other; world.msg = `${c.name} gave ${charOf(r.other.id)?.name ?? "him"} ${r.gave}.`; renderLobbyStage(); } };
   const toId = () => $("#trTo")?.value;
@@ -5373,12 +5388,14 @@ function renderTracker() {
   if (turn) summary.textContent = turn.actor ? (turn.select ? "Next · " + turn.actor.name : turn.label) +
     (turn.left > 1 ? " · " + turn.left + " left" : "") : turn.label + " · " + turn.hint;
   if(state.force && state.phase!=="setup"){
-    const {total,reserve,arrivals,stoodDown}=state.force;
+    const {total,reserve,arrivals,stoodDown,wave,morale,blocked,withdrawal}=state.force;
     const line=state.figures.filter(f=>f.side==="B" && f.placed && present(f)).length;
     summary.hidden=false;
     summary.textContent=(turn?summary.textContent+" · ":"")+
       `Enemy force ${total} · ${line} on field · ${reserve} in reserve · ${arrivals} reinforced`+
-      (stoodDown?` · ${stoodDown} stood down`:"");
+      (reserve && state.phase==="fight"?(line>=24?" · Front full":blocked?" · Entry blocked":` · Up to ${Math.min(reserve,wave,Math.max(0,24-line))} next round`):"")+
+      (morale?` · Morale ${morale.holds?"held":"broke"} at ${morale.killed} losses`:"")+
+      (stoodDown?` · ${stoodDown} ${withdrawal==="rout"?"routed":"stood down"}`:"");
   }
   const figs = TABLE && state.phase === "setup" && !table.setup ? [] : state.figures.filter((f) => f.placed || state.phase !== "setup");
   const mine = new Set(myFigs().map((f) => f.id));
@@ -5394,10 +5411,21 @@ function renderTracker() {
   const group = (label, cls, note, rows) => rows.length ? `<div class="tk-group"><div class="sb-grp"><b class="${cls}">${label}</b><span>${note}</span></div>${rows.join("")}</div>` : "";
   const up = (side) => figs.filter((f) => f.side === side && present(f) && keep(f)).map(f=>trackerRow(f,turn?.actor?.id));
   const escaped=figs.filter(f=>f.escapeAt && keep(f)).map(f=>trackerRow(f,turn?.actor?.id));
-  const down = figs.filter((f) => !present(f) && !f.escapeAt && keep(f)).map(f=>trackerRow(f,turn?.actor?.id));
+  const inactive=figs.filter(f=>!present(f) && !f.escapeAt && keep(f));
+  const pageSize=30, pages=state.force?Math.ceil(inactive.length/pageSize):1;
+  const listKey=JSON.stringify([online.api?.fight?.fid,tkFilter]);
+  if(el.dataset.listKey!==listKey){el.dataset.listKey=listKey;el.dataset.page="0";}
+  const page=Math.max(0,Math.min(pages-1,Number(el.dataset.page??0)));
+  const down=(pages>1?inactive.slice(page*pageSize,(page+1)*pageSize):inactive).map(f=>trackerRow(f,turn?.actor?.id));
+  const pager=pages>1?`<div class="row"><button data-down-page="-1" ${page?"":"disabled"}>Previous</button>
+    <span>${page+1} / ${pages}</span><button data-down-page="1" ${page+1===pages?"disabled":""}>Next</button></div>`:"";
   const first = PLAYER && figs.some((f) => f.mine && f.side === "B") ? "B" : "A", second = other(first);
-  const html = group("Escaped","a",escaped.length,escaped) + group(`Side ${first}`, first.toLowerCase(), count(first), up(first)) + group(`Side ${second}`, second.toLowerCase(), count(second), up(second)) + group("Down", "d", String(down.length), down);
+  const html = group("Escaped","a",escaped.length,escaped) + group(`Side ${first}`, first.toLowerCase(), count(first), up(first)) + group(`Side ${second}`, second.toLowerCase(), count(second), up(second)) + group(state.force?"Out of action":"Down", "d", String(inactive.length), down)+pager;
   el.innerHTML = html || `<div class="note">${tkFilter === "waiting" ? "No one is waiting." : tkFilter === "mine" ? "None of your figures are in this fight." : TABLE && state.phase === "setup" ? "No fight is open." : "No figures yet."}</div>`;
+  el.querySelectorAll("[data-down-page]").forEach(b=>b.onclick=()=>{
+    el.dataset.page=String(page+Number(b.dataset.downPage));
+    renderTracker();
+  });
   // Scroll only this list, once per handoff. Leave manual scrolling alone on later updates.
   const focusKey = [online.api?.fight?.fid, state.round, state.step, state.selected, tkFilter].join("/");
   if (el.dataset.focusKey !== focusKey) {

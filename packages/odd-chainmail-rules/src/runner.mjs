@@ -124,7 +124,7 @@ function withPassThrough(state, events, rng) {
 function snapMoveStart(state) {
   const side = moverOf(state.step); if (!side) return;
   const figs = {};
-  for (const f of state.figures) if (f.side === side) figs[f.id] = { x: f.x, y: f.y, facing: f.facing ?? 0, moved: f.moved ?? 0, charging: f.charging ?? false, chargedRound: f.chargedRound ?? null };
+  for (const f of state.figures) if (f.side === side && present(f)) figs[f.id] = { x: f.x, y: f.y, facing: f.facing ?? 0, moved: f.moved ?? 0, charging: f.charging ?? false, chargedRound: f.chargedRound ?? null };
   state.moveStart = { [`${state.round}:${state.step}`]: { figs, blocked: [] } };
 }
 // The aware side gets one movement segment before normal initiative.
@@ -423,7 +423,8 @@ export function standingOrders(state) {
 
 /** Clear targets on figures no longer present; end the fight when a side has no one left. */
 export function checkOver(state, events = []) {
-  for (const f of state.figures) if (f.target != null && !present(state.figures.find((e) => e.id === f.target) ?? {})) f.target = null;
+  const available=new Set(state.figures.filter(present).map(f=>f.id));
+  for(const f of state.figures)if(f.target!=null && !available.has(f.target))f.target=null;
   const trollDown = (f) => f.monsterKey === "troll" && !alive(f) && !f.burned && f.firstHitRound != null && !GONE.includes(f.status);
   const up = (s) => state.figures.some((f) => f.side === s && (present(f) || trollDown(f)));
   const aUp = up("A"), bUp = up("B") || !!state.force?.reserve;
@@ -482,7 +483,9 @@ const rollOf = (r) => ({ dice: r.dice, total: r.total, modified: r.modified, bon
  */
 export function moralePass(state, rng) {
   const out = [];
-  if (!["A", "B"].every((s) => state.figures.some((f) => f.side === s && present(f)))) return out; // no one left to face: nobody checks
+  const large=state.force?.total>=20;
+  const front=state.figures.some(f=>f.side==="B" && present(f));
+  if(!state.figures.some(f=>f.side==="A" && present(f)) || (!front && !(large && state.force.reserve)))return out;
   state.leaderLostDone = state.leaderLostDone ?? {};
   const fearChecked = asSet(state.fearChecked), moraleChecked = asSet(state.moraleChecked), lairNoted = asSet(state.lairNoted);
 
@@ -515,27 +518,44 @@ export function moralePass(state, rng) {
     }
   }
 
-  // A third of the side killed: each monster unit checks once against its Loss Table row.
+  // Westmark large forces count undeployed ranks. Repeat the Loss Table
+  // check at two thirds. A wiped front must not let reserves bypass it.
   for (const side of ["A", "B"]) {
     const sideFigs = state.figures.filter((f) => (f.origSide ?? f.side) === side);
     const sideKilled = sideFigs.filter((f) => !alive(f)).length;
-    if (!manToManMoraleDue({ sideOriginal: sideFigs.length, sideKilled })) continue;
+    const force=large && side==="B"?state.force:null;
+    if(!front && !force)continue;
+    const sideTotal=force?.total??sideFigs.length;
+    if (!manToManMoraleDue({ sideOriginal: sideTotal, sideKilled })) continue;
+    const second=force && sideKilled*3>=sideTotal*2;
     for (const [key, u] of moraleUnits(state, side)) {
-      const unitKey = `${side}:${key}`, { figs, line } = u, m = u;
+      const firstKey=side+":"+key, unitKey=second?firstKey+":2":firstKey;
+      const {figs,line}=u,m=u;
+      const waiting=force && state.entry?.key===key?force.reserve:0;
       if (moraleChecked.has(unitKey)) continue;
-      if (u.never || !line || !figs.some(active)) continue;
+      if (u.never || !line || (!waiting && !figs.some(active))) continue;
       if (key === "orc" && (state.chests ?? []).some((c) => c.monsterKey === "orc")) {
-        const foes = state.figures.filter((e) => e.side !== side && present(e)).length, defenders = figs.filter(active).length;
+        const foes = state.figures.filter((e) => e.side !== side && present(e)).length, defenders = figs.filter(active).length+waiting;
         if (orcLairMoraleExempt({ defenders, attackers: foes })) {
           if (!lairNoted.has(unitKey)) { lairNoted.add(unitKey); out.push({ type: "morale-exempt", reason: "orc-lair", side, monsterKey: key, name: m.name, foes, defenders }); }
           continue;
         }
       }
+      moraleChecked.add(firstKey);
       moraleChecked.add(unitKey);
-      const killed = figs.filter((f) => !alive(f)).length, bond = bondFor(state, figs, side);
-      const res = manToManLossCheck({ name: u.name, original: figs.length, remaining: figs.length - killed, line, bonus: u.bonus, commander: bond, surrounded: isTrapped(state, figs) }, rng);
-      applyResult(figs, res);
-      out.push({ type: "morale", reason: "casualties", side, monsterKey: u.monsterKey, name: u.name, plural: u.plural, sideKilled, sideTotal: sideFigs.length, killed, unitTotal: figs.length, row: line.row, scoreToRemain: line.scoreToRemain, bond, roll: rollOf(res.roll), needed: res.needed, holds: res.holds, outcome: res.outcome });
+      const killed=figs.filter(f=>!alive(f)).length, unitTotal=figs.length+waiting;
+      const bond=bondFor(state,figs,side);
+      const res=manToManLossCheck({name:u.name,original:unitTotal,remaining:unitTotal-killed,
+        line,bonus:u.bonus,commander:bond,surrounded:!waiting && isTrapped(state,figs)},rng);
+      applyResult(figs,res);
+      out.push({type:"morale",reason:"casualties",side,monsterKey:u.monsterKey,name:m.name,plural:u.plural,
+        sideKilled,sideTotal,killed,unitTotal,row:line.row,scoreToRemain:line.scoreToRemain,bond,
+        roll:rollOf(res.roll),needed:res.needed,holds:res.holds,outcome:res.outcome,...(force?{threshold:second?2:1}:{})});
+      if(force){
+        force.morale={threshold:second?2:1,killed:sideKilled,holds:res.holds,round:state.round};
+        if(!res.holds && waiting)standDown(state,out,"rout");
+        else if(res.holds && waiting)force.wave=Math.min(force.wave,second?2:4);
+      }
     }
   }
   if(state.force?.reserve && out.some(e=>e.type==="morale" && e.side==="B" && !e.holds) &&

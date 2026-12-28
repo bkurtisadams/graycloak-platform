@@ -751,6 +751,31 @@ try {
     await desktop.setViewportSize({width:390,height:844});
     assert.ok(await desktop.locator("#companyForm").evaluate(n=>n.scrollWidth<=n.clientWidth));
     assert.deepEqual(errors, []);
+    mark("review party and solo rest at the inn");
+    // Align the browser calendar with the simulated campaign clock on reload.
+    await desktop.addInitScript(start=>{
+      const realNow=Date.now, offset=realNow()-start;
+      Date.now=()=>realNow()-offset;
+    },g.save().clock);
+    await desktop.reload();
+    await desktop.locator("#prepareTrip").click();
+    await desktop.locator("[data-prep=inn]").click();
+    await desktop.locator("#innParty").waitFor();
+    assert.ok(await desktop.locator("#innParty").isChecked());
+    const previews=desktop.locator("[data-rest-id]");
+    assert.equal(await previews.count(),2);
+    await desktop.locator("#innParty").uncheck();
+    assert.equal(await previews.count(),1);
+    await desktop.locator("#innParty").check();
+    await desktop.locator("#innDays").fill("2");
+    const ends=await Promise.all([bob,newPC].map(async pc=>{
+      const label=await desktop.locator('[data-rest-id="'+pc.id+'"]').innerText();
+      return Number(label.match(/→ (\d+) ·/)[1]);
+    }));
+    await desktop.locator("#wRest").click();
+    await desktop.getByText(/Rested at/i).first().waitFor({timeout:5000});
+    for(const [i,pc] of [bob,newPC].entries())assert.equal(trip.ch(pc).day,ends[i]);
+    assert.deepEqual(errors,[]);
     console.log("PASS saved company reload and follower departs independently, reloads and rejoins on the road");
   } else {
   await desktop.locator("#prepareTrip").click();

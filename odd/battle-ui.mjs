@@ -1,4 +1,4 @@
-import { esc } from "./ui-text.mjs?v=1.1038.50";
+import { esc } from "./ui-text.mjs?v=1.1038.51.1";
 
 export function battleSummary(mine,fid,activeId) {
   const recent=mine.filter(c=>fid && c.lastBattle?.fid===fid);
@@ -32,6 +32,7 @@ export function aftermathView(mine,{uid,fid,activeId,player,error}) {
   const result=escaped ? (casualties?"Escape with casualties":"Successful escape") : battle?.result ?? "Choose a successor";
   const alert=alerts.slice(0,2).join(" · ")+(alerts.length>2?" · +"+(alerts.length-2):"");
   const html=`<div class="battle-line"><strong style="${escaped && !casualties?"color:#146647":""}">${esc(result)}${title?" · "+esc(title):""}</strong>
+    ${battle?.forceSummary?`<small>${esc(battle.forceSummary)}</small>`:""}
     ${note?`<span role="status">${esc(note)}</span>`:""}
     ${alert?`<span class="battle-alert">${esc(alert)}</span>`:""}</div>
     ${battle?'<button data-report>Battle report</button>':""}

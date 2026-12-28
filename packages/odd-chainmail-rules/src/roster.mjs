@@ -413,3 +413,7 @@ export function resupply(ch,keys) {
   if(!move)return {ok:false,error:"Too heavy. Choose fewer supplies or store gear at the inn."};
   return {ok:true,ch:next,move,cost:ch.coins.gp-next.coins.gp};
 }
+
+// Walking to the inn changes updatedAt even when the recovery quote is unchanged.
+export const restSnapshot = c => JSON.stringify([c.id,c.party,c.day,c.hp,c.maxHp,c.coins?.gp,
+  c.restDays,c.restThrough,c.spellsSpent,c.troops,c.retainer,c.doing,c.where]);

@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.50";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.51.1";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -153,16 +153,22 @@ export function innPanelHtml(env, c, here, place, placeName) {
   const v = env.view, busy = env.busy ? "disabled" : "", gp = c.coins?.gp ?? 0, mine = here.filter((x) => env.may(x));
   const who = mine.map((x) => `<button type="button" class="tr-who${x.id === c.id ? " on" : ""}" data-tr-who="${esc(x.id)}" ${x.id === c.id ? 'aria-pressed="true"' : ""}>${esc(x.name)}</button>`).join("");
   const nameOf = (key) => env.rs.EQUIPMENT_BY_KEY?.[key]?.name ?? env.rs.SHOP.find((x) => x.key === key)?.name ?? key;
-  const need=Math.max(0,c.maxHp-c.hp);
-  const full=2*need-(c.restThrough===env.dayOf(c)?(c.restDays??0)%2:0);
+  const members=env.travel?.members ?? [c];
+  const party=mine.filter(x=>x.hp>0 && members.some(m=>m.id===x.id));
+  const group=party.length>1 && !v.restSolo;
+  const chosen=group?party:[c];
+  const full=Math.max(1,...chosen.map(x=>2*(x.maxHp-x.hp)-(x.restThrough===env.dayOf(x)?(x.restDays??0)%2:0)));
   const days=Math.min(60,Math.max(1,Math.trunc(Number(v.restDays))||full||1));
   const rest=`<div class="inn-box"><h4>Rest</h4>
-    <div class="note">Recover 1 HP every two consecutive days. Rest ends your expedition.</div>
+    <div class="note">Recover 1 HP every two consecutive days. Rest ends the expedition for everyone listed and may trigger wages.</div>
+    ${party.length>1?`<label><input type="checkbox" id="innParty" ${group?"checked":""} ${busy}> Rest party (${party.length}) · uncheck for ${esc(c.name)} only</label>`:""}
+    ${members.length>party.length?'<div class="note">Only living party members you control in this town can rest here.</div>':""}
+    ${full>60?'<div class="note">Full recovery needs another stay after 60 days.</div>':""}
     <div class="inn-row"><label for="innDays">Days</label><input id="innDays" required type="number" min="1" max="60" value="${days}">
     <button type="button" data-rest-days="1">1 day</button>
     ${full>1 && full<=60?`<button type="button" data-rest-days="${full}">Full HP · ${full} days</button>`:""}</div>
-    <div class="inn-row"><span id="restEstimate" role="status">${esc(restEstimate(env,c,days))}</span>
-    <button type="button" class="primary" id="wRest" ${busy}>Rest</button></div></div>`;
+    <div class="inn-row"><div id="restEstimate" role="status">${chosen.map(x=>`<div data-rest-id="${esc(x.id)}">${esc(restEstimate(env,x,days))}</div>`).join("")}</div>
+    <button type="button" class="primary" id="wRest" ${busy}>${group?"Rest party":"Rest "+esc(c.name)}</button></div></div>`;
   const rumours = `<div class="inn-box"><h4>Rumours</h4><div class="note">The rounds of the taverns: 10 to 60 gp and 1 to 10 gp more, for one rumour. One that names a place marks it on the map.</div>
     <div class="inn-row"><button type="button" id="wRumour" ${env.busy || gp < 11 ? "disabled" : ""}>Buy a round</button>${gp < 11 ? `<span class="note">not enough gold for a round</span>` : ""}</div></div>`;
   const hire = hireBoxHtml(env, c, place, placeName);

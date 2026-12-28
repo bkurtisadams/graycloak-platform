@@ -15,7 +15,7 @@ import { EQUIPMENT_BY_KEY } from "./equipment.mjs";
 import { encumbranceFor } from "./encumbrance.mjs";
 import { inventoryWeight } from "./inventory.mjs";
 import { reachable, moveBudget, chargeAllowance, canCharge, dir8, halfCellsToInches } from "./engagement.mjs";
-import { present, active, sz, covers, centre, isWall, occupant, meleeContact } from "./board.mjs";
+import { present, active, sz, covers, centre, isWall, occupant, occupancy, meleeContact } from "./board.mjs";
 
 /** Armour the tester's characters can wear: Book I AC, and weight in coins. */
 export const ARMOR = Object.freeze([
@@ -65,9 +65,10 @@ export function reachFor(state, f) {
   let budget = moveBudget(allowanceOf(f)) - (f.moved ?? 0);
   if (f.splitFired != null && f.splitFired === state.round && f.splitCap != null) budget = Math.min(budget, f.splitCap - (f.moved ?? 0));
   const n = sz(f);
-  const blocked = (x, y) => footCells(x, y, n).some(([cx, cy]) => { if (isWall(state, cx, cy)) return true; const o = occupant(state, cx, cy, f); return !!o && o.side !== f.side; });
+  const cells=occupancy(state,f);
+  const blocked = (x, y) => footCells(x, y, n).some(([cx, cy]) => { if (isWall(state, cx, cy)) return true; const o = cells.get(cy*state.width+cx); return !!o && o.side !== f.side; });
   const r = reachable({ x: f.x, y: f.y }, budget, blocked);
-  for (const [k, nd] of r) if (nd.cost > 0 && footCells(nd.x, nd.y, n).some(([cx, cy]) => occupant(state, cx, cy, f))) r.set(k, { ...nd, passOnly: true });
+  for (const [k, nd] of r) if (nd.cost > 0 && footCells(nd.x, nd.y, n).some(([cx, cy]) => cells.get(cy*state.width+cx))) r.set(k, { ...nd, passOnly: true });
   return r;
 }
 /** Inches of move the figure has left. */

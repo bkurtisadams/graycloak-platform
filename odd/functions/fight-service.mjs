@@ -332,6 +332,12 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     }
     if(header.wild && state.force) remaining=state.force.reserve+state.force.stoodDown+
       state.figures.filter(f=>(f.origSide??f.side)==="B" && !down(f) && !f.bound).length;
+    const forceSummary=state.force ? [
+      state.force.total+" opposed", state.force.arrivals+" reinforced",
+      state.force.morale && ("morale "+(state.force.morale.holds?"held":"broke")+" at "+state.force.morale.killed+" losses"),
+      state.force.stoodDown && (state.force.stoodDown+(state.force.withdrawal==="rout"?" reserves routed":" reserves blocked")),
+      remaining+" survivors"
+    ].filter(Boolean).join(" · ") : "";
     const gpOf = (coins) => rules.coinsToGp(coins ?? {});
     const treasureValue = Math.max(0, chars.reduce((s, { f, ch }) => s + gpOf(f.remains?.coins ?? f.inv?.coins ?? ch.coins) - gpOf(ch.coins), 0));
     const survivors = chars.filter(({f})=>!down(f));
@@ -377,7 +383,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const dead = hp <= 0;
       const mine = M && ch.troops ? stood[f.charId] ?? null : null, fell = mine ? Object.values(mine).reduce((s, t) => s + t.fell, 0) : 0;
       const troops = !M || !ch.troops ? ch.troops ?? null : dead ? null : mine ? M.afterFight(ch.troops, Object.fromEntries(Object.entries(mine).map(([k, t]) => [k, t.alive]))) : ch.troops;
-      const lastBattle = {fid,title,result:f.escapeAt?"Retreat":result,status:f.status ?? null,day:ch.day ?? camp.day ?? 1,hp,maxHp,level,lost,xp:gained,dead,remaining,
+      const lastBattle = {fid,title,...(forceSummary?{forceSummary}:{}),result:f.escapeAt?"Retreat":result,status:f.status ?? null,day:ch.day ?? camp.day ?? 1,hp,maxHp,level,lost,xp:gained,dead,remaining,
         broken:!!f.weaponBroken,spent:Math.max(0,(ch.remembered?.length ?? 0)-(f.remembered?.length ?? 0)),
         casualties:party.filter(down).length,companions:party.map(x=>x.charId)};
       const next = { ...base, troops, ...award.fields, ...spells, ...pack, lastBattle, bodyRevision:(ch.bodyRevision ?? 0)+1, restDays: 0,
@@ -419,7 +425,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     // a fight with no roster characters in it changed nobody: only the referee's chat hears of it
     const headline=successfulEscape ? (chars.length===survivors.length?"Successful escape":"Escape with casualties") : result;
     const escapeInfo=successfulEscape ? " · "+[explanation,"Next rest takes 2 turns"].filter(Boolean).join(", ") : "";
-    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${headline} · round ${state.round ?? 0}${escapeInfo}${state.force?` · ${state.force.total} opposed · ${state.force.arrivals} reinforced · ${remaining} survivors`:""}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
+    const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${headline} · round ${state.round ?? 0}${escapeInfo}${forceSummary?" · "+forceSummary:""}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
     for (const r of ["referee", ...(lines.length ? members : [])]) tx.set(`oddCampaigns/${cid}/chat/${r}/entries/${id}`, entry);
     // Close only this fight in the same transaction as its rewards.
     if (camp?.live?.fid === fid) tx.set(p.campaign, clean({ ...camp, live: null }));

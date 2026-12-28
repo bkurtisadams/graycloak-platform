@@ -69,7 +69,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.50";
+export const SERVER_BUILD = "v1.1038.51.1";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -419,7 +419,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       }
       // the characters this op is about
       const many = ["companyRest", "move", "camp", "evade", "stand", "party"].includes(op);
-      const ids = company ? company.movers : many && Array.isArray(data.ids) ? [...new Set(data.ids.filter((x) => ID.test(x ?? "")))].slice(0, 12) : ID.test(data.id ?? "") ? [data.id] : [];
+      const ids = company ? company.movers : many && Array.isArray(data.ids) ? [...new Set(data.ids.filter((x) => ID.test(x ?? "")))].slice(0, op==="companyRest" ? all.length : 12) : ID.test(data.id ?? "") ? [data.id] : [];
       if (!ids.length) return refuse("bad-request", "which character?");
       const own = ["companyRest", "resupply", "rest", "rumour", "shop", "give", "party", "stow", "fetch", "heir", "notice", "hire", "dismiss", "seek", "offer", "recruits", "recruit", "release"].includes(op);
       for (const id of ids) {
@@ -569,7 +569,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           return refuse("bad-request","Check the settlement and selected characters.");
         const selected=ids.map(byId);
         if(selected.some((c,i)=>c.doing!=="town" || !(c.hp>0) || !group?.members.some(m=>m.id===c.id) ||
-          placeAt(map.hexes,hexOf(c))!==place || data.expected?.[i]!==roster.townSnapshot(c)))
+          placeAt(map.hexes,hexOf(c))!==place || (data.expected?.[i]!==roster.townSnapshot(c) && !(resting && data.expected?.[i]===roster.restSnapshot(c)))))
           return refuse("stale","Company changed. Reopen headquarters to review.");
         if(!resting){
           const quote=roster.resupply(first,data.keys);
