@@ -69,7 +69,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.41";
+export const SERVER_BUILD = "v1.1038.42";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -859,14 +859,20 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const met = party.members.filter((c) => c.doing === "encounter");
         if(camp.live?.fid && met.some(c=>c.encounter?.fid===camp.live.fid))
           return refuse("bad-request","The fight is on already. Settle or cancel it first.");
-        if (op === "resolve") {
-          if (!ref) return refuse("forbidden", "only the referee resolves an encounter");
-          for (const ch of met) put(ch.id, { ...ch, doing: "road", encounter: null });
-          log(tx, p, camp, `The referee let ${nameList(party.members)} go on.`, [], { kind: "ruling" });
-          return done({ ok: true });
-        }
         const enc0 = met[0]?.encounter;
         if (!enc0) return refuse("bad-request", "no encounter waits");
+        if (op === "resolve" || op === "adjust") {
+          if (!ref) return refuse("forbidden", "Only the referee can change this encounter.");
+          const limit = enc0.band ? 13 : 5000;
+          const number = op === "resolve" ? 0 : data.number;
+          if (!Number.isInteger(number) || number < 0 || number > limit)
+            return refuse("bad-request", `Enter a whole number from 0 to ${limit}.`);
+          if (!number) {
+            for (const ch of met) put(ch.id, { ...ch, doing:"road", encounter:null });
+            log(tx,p,camp,`The referee let ${nameList(met)} go on. Encounter dismissed (${enc0.kind}).`,[],{kind:"ruling",journalDay:enc0.day ?? dayTogether(met,day0)});
+            return done({ok:true,number:0,outcome:"dismissed"});
+          }
+        }
         const journalDay = enc0.day ?? dayTogether(met, day0);
         const names = nameList(met);
         const h0 = hexOf(met[0]), terrain = enc0.terrain ?? "clear";
@@ -920,12 +926,14 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         };
         const fightLine = (b) => (b.fid ? `The fight is on.${b.crowd}` : `The referee opens the fight (${b.why}).`);
         if (op === "adjust") {
-          if (!ref) return refuse("forbidden", "the number is the referee's option");
-          const number = Math.max(0, Math.min(5000, Math.trunc(Number(data.number)) || 0));
-          every(ch=>{
-            const adjusted = {...ch.encounter,number,adjusted:true};
-            return {encounter:{...adjusted,terms:passageTerms(adjusted,party.leader,now())}};
+          const number = data.number;
+          const adjusted = {...enc0,number,adjusted:true,rolledNumber:enc0.rolledNumber ?? enc0.number ?? null};
+          if (enc0.band) adjusted.band = W.leaderParty(enc0.kind,{
+            existing:enc0.band,total:number,roll:rollDie,hitDiceFor:rules.hitDiceFor,
+            nameFor:style=>rules.generateMedievalName({style,culture:"generic"})
           });
+          adjusted.terms = passageTerms(adjusted,party.leader,now());
+          every(()=>({encounter:adjusted}));
           log(tx, p, camp, `The referee makes it ${number} ${enc0.kind}.`, [], { kind: "ruling" });
           return done({ ok: true, number });
         }

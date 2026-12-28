@@ -535,7 +535,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       };
       if (op === "delveAdjust") {
         if(enc.escort) return refuse("bad-request","This escort has a fixed roster.");
-        const number = Math.max(0, Math.min(500, Math.trunc(Number(data.number)) || 0));
+        const number = data.number;
+        if (!Number.isInteger(number) || number<0 || number>500)
+          return refuse("bad-request","Enter a whole number from 0 to 500.");
         if (enc.room) doc.numbers[enc.room] = number;
         const adjusted = { ...enc, number, adjusted: true };
         if(enc.room){

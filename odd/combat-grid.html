@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.41">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.41">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.41">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.41">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.42">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.42">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.42">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.42">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.41">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.42">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -252,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.41";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.41";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.41";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.41";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.41";
+import { esc } from "./ui-text.mjs?v=1.1038.42";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.42";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.42";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.42";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.42";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.41";
-import {openHistory} from "./battle-history.mjs?v=1.1038.41";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.42";
+import {openHistory} from "./battle-history.mjs?v=1.1038.42";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.41";
-import { compareBuild } from "./build-version.mjs?v=1.1038.41";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.41";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.42";
+import { compareBuild } from "./build-version.mjs?v=1.1038.42";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.42";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.41";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.41";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.42";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.42";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.41";
+import * as vg from "./village-ui.mjs?v=1.1038.42";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1864,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.41";
+const BUILD = "v1.1038.42";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.41";
+const SERVER_NEEDED = "v1.1038.42";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2478,7 +2478,7 @@ function refereeMapCard(uid) {
     ${pending.length && !PLAYER ? `<div class="w-act"><h4>Encounters</h4>${(() => { const seen = new Set(); return pending.filter((x) => { const k = hexKeyOf(x); if (seen.has(k)) return false; seen.add(k); return true; }).map((x) => { const k = hexKeyOf(x), e = x.encounter ?? {}, who = pending.filter((y) => hexKeyOf(y) === k).map((y) => esc(y.name)).join(", ");
       const bandLine = e.band ? `${esc(e.band.leader.name)}, ${esc(e.kind)} (${esc(rs.CLASS_LABEL[e.band.leader.cls] ?? e.band.leader.cls)} ${e.band.leader.level}${e.band.leader.magic?.length ? `, magic: ${esc(e.band.leader.magic.join(", "))}` : ""}), ${e.band.men.length} men of 1st\u20134th level${e.band.mounted ? ", mounted" : ""}, ${esc(e.band.disposition)}. ` : "";
       const said = e.outcome === "parley" ? `They hailed them: reaction <b>${esc(e.reaction?.result ?? "")}</b>${e.reaction?.total != null ? ` (2d6 ${e.reaction.dice?.join("+") ?? ""} = ${e.reaction.total})` : e.reaction?.why ? ` (${esc(e.reaction.why)})` : ""}.` : e.outcome === "caught" ? `They ran and were caught. ${esc((e.log ?? []).join(" "))}` : e.outcome === "stand" ? "They stand and fight." : "No choice yet.";
-      return `<div class="w-act"><div><b>${who}</b> \u00b7 ${esc(e.kind ?? "")} (${esc(e.type ?? "")}) in the ${esc(e.terrain ?? "")}, day ${e.day ?? ""}</div>${encounterFacts(e)}<div class="note">${bandLine}${e.dice && !e.band ? `${esc(e.kind)}: ${esc(e.dice)} rolled ${e.number} of a possible ${e.max}. ` : ""}${said}</div><div class="row"><button data-w-adjust="${esc(x.id)}" ${world.busy ? "disabled" : ""}>How many</button><button class="done" data-w-fight="${esc(x.id)}" ${world.busy ? "disabled" : ""}>Open a fight</button><button data-w-resolve="${esc(x.id)}" ${world.busy ? "disabled" : ""}>Let them go on</button></div></div>`; }).join(""); })()}<div class="note">How many is Book II's referee's option. Open a fight sets the party up on side A and the kind on side B at sighting distance; End the fight writes hp, coins and xp back to them.</div></div>` : ""}`;
+      return `<div class="w-act"><div><b>${who}</b> \u00b7 ${esc(e.kind ?? "")} (${esc(e.type ?? "")}) in the ${esc(e.terrain ?? "")}, day ${e.day ?? ""}</div>${encounterFacts(e)}<div class="note">${bandLine}${e.dice && !e.band ? `${esc(e.kind)}: ${esc(e.dice)} rolled ${e.rolledNumber ?? e.number} of a possible ${e.max}. ` : ""}${said}</div><div class="row"><button data-w-adjust="${esc(x.id)}" ${world.busy ? "disabled" : ""}>How many</button><button class="done" data-w-fight="${esc(x.id)}" ${world.busy ? "disabled" : ""}>Open a fight</button><button data-w-resolve="${esc(x.id)}" ${world.busy ? "disabled" : ""}>Let them go on</button></div></div>`; }).join(""); })()}<div class="note">How many is Book II's referee's option. Open a fight sets the party up on side A and the kind on side B at sighting distance; End the fight writes hp, coins and xp back to them.</div></div>` : ""}`;
 }
 function bindHexMap(el, c, uid) {
   const v = lobby.view, svg = $("#wHexSvg"), sp = c ? partyFor(c.id) : null, rc = reachOf(sp), here = sp ? wl.key(sp.hex.q, sp.hex.r) : null;
@@ -2619,9 +2619,19 @@ function bindHexMap(el, c, uid) {
       const res = await worldOp("paint", { q, r, ...patch }); if (res.ok) await loadWorld(true);
     }));
   }
-  el.querySelectorAll("[data-w-resolve]").forEach((b) => b.addEventListener("click", () => worldOp("resolve", { id: b.dataset.wResolve })));
+  el.querySelectorAll("[data-w-resolve]").forEach((b) => b.addEventListener("click", () => { if (!world.busy && confirm("Dismiss this encounter and let the entire party continue?")) worldOp("resolve", { id: b.dataset.wResolve }); }));
   el.querySelectorAll("[data-w-fight]").forEach((b) => b.addEventListener("click", () => { const c = charOf(b.dataset.wFight); if (c) openFightForEncounter(c); }));
-  el.querySelectorAll("[data-w-adjust]").forEach((b) => b.addEventListener("click", () => { const x = charOf(b.dataset.wAdjust); if (!x) return; const n = prompt(`How many ${x.encounter?.kind ?? ""} come? (the dice said ${x.encounter?.number ?? "?"})`, String(x.encounter?.number ?? 6)); if (n != null) worldOp("adjust", { id: x.id, number: Number(n) }); }));
+  el.querySelectorAll("[data-w-adjust]").forEach(b => b.addEventListener("click", () => {
+    const x = charOf(b.dataset.wAdjust), e = x?.encounter;
+    if (!e || world.busy) return;
+    const limit = e.band ? 13 : 5000;
+    const raw = prompt(`${e.kind} · Total opponents (0–${limit})${e.band ? ", including the leader" : ""}. Enter 0 to dismiss.`,String(e.number ?? 1));
+    if (raw == null) return;
+    const number = Number(raw);
+    if (!/^\d+$/.test(raw.trim()) || number>limit) return alert(`Enter a whole number from 0 to ${limit}.`);
+    if (!number && !confirm("Dismiss this encounter and let the entire party continue?")) return;
+    worldOp("adjust",{id:x.id,number});
+  }));
   const met = sp?.encounter ? sp.members.map((m) => charOf(m.id)).find((x) => x?.doing === "encounter") : null;
   if (met) {
     el.querySelector("[data-w-evade]")?.addEventListener("click", async () => { const r = await worldOp("evade", { id: met.id }); if (r.ok) world.msg = r.outcome === "evaded" ? `Slipped away (${r.roll} against ${r.chance}).` : r.outcome === "escaped" ? `They chased you and gave up; half a day's rest owed for each hex run (${r.restOwed}).` : `They caught you. The referee opens the fight.`; renderLobbyStage(); });
@@ -3045,7 +3055,12 @@ function bindDelve(el, V, sp, reach) {
     backtrack: () => evade(false),
     passage: () => delveOp("delveParley",{id:sp.id,offer:sp.meeting.terms}),
     parley: () => delveOp("delveParley", { id: sp.id }), stand: () => delveOp("delveStand", { id: sp.id }),
-    adjust: () => delveOp("delveAdjust", { id: sp.id, number: Number($("#dvNum")?.value ?? 1) }),
+    adjust: () => {
+      const number = $("#dvNum")?.valueAsNumber;
+      if (!Number.isInteger(number) || number<0 || number>500) return alert("Enter a whole number from 0 to 500.");
+      if (!number && !confirm("Remove these creatures from the dungeon and end this encounter?")) return;
+      return delveOp("delveAdjust",{id:sp.id,number});
+    },
     pass: () => delveOp("delveResolve", { id: sp.id }), cleared: () => delveOp("delveResolve", { id: sp.id, cleared: true }),
     fight: () => { const c = charOf(delveLead(sp).id); if (c) openFightForEncounter(c); },
     refmap: () => openDungeon(delve.lid)

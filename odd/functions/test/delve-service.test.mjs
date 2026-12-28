@@ -125,6 +125,7 @@ test("a 6 at the turn's end brings wandering monsters; the party answers before 
   assert.equal(m.type, "wandering"); assert.ok(m.kind && m.number >= 1 && m.feet >= 10);
   assert.match((await g.call("bob", { op: "delveMove", id: brom, to: { x: 3, y: 1 } })).error, /answered first/);
   assert.equal((await g.call("bob", { op: "delveAdjust", id: brom, number: 2 })).code, "forbidden");
+  for (const number of ["",null,-1,1.5,501]) assert.equal((await g.call("kurt",{op:"delveAdjust",id:brom,number})).code,"bad-request");
   assert.equal((await g.call("kurt", { op: "delveAdjust", id: brom, number: 2 })).delve.parties[0].meeting.number, 2);
   const s = await g.call("bob", { op: "delveStand", id: brom });
   assert.equal(s.delve.parties[0].meeting.choice, "stand");

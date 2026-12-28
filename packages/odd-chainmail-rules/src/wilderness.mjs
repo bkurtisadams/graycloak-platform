@@ -187,7 +187,9 @@ export const KINDS = Object.freeze({
 /** Roll only populated rows. Westmark uses the six non-Martian desert entries. */
 export function wanderingMonster(terrain, roll, { optionalAnimals = false, waterborne = false } = {}) {
   const col = (ENCOUNTER_TYPE[terrain] ?? ENCOUNTER_TYPE.clear).filter(Boolean);
-  const type = col[roll(col.length)-1];
+  // Regional variant only. Keep the default d8 and the first undead row intact.
+  const face = roll(col.length);
+  const type = optionalAnimals && terrain === "swamp" && face === 7 ? "animals" : col[face-1];
   let table;
   if (type === "men") table = waterborne ? MEN.waterborne : MEN[terrain] ?? MEN.typical;
   else if (type === "animals" && optionalAnimals && KINDS[`animals${terrain[0].toUpperCase()}${terrain.slice(1)}`]) table = KINDS[`animals${terrain[0].toUpperCase()}${terrain.slice(1)}`];
@@ -313,11 +315,11 @@ const KIT = Object.freeze({
  * Build the band: `roll(n)` gives 1..n; `hitDiceFor(cls, level)` and `nameFor(style)` come from the caller so this
  * module stays free of the others. Returns character-shaped records (toFigure takes them) with no ids.
  */
-export function leaderParty(kind, { roll, hitDiceFor, nameFor = () => "", mounted = null } = {}) {
+export function leaderParty(kind, { roll, hitDiceFor, nameFor = () => "", mounted = null, existing = null, total = null } = {}) {
   const spec = LEADERS[kind]; if (!spec) return null;
-  const ride = mounted ?? spec.cls === "fighter";
-  const disposition = spec.alignment ? (spec.alignment === "law" ? "neutral" : "hostile") : roll(6) <= 3 ? "hostile" : "neutral";
-  const alignment = spec.alignment ?? (disposition === "hostile" ? "chaos" : "neutral");
+  const ride = existing?.mounted ?? mounted ?? spec.cls === "fighter";
+  const disposition = existing?.disposition ?? (spec.alignment ? (spec.alignment === "law" ? "neutral" : "hostile") : roll(6) <= 3 ? "hostile" : "neutral");
+  const alignment = existing?.alignment ?? spec.alignment ?? (disposition === "hostile" ? "chaos" : "neutral");
   const abilities = () => ({ str: roll(6) + roll(6) + roll(6), int: roll(6) + roll(6) + roll(6), wis: roll(6) + roll(6) + roll(6), con: roll(6) + roll(6) + roll(6), dex: roll(6) + roll(6) + roll(6), cha: roll(6) + roll(6) + roll(6) });
   const hpFor = (level) => { const { dice, bonus } = hitDiceFor(spec.cls, level); let hp = bonus; for (let i = 0; i < dice; i++) hp += roll(6); return Math.max(1, hp); };
   const make = (name, level, magic) => {
@@ -325,6 +327,12 @@ export function leaderParty(kind, { roll, hitDiceFor, nameFor = () => "", mounte
     const hp = hpFor(level);
     return { name, cls: spec.cls, level, race: "human", alignment, abilities: abilities(), items, ready: { weapon: kit.weapon, missile: null }, coins: { gp: 0 }, hp, maxHp: hp, status: "ready", npc: true, magic };
   };
+  if (existing) {
+    if (!Number.isInteger(total) || total < 1 || total > 13) throw RangeError("Band size");
+    const men = existing.men.slice(0,total-1);
+    while (men.length < total-1) men.push(make(nameFor("commoner") || `${kind}'s man ${men.length+1}`,roll(4),[]));
+    return {...existing,men};
+  }
   const magic = LEADER_MAGIC[spec.cls].filter(([, pct]) => roll(100) <= pct).map(([what]) => what);
   const leader = make(nameFor("noble") || `the ${kind}`, spec.level, magic);
   const count = roll(6) + roll(6), men = [];

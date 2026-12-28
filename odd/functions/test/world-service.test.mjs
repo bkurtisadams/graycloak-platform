@@ -1053,3 +1053,56 @@ test("M8 · two quiet rest checks occupy one report and history stays bounded",a
   assert.deepEqual(reports[0].checks,[1,1]);
   assert.equal(reports.at(-1).day,2);
 });
+
+test("G1: adjusted Lord's band shares one roster and deploys the exact count",async()=>{
+  const g=game({withFights:true}), id=await brom(g), other=await brom(g,"bob","Ann");
+  await g.call("bob",{op:"party",ids:[id,other]});
+  await walkDay(g,"bob",id,{dir:"NE"},[1],[6,1,4]);
+  const enc=who=>g.store.docs.get("oddCampaigns/c1/characters/"+who).encounter;
+  const initial=enc(id), adjust=number=>g.call("kurt",{op:"adjust",id,number});
+  assert.equal((await adjust(14)).ok,false);
+  assert.equal((await adjust(13)).ok,true);
+  assert.equal(enc(id).band.men.length,12);
+  assert.deepEqual(enc(id).band.men.slice(0,initial.number-1),initial.band.men);
+  assert.deepEqual(enc(other),enc(id));
+  assert.equal((await adjust(1)).ok,true);
+  assert.deepEqual(enc(id).band.leader,initial.band.leader);
+  assert.equal(enc(other).band.men.length,0);
+  const r=await g.call("bob",{op:"stand",id});
+  assert.ok(r.fid,r.error);
+  const state=g.store.docs.get("oddCampaigns/c1/fights/"+r.fid+"/server/state");
+  assert.equal((state.state??state).figures.filter(f=>f.side==="B").length,1);
+  assert.equal((await adjust(0)).ok,false);
+});
+
+test("G1: invalid counts never dismiss, zero releases every member once",async()=>{
+  const g=game(), id=await brom(g), other=await brom(g,"bob","Ann");
+  await g.call("bob",{op:"party",ids:[id,other]});
+  await walkDay(g,"bob",id,{dir:"NE"},[1],[6,5,9,5,5,1,2,3,4,3,3]);
+  const ch=who=>g.store.docs.get("oddCampaigns/c1/characters/"+who);
+  const adjust=number=>g.call("kurt",{op:"adjust",id,number});
+  for(const n of ["",null,-1,1.5,5001]) assert.equal((await adjust(n)).ok,false);
+  assert.equal(ch(id).encounter.number,6);
+  assert.equal((await g.call("bob",{op:"adjust",id,number:0})).ok,false);
+  assert.equal((await adjust(0)).outcome,"dismissed");
+  for(const who of [id,other]){
+    assert.equal(ch(who).doing,"road");
+    assert.equal(ch(who).encounter,null);
+  }
+  assert.equal((await adjust(0)).ok,false);
+});
+
+test("G1: regional swamp animals replace only the second undead result",()=>{
+  const W=rules.wilderness;
+  for(let face=1;face<=8;face++){
+    const sample=optionalAnimals=>{
+      const dice=[face,1];
+      return W.wanderingMonster("swamp",()=>dice.shift(),{optionalAnimals});
+    };
+    if(face!==7) assert.deepEqual(sample(true),sample(false));
+    else {
+      assert.equal(sample(false).type,"undead");
+      assert.equal(sample(true).kind,"Tyrannosaurus Rex");
+    }
+  }
+});
