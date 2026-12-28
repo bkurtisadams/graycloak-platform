@@ -2,7 +2,7 @@ import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.36";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.37";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -137,7 +137,7 @@ export function packPanel(p,esc) {
   const active=p.members.some(m=>m.pack?.light);
   return '<dialog class="delve-pack" aria-label="Expedition supplies"><form method="dialog"><button>Done</button></form>'+
     '<h3>Expedition supplies</h3><b>'+lightStatus(p)+'</b>'+
-    '<p>Light is optional. Each completed turn burns one turn of fuel, including searches and rests. Leaving ends the light.</p>'+
+    '<p>Light gives away your approach except through a door. A failed forcing attempt warns the room. Fuel burns before each turn’s encounter check, including searches and rests. Leaving ends the light.</p>'+
     p.members.map(m=>{
       const b=m.pack;
       if (!b) return "";

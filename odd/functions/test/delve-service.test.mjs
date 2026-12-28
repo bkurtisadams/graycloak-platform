@@ -1437,3 +1437,92 @@ test("M3 · retreat keeps escort casualties, wounds and spent spells on the wand
   assert.equal(saved.hp,leader.hp);
   assert.deepEqual(saved.slotsLeft,leader.slotsLeft);
 });
+
+test("M4 · one chance per mapped approach, including the rear, never through doors or rock",()=>{
+  const D=rules.delve, at={x:3,y:3},trail=[[2,3],[3,3]];
+  const L={cells:["#######","###.###","###.###","#.....#","###.###","###.###","#######"]};
+  const seen=L.cells.map(row=>"1111111");
+  const directions=new Set();
+  for(let n=1;n<=4;n++){
+    const a=D.rollApproach(L,at,80,seen,new Set(),trail,count=>{assert.equal(count,4);return n});
+    directions.add(a.direction);
+    assert.equal(a.feet,20);
+    assert.equal(a.rear,a.direction==="west");
+    const b=D.fightSetup(L,{at,seen,trail:[{x:2,y:3},at],feet:a.feet,approach:a});
+    assert.deepEqual(b.from,{x:a.x,y:a.y});
+    assert.equal(Math.floor(b.monsters[0].x/3)+b.ox,a.x);
+    assert.equal(Math.floor(b.monsters[0].y/3)+b.oy,a.y);
+  }
+  assert.equal(directions.size,4);
+  L.cells[3]="#.+.s.#";
+  seen[2]="1110111";
+  assert.deepEqual(D.approaches(L,at,80,seen).map(c=>c.direction),["south"]);
+  assert.equal(D.approaches(L,at,80,seen,new Set(["4,3"])).length,2);
+});
+
+test("M4 · light expires before the turn check and a saved approach survives reload and combat",async()=>{
+  for(const remaining of [0,1,2]){
+    const g=await game(),id=await g.make("bob","Mug");
+    await down(g,id);
+    await g.call("bob",{op:"delveMove",id,to:{x:4,y:1}});
+    if(remaining)g.ch(id).delveLight={source:"torch",remaining};
+    g.setDice(6,1,1,1,5,1,990000,remaining===2?990000:2,2);
+    const r=await g.call("bob",{op:"delveEnd",id});
+    const enc=r.delve.parties[0].meeting;
+    assert.equal(enc.detection.lit,remaining===2);
+    assert.equal(enc.surprise,remaining===2?null:"monsters");
+    assert.equal(enc.approach.rear,true);
+    assert.equal(enc.feet,30);
+    assert.deepEqual((await g.call("bob",{op:"delve"})).delve.parties[0].meeting,enc);
+    const fight=await g.call("bob",{op:"delveStand",id});
+    const st=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",fight.fid).state));
+    assert.deepEqual(st.terrain.approach,enc.approach);
+    if(remaining===2){assert.equal(st.round,1);continue;}
+    assert.equal(st.round,0);
+    assert.equal(st.step,"move-A");
+    const ready=rules.session.applyAs(st,{uid:"bob"},{type:"ready",ids:rules.readiness.unreadyIds(st)},rules.fightStore.rngOf(st));
+    assert.ok(ready.ok,ready.error);
+    assert.equal(st.round,1);
+    assert.equal(ready.events.filter(e=>e.type==="initiative").length,1);
+  }
+});
+
+test("M4 · failed forcing alerts the room, a clean entry grants only non-forcers a surprise move",async()=>{
+  for(const noisy of [false,true]){
+    const g=await game(),ids=[];
+    for(const name of ["Brom","Elar","Mug","Wyn"])ids.push(await g.make("bob",name));
+    const id=ids[0];await down(g,...ids);
+    for(const x of [4,7])await g.call("bob",{op:"delveMove",id,to:{x,y:1}});
+    const force=()=>g.call("bob",{op:"delveDoor",id,at:{x:8,y:1},act:"force"});
+    if(noisy){g.setDice(6,6,6);assert.equal((await force()).open,false);}
+    g.setDice(1,1,1);
+    assert.equal((await force()).open,true);
+    g.setDice(1,1,5,1,5,5);
+    await g.call("bob",{op:"delveMove",id,to:{x:9,y:1}});
+    const enc=g.ch(id).encounter;
+    assert.equal(enc.detection.noisy,noisy);
+    assert.equal(enc.surprise,noisy?null:"monsters");
+    const fight=await g.call("bob",{op:"delveStand",id});
+    const st=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",fight.fid).state));
+    if(noisy){assert.equal(st.round,1);continue;}
+    assert.equal(st.step,"move-A");
+    assert.deepEqual(rules.readiness.needsReady(st).map(f=>f.charId),[ids[3]]);
+    assert.equal(rules.movement.canMoveNow(st,st.figures[0]),false);
+  }
+});
+
+test("M4 · monsters take their free move automatically before initiative, without a second opening",async()=>{
+  const g=await game(),id=await g.make("bob","Brom");
+  await down(g,id);
+  g.setDice(6,1,1,1,1,6,990000,1);
+  const r=await g.call("bob",{op:"delveEnd",id});
+  assert.equal(r.delve.parties[0].meeting.surprise,"party");
+  const fight=await g.call("bob",{op:"delveStand",id});
+  const state=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",fight.fid).state));
+  assert.equal(state.terrain.opening.side,"B");
+  assert.equal(state.terrain.opening.used,true);
+  assert.equal(state.round,1);
+  const step=state.step;
+  rules.fightRunner.openSurprise(state);
+  assert.equal(state.step,step);
+});

@@ -353,13 +353,24 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       // Kurt (25 Nov 2026), Book III's "this will disallow them rapid reaction": those who forced the door get nothing from
       // surprise. What is behind it can still be surprised (coming through a door), and the rest of the party gains by it;
       // with every member at the door, nobody does.
-      const rolled = U.surpriseUnderground({ partyD6: d6(), monstersD6: d6(), partyLit: true, throughDoor: !!state.viaDoor, monstersAware: false });
-      const forcers = (state.forcers ?? []).filter((id) => pt.members.some((c) => c.id === id)), wasted = rolled === "monsters" && forcers.length > 0 && forcers.length >= pt.members.length;
-      const surprise = wasted ? null : rolled;
-      const sight = U.sightingFeet(rng, surprise === "party"), feetOff = room ? Math.min(sight, Math.max(room.w, room.h) * 10) : sight;
-      const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, ...(band?{escort:band}:{}), ...(m?.key==="hydra"?{heads:headsOf(monster)}:{}), monsterKey: m?.key ?? monster.key ?? null, number, max: number, feet: feetOff, yards: null, surprise,
+      // End-of-turn meetings see the same remaining fuel as setParty.
+      const elapsed=Math.max(0,state.turn-st.turn);
+      const lit=pt.members.some(m=>(m.delveLight?.remaining??0)>elapsed);
+      const throughDoor=source!=="wandering" && !!state.viaDoor;
+      const door=throughDoor && state.trail.at(-2);
+      const noisy=!!door && doc.noise.includes(D.key(...door));
+      const partyD6=d6(), monstersD6=d6();
+      const rolled=U.surpriseUnderground({partyD6,monstersD6,partyLit:lit,throughDoor,monstersAware:noisy});
+      const forcers=throughDoor ? (state.forcers??[]).filter(id=>pt.members.some(c=>c.id===id)) : [];
+      const wasted=rolled==="monsters" && forcers.length>=pt.members.length;
+      const surprise=wasted ? null : rolled;
+      const sight=U.sightingFeet(rng,!!surprise);
+      const approach=room ? null : D.rollApproach(L,state,sight,doc.seen,found,state.trail,rollDie);
+      const feetOff=room ? Math.min(sight,Math.max(room.w,room.h)*10) : approach?.feet??10;
+      const detection={lit,noisy,throughDoor,partyD6,monstersD6,wasted,sight};
+      const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, ...(band?{escort:band}:{}), ...(m?.key==="hydra"?{heads:headsOf(monster)}:{}), monsterKey: m?.key ?? monster.key ?? null, number, max: number, approach, detection, feet: feetOff, yards: null, surprise,
         forcers: forcers.length ? forcers : null, room: key, turn: state.turn, monsterMove: m?.move?.ground ?? (man && man.cls !== "magic-user" ? 6 : 12), partyMove: rate, where: L.name, day: camp.day ?? 1, choice: null, outcome: null, log: [] });
-      say(`${L.name}, turn ${state.turn}: ${who} ${source === "room" ? "came upon" : "met wandering"} ${groupName(monster.name,band)} (${number}) at ${feetOff} feet. ${surprise === "party" ? "The party is surprised." : surprise === "monsters" ? "The party surprised them." : wasted ? "They were surprised, but the party was at the door and could not use it." : "Neither side is surprised."}`, null, "meeting");
+      say(`${L.name}, turn ${state.turn}: ${who} ${source === "room" ? "came upon" : "met wandering"} ${groupName(monster.name,band)} (${number}) at ${feetOff} feet${approach?" from the "+approach.direction+(approach.rear?" (rear)":""):""}. ${lit?"Light burning.":"No active light."}${noisy?" The failed door attempt warned them.":""} ${surprise === "party" ? "The party is surprised." : surprise === "monsters" ? "The party surprised them." : wasted ? "They were surprised, but the party was at the door and could not use it." : "Neither side is surprised."}`, null, "meeting");
       return e;
     };
     /** The meeting comes to blows: the game opens the fight on this part of the level. Returns its id, or null where it can't (no stats). */
@@ -379,7 +390,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       // his hired men (v1.575.00) stand behind the characters, each a normal man in his type's kit, moved by his master's player
       const men = M ? fighters.flatMap((c) => M.soldiersOf(c.troops).map((rec) => ({ rec, by: c }))) : [];
       // Preserve legacy room openings until the party explicitly sets a formation.
-      const layout = size => D.fightSetup(L, { abreast:pt.leader.abreast, at: { x: state.x, y: state.y }, trail: (state.trail ?? []).map(([x, y]) => ({ x, y })), feet: e.feet ?? 60, room: e.room ? (L.rooms ?? []).find((r) => r.id === e.room) ?? null : null, found, seen: doc.seen, party: [...fighters, ...men].map(() => 1), monsters: Array(n).fill(size) });
+      const layout = size => D.fightSetup(L, { approach:e.approach, abreast:pt.leader.abreast, at: { x: state.x, y: state.y }, trail: (state.trail ?? []).map(([x, y]) => ({ x, y })), feet: e.feet ?? 60, room: e.room ? (L.rooms ?? []).find((r) => r.id === e.room) ?? null : null, found, seen: doc.seen, party: [...fighters, ...men].map(() => 1), monsters: Array(n).fill(size) });
       let footprint=m?.size ?? 1, lay=layout(footprint);
       // A worm can extend lengthwise down a 10-foot passage. Keep the
       // full footprint wherever possible and never place it through walls.
@@ -415,6 +426,12 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       }
       const stood = figures.filter((f) => f.side === "B").length, left = fighters.filter((_, i) => !lay.party[i]).map((c) => c.name), back = men.filter((_, i) => !lay.party[fighters.length + i]).length;
       crowd = `${stood < n ? ` Only ${stood} of the ${n} in the ${groupName(e.kind,e.escort)} have room to come at the party; the other ${n - stood} hang back, and the referee may bring them on.` : ""}${left.length ? ` ${left.join(", ")} had no room to stand and must be placed.` : ""}${back ? ` ${back} of the ${men.length} men-at-arms had no room to stand and wait to be placed.` : ""}`;
+      if(e.detection && e.surprise && !e.parleyed && !e.choice){
+        const side=e.surprise==="party"?"B":"A";
+        const blocked=figures.filter(f=>f.side==="A" && e.forcers?.includes(f.charId)).map(f=>f.id);
+        lay.terrain.opening={side,blocked};
+      }
+      if(e.approach) lay.terrain.approach=e.approach;
       const ownerByCharacter = new Map(fighters.map((c) => [c.id, c.owner]));
       const control = Object.fromEntries(figures.map((f) => {
         if (f.side === "B") return [f.id, "game"];
@@ -489,7 +506,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         const reaction = { result: r.result, total: r.total ?? null, dice: r.dice ?? null, why: r.why ?? null }, ER = rules.EncounterReaction ?? {};
         // the game reads the dice itself (Kurt: always): hostile, it is a fight; friendly, they let the party be; between, the party may negotiate, run or stand
         if (r.result === ER.NEGATIVE) {
-          const fid = toBlows(st, enc);
+          const fid = toBlows(st, {...enc,parleyed:true});
           every(() => ({ encounter: { ...enc, choice: "parley", outcome: fid ? "attacked" : "parley", reaction, fid } }));
           say(`${who} hail${solo} the ${groupName(enc.kind,enc.escort)}. Reaction ${text}. ${fid ? `They attack: the fight is on.${crowd}` : waits()}`, null, "meeting");
           return done({ outcome: fid ? "attacked" : "parley", reaction: r.result, text: `${text}. They attack.`, fid });
@@ -524,8 +541,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const {caught,lines}=f;
       const cut=trail.length-f.route.length-(trail.at(-1)?.x===at.x && trail.at(-1)?.y===at.y ? 1 : 0);
       const next = { ...st, x: f.end.x, y: f.end.y, turn: st.turn + 1, spent: 0, sinceRest: st.sinceRest + 1, fled: true, rested: 0, viaDoor: false, trail: [...st.trail.slice(0, Math.max(0, cut)), [f.end.x, f.end.y]].slice(-TRAIL) };
-      const fid = caught ? toBlows(next, { ...enc, feet: 10, room: null }) : null;
-      setParty(pt, next, () => (caught ? { encounter: { ...enc, choice: "evade", outcome: "caught", feet: 10, fid, log: lines } } : { encounter: null, lastEncounter: { ...enc, choice: "evade", outcome: "escaped", log: lines } }));
+      // A pursuit ends on a different square. The pursuers come along
+      // the chase path and neither side gets a second surprise opportunity.
+      const behind=f.route.length>1 ? f.route.at(-2) : at;
+      const approach=f.route.length ? D.approaches(L,next,10,doc.seen,found).find(c=>c.x===behind.x && c.y===behind.y)??null : enc.approach??null;
+      const caughtMeeting={...enc,feet:10,room:null,approach,surprise:null,choice:"evade",outcome:"caught"};
+      const fid = caught ? toBlows(next,caughtMeeting) : null;
+      setParty(pt, next, () => (caught ? { encounter: { ...caughtMeeting, fid, log: lines } } : { encounter: null, lastEncounter: { ...enc, choice: "evade", outcome: "escaped", log: lines } }));
       say(`${who} ran from the ${groupName(enc.kind,enc.escort)}${f.route.length ? ", "+f.route.length*10+" feet back the way they came" : stairRun ? " at the stairs" : ""}. ${lines.join(" ")}${caught ? (fid ? ` Caught: the fight is on.${crowd}` : ` Caught. ${waits()}`) : " They got away; the next rest is doubled."}`, null, "meeting");
       return done({ outcome: caught ? "caught" : "escaped", log: lines, fid });
     }
@@ -678,6 +700,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
             returning:location,bandId:band.fid};
           stop=true;
         }
+        if(next.viaDoor) doc.noise=doc.noise.filter(k=>k!==D.key(...next.trail.at(-2)));
         if (stop) break;
       }
       setParty(pt, next, () => (met ? { encounter: met } : {})); save();

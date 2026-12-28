@@ -8,8 +8,8 @@
  * Book III, The Move/Turn in the Underworld, with Men & Magic's encumbrance (Kurt, Nov 2026): a turn is two
  * moves at the party's slowest rate, inches read as tens of feet, so rate × 20 feet a turn (120 feet for the
  * 6" man in plate); flight or pursuit doubles it and nothing is mapped. The game maps for the players as they
- * walk (Kurt: auto-mapping). Light is not tracked in this pass; the party sees SIGHT_SQUARES straight ahead of it
- * down a passage (30 feet, a reading until light is in), and a door stops the eye.
+ * walk (Kurt: auto-mapping). Light affects surprise. Mapping still reveals SIGHT_SQUARES straight ahead
+ * down a passage (30 feet), and a door stops the eye.
  *
  * Classic mode: Book III bases the number of wandering monsters on "a single creature, modified
  * by type" and doubles it for a party of 4-6. wanderingNumber() takes creatures of one hit die or less as the
@@ -212,12 +212,38 @@ export function dungeonNumber({key, table, depth=1, partySize=1, hd=1, mode="ref
 
 /* ---------- a meeting that comes to blows ---------- */
 export const FIGHT_W = 54, FIGHT_H = 30, CELLS_PER_SQUARE = 3; // the fight board: cells of 3 1/3 feet, 180 by 100 feet
+// Book III p.10: one chance per open direction, independent of length.
+// Only use mapped floor. Do not disclose passages around corners or behind
+// closed doors. Save the chosen direction with the meeting, never on render.
+export function approaches(L,at,feet,seen,found=new Set()){
+  const options=[];
+  for(const [dx,dy] of N4){
+    let end=null;
+    for(let i=1;i<=Math.max(1,Math.min(9,Math.floor(feet/SQUARE_FEET)));i++){
+      const x=at.x+i*dx,y=at.y+i*dy,c=cellAt(L,x,y);
+      if((seen && !isSeen(seen,x,y)) || !(c==="." || c==="r" || c===SECRET && found.has(key(x,y)))) break;
+      end={x,y,feet:i*SQUARE_FEET,direction:sideOf(at,{x,y})};
+    }
+    if(end)options.push(end);
+  }
+  return options;
+}
+
+export function rollApproach(L,at,feet,seen,found,trail,roll){
+  const choices=approaches(L,at,feet,seen,found);
+  if(!choices.length)return null;
+  const chosen=choices[choices.length===1?0:roll(choices.length)-1];
+  const previous=[...trail].reverse().find(([x,y])=>x!==at.x || y!==at.y);
+  const rear=!!previous && sideOf(at,{x:previous[0],y:previous[1]})===chosen.direction;
+  return {...chosen,rear};
+}
+
 /**
  * The fight board for a meeting: { ox, oy (the window's corner, in level squares), walls (rows of booleans, true a
  * wall), party: [{x, y, facing}], monsters: [{x, y, facing}], from (the monsters' square) }. `party` and `monsters`
  * list each figure's size in cells (1 for a man). A figure with no room left on the board is left out (null).
  */
-export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = new Set(), seen = null, party = [1], monsters = [1], abreast }) {
+export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = new Set(), seen = null, party = [1], monsters = [1], abreast, approach=null }) {
   const width=[1,2,3].includes(abreast)?abreast:3;
   const inMeetRoom = (x, y) => !!room && x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h;
   const open = (x, y) => {
@@ -240,7 +266,10 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
     if (fore.length) cands = fore;
   }
   const score = (c) => Math.abs(c.d - want) * 10 + (behind.has(key(c.x, c.y)) ? 5 : 0) - Math.hypot(c.x - at.x, c.y - at.y) / 10;
-  const from = cands.sort((a, b) => score(a) - score(b) || a.y - b.y || a.x - b.x)[0] ?? at;
+  // Recheck the recorded ray against current terrain. Old meetings still
+  // use the original trail-based placement when they have no saved ray.
+  const arrival=!room && approach && approaches(L,at,feet,seen,found).find(p=>p.direction===approach.direction);
+  const from = arrival || (cands.sort((a, b) => score(a) - score(b) || a.y - b.y || a.x - b.x)[0] ?? at);
   const W = FIGHT_W / CELLS_PER_SQUARE, H = FIGHT_H / CELLS_PER_SQUARE;
   const fit = (a, b, size) => Math.min(Math.max(Math.floor((a + b) / 2) - Math.floor(size / 2) + 1, Math.max(a, b) - size + 1), Math.min(a, b));
   const ox = fit(at.x, from.x, W), oy = fit(at.y, from.y, H);
@@ -311,7 +340,9 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
   const preferred=party.map((size,i)=>(!room || abreast!=null) && size===1 ? rankPos(i) : null);
   const P=preferred.map((p,i)=>p??stand([party[i]],partySquares,from)[0]);
   const monSquares = order(fromMon, fromParty).filter((c) => (fromParty.get(key(c.x, c.y)) ?? 99) >= Math.min(2, fromParty.get(key(from.x, from.y)) ?? 2) || (c.x === from.x && c.y === from.y));
-  const M = stand(monsters, monSquares, at);
+  // Overflow forms up on the arriving side first, including rear attacks.
+  const front=arrival && monSquares.filter(c=>(c.x-at.x)*(from.x-at.x)+(c.y-at.y)*(from.y-at.y)>0);
+  const M = stand(monsters, front ? [...front,...monSquares.filter(c=>!front.includes(c))] : monSquares, at);
   return { ox, oy, walls, terrain, party: P, monsters: M, from: { x: from.x, y: from.y } };
 }
 

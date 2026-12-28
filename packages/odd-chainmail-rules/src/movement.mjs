@@ -48,7 +48,7 @@ export const allowanceOf = (f) => (f.charging ? chargeInches(f) : moveInches(f))
 
 /** In setup anything may be placed; in the fight only the moving side's active figures move. */
 export function canMoveNow(state, f) {
-  return state.phase === "setup" || (state.phase === "fight" && state.step === `move-${f.side}` && (f.flightRound==null || f.flightRound!==state.round) && active(f));
+  return state.phase === "setup" || (state.phase === "fight" && state.step === `move-${f.side}` && !(state.round===0 && state.terrain?.opening?.blocked?.includes(f.id)) && (f.flightRound==null || f.flightRound!==state.round) && active(f));
 }
 /** May this figure charge now? Not two turns running, and only if the charge adds distance. */
 export function mayCharge(state, f) {

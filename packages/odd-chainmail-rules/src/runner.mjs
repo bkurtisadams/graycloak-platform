@@ -126,6 +126,15 @@ function snapMoveStart(state) {
   for (const f of state.figures) if (f.side === side) figs[f.id] = { x: f.x, y: f.y, facing: f.facing ?? 0, moved: f.moved ?? 0, charging: f.charging ?? false, chargedRound: f.chargedRound ?? null };
   state.moveStart = { [`${state.round}:${state.step}`]: { figs, blocked: [] } };
 }
+// The aware side gets one movement segment before normal initiative.
+// Round zero keeps Ready, movement undo and AI marks separate from round one.
+export function openSurprise(state){
+  const opening=state.terrain?.opening;
+  if(!opening || state.round!==0 || state.step!=="init" || opening.used)return;
+  opening.used=true;
+  state.step=moveStep(opening.side);
+  snapMoveStart(state);
+}
 const MOVE_ACTIONS = Object.freeze(["move", "close-on", "group-move", "split-fire"]);
 export function apply(state, action, rng) {
   const r = applyStep(state, action, rng);
@@ -245,6 +254,10 @@ function applyStep(state, action, rng) {
       if (action.side && action.side !== side) return fail(`side ${side} is moving, not ${action.side}`);
       checkSeparation(state,events);
       if(events.length){checkOver(state,events);if(state.phase==="over")return {ok:true,events};}
+      if(state.round===0 && state.terrain?.opening?.used){
+        state.step=Step.INIT;
+        return {ok:true,events};
+      }
       if (side === state.firstSide) { state.step = moveStep(opponent(side)); snapMoveStart(state); return { ok: true, events }; }
       state.step = Step.ORDERS;
       events.push({ type: "orders-open", round: state.round });

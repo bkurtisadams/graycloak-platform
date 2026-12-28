@@ -17,7 +17,7 @@ const gap=(group,enemies)=>Math.min(...group.flatMap(f=>enemies.map(m=>distIn(f,
 const doorAt=(t,p)=>t.doors.find(d=>same(square(d),p));
 const stairAt=(t,p)=>t.stairs.some(d=>same(square(d),p));
 const names=group=>group.map(f=>f.name).join(", ");
-const canRun=(s,f)=>f && f.placed && f.side==="A" && active(f) && !helpless(f) && !f.charging && f.flightRound!==s.round;
+const canRun=(s,f)=>f && f.placed && f.side==="A" && active(f) && !helpless(f) && !f.charging && f.flightRound!==s.round && !(s.round===0 && s.terrain?.opening?.blocked?.includes(f.id));
 function lock(s,f) {
   const snap=s.moveStart?.[s.round+":"+s.step];
   if(snap && !(snap.blocked??=[]).includes(f.id)) snap.blocked.push(f.id);

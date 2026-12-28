@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.36">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.36">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.36">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.36">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.37">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.37">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.37">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.37">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.36">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.37">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -252,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.36";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.36";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.36";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.36";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.36";
+import { esc } from "./ui-text.mjs?v=1.1038.37";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.37";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.37";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.37";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.37";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.36";
-import {openHistory} from "./battle-history.mjs?v=1.1038.36";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.37";
+import {openHistory} from "./battle-history.mjs?v=1.1038.37";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.36";
-import { compareBuild } from "./build-version.mjs?v=1.1038.36";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.36";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.37";
+import { compareBuild } from "./build-version.mjs?v=1.1038.37";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.37";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.36";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.36";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.37";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.37";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.36";
+import * as vg from "./village-ui.mjs?v=1.1038.37";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1847,9 +1847,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.36";
+const BUILD = "v1.1038.37";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.36";
+const SERVER_NEEDED = "v1.1038.37";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -3956,6 +3956,7 @@ function waitReason(f) {
     if (c === "game") return `Side ${state.init.winner} chooses by behaviour`;
     return `${whoName(c) === "you" ? "You" : `Side ${state.init.winner}'s caller, ${whoName(c)},`} ${whoName(c) === "you" ? "choose" : "chooses"} to move first or last`;
   }
+  if (!state.round && state.terrain?.opening && st.startsWith("move-")) return "Surprise · Free move before initiative. Move or retreat, then mark Ready.";
   if (st === "init") return state.round ? "Round over: initiative is rolled next" : "Initiative is rolled next";
   if (tableHandoff()) {
     if (st === "orders") return phaseProgress() || "All orders are in";
@@ -4814,7 +4815,7 @@ function renderStrip() {
     const skip = "";
     return `${i ? '<span class="sep">\u203a</span>' : ""}<span class="pill ${cls}${skip}">${label(k)}</span>`;
   }).join("");
-  $("#phaseNow").textContent = !fight ? (state.phase === "over" ? "Fight over" : "Setup") : st === "elect" ? `Side ${state.init.winner} won initiative` : st === "init" ? (state.round ? `Round ${state.round} over` : "Ready") : st.startsWith("move-") ? `Side ${st.slice(5)} moves` : st === "orders" ? "Orders" : st === "missiles" ? "Missiles & spells" : "Melee";
+  $("#phaseNow").textContent = !fight ? (state.phase === "over" ? "Fight over" : "Setup") : st === "elect" ? `Side ${state.init.winner} won initiative` : st === "init" ? (state.round ? `Round ${state.round} over` : "Ready") : st.startsWith("move-") ? (!state.round && state.terrain?.opening ? "Surprise move" : `Side ${st.slice(5)} moves`) : st === "orders" ? "Orders" : st === "missiles" ? "Missiles & spells" : "Melee";
   const btn = $("#step"); btn.textContent = stepLabel(); btn.hidden = electing;
   btn.disabled = (state.phase === "over" && !autoOver()) || (online.on && state.phase === "fight" && !st.startsWith("move-") && st !== "orders")
     || (online.on && state.phase === "fight" && (st.startsWith("move-") || st === "orders") && !myFigs().some((f) => needsReady(f) && !isReadyFig(f)));

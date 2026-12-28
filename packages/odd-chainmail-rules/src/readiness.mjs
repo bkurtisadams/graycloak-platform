@@ -35,7 +35,7 @@ export function needsReady(state) {
   if (state.phase !== "fight") return [];
   const side = moverOf(state.step);
   const mine = (f) => active(f) && controllerOf(state, f) !== "game";
-  if (side) return state.figures.filter((f) => f.side === side && mine(f));
+  if (side) return state.figures.filter((f) => f.side === side && mine(f) && !(state.round===0 && state.terrain?.opening?.blocked?.includes(f.id)));
   if (state.step === Step.ORDERS) return state.figures.filter((f) => mine(f) && hasChoice(state, f));
   return [];
 }

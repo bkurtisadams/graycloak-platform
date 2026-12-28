@@ -230,6 +230,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const wrong = fightStart.setupProblems(state);
     if (wrong.length) return refuse("bad-request", wrong.join("; "));
     const { rng, event: opened } = fightStart.openFight(state, newSeed());
+    if(extra.delve && state.terrain?.opening) rules.fightRunner.openSurprise(state);
     const events = [opened, { type: "round", round: state.round ?? 0 }, ...session.advance(state, rng)];
     const p = fightPaths(cid, fid);
     writeFight(tx, p, state, events, { rev: 1, uid, header: { title: String(title).slice(0, 120), createdBy: uid, createdAt: now(), auto: true, ...extra } });
