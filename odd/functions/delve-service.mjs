@@ -152,6 +152,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
           ...(room && L.warrens ? {warrens:warrensCard(room,doc,L.stock?.[room]?.treasure)} : {}), ...(room && L.barracks ? {barracks:roomCard(room,doc.seals,L.stock?.[room]?.treasure)} : {}), ...(within ? recoveryView(pt,st) : {}), id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
           restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
           level:info.level, nextLevel:DUNGEONS[info.below]?.level ?? null,
+          canBacktrack: within && st.trail.some(([x,y])=>x!==st.x || y!==st.y),
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
           doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
           meeting: enc ? (within ? enc : { kind: enc.kind }) : null, ...(ref ? { checks: st.checks } : {}),
@@ -441,15 +442,20 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         say(`${who} ${solo ? "was" : "were"} surprised within ${U.NO_AVOID_FEET} feet of the ${enc.kind}: there is no getting away. ${fid ? `The fight is on.${crowd}` : waits()}`, null, "meeting");
         return done({ outcome: "caught", fid });
       }
+      const stairRun=data.viaStairs===true;
+      if(stairRun && D.stairsAt(L,at.x,at.y)?.dir!=="up")return refuse("stale","The party is no longer at the stairs up.");
+      if(stairRun && !rate)return refuse("bad-request","The party cannot move with this load.");
       const trail=st.trail.map(([x,y])=>({x,y}));
       const flight=D.flightRoute(L,trail,at,D.turnFeet(rate,{flight:true})/D.SQUARE_FEET);
-      const f=chase(flight.route,at,enc,rate,D,U,L,d6);
+      const landing=flight.route.findIndex(c=>D.stairsAt(L,c.x,c.y)?.dir==="up");
+      const route=stairRun ? [] : landing<0 ? flight.route : flight.route.slice(0,landing+1);
+      const f=chase(route,at,enc,rate,D,U,L,d6);
       const {caught,lines}=f;
       const cut=trail.length-f.route.length-(trail.at(-1)?.x===at.x && trail.at(-1)?.y===at.y ? 1 : 0);
       const next = { ...st, x: f.end.x, y: f.end.y, turn: st.turn + 1, spent: 0, sinceRest: st.sinceRest + 1, fled: true, rested: 0, viaDoor: false, trail: [...st.trail.slice(0, Math.max(0, cut)), [f.end.x, f.end.y]].slice(-TRAIL) };
       const fid = caught ? toBlows(next, { ...enc, feet: 10, room: null }) : null;
       setParty(pt, next, () => (caught ? { encounter: { ...enc, choice: "evade", outcome: "caught", feet: 10, fid, log: lines } } : { encounter: null, lastEncounter: { ...enc, choice: "evade", outcome: "escaped", log: lines } }));
-      say(`${who} ran from the ${enc.kind}, ${f.route.length * 10} feet back the way they came. ${lines.join(" ")}${caught ? (fid ? ` Caught: the fight is on.${crowd}` : ` Caught. ${waits()}`) : " They got away; the next rest is doubled."}`, null, "meeting");
+      say(`${who} ran from the ${enc.kind}${f.route.length ? ", "+f.route.length*10+" feet back the way they came" : stairRun ? " at the stairs" : ""}. ${lines.join(" ")}${caught ? (fid ? ` Caught: the fight is on.${crowd}` : ` Caught. ${waits()}`) : " They got away; the next rest is doubled."}`, null, "meeting");
       return done({ outcome: caught ? "caught" : "escaped", log: lines, fid });
     }
 

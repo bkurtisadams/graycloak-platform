@@ -40,7 +40,17 @@ export function chase(route, start, enc, rate, D, U, level, d6) {
   const speed=enc.monsterMove ?? 12;
   const initial=enc.feet ?? 60;
   let previous=start, heading=null, distance=initial, shaken=false;
-  let steps=0;
+  let steps=0, stairChecked=false;
+  // A party can break sight at the landing even on its first turn below.
+  // Success ends the chase here. The normal stair action handles the climb.
+  function stairs(cell) {
+    if (!rate || distance<=0 || distance>U.PURSUIT_SIGHT_FEET || D.stairsAt(level,cell.x,cell.y)?.dir!=="up") return;
+    const roll=d6();
+    stairChecked=true;
+    shaken=!U.pursuitContinues(roll,{past:"stairs"});
+    lines.push("Stairs · d6 "+roll+(shaken?" · pursuit ends. Choose whether to climb.":" · the pursuers block the escape."));
+  }
+  if (!route.length) stairs(start);
   for (const cell of route) {
     if (distance>U.PURSUIT_SIGHT_FEET || !rate) break;
     steps++;
@@ -59,13 +69,14 @@ export function chase(route, start, enc, rate, D, U, level, d6) {
         (shaken?", they give up.":", they keep on."));
       if(shaken)break;
     }
+    if(!shaken) stairs(cell);
     if(shaken)break;
     heading=next;
     previous=cell;
   }
   const lost=distance>U.PURSUIT_SIGHT_FEET;
   if(lost)lines.push("The gap opens beyond "+U.PURSUIT_SIGHT_FEET+" feet.");
-  else if(!shaken)lines.push(distance<=0?"The pursuers close the gap.":"No more known trail within this flight. The pursuers are still in sight.");
+  else if(!shaken && !stairChecked)lines.push(distance<=0?"The pursuers close the gap.":"No more known trail within this flight. The pursuers are still in sight.");
   // Once pursuit breaks, finish the declared flight along the known trail.
   const caught=!lost && !shaken;
   const path=caught?route.slice(0,steps):route;

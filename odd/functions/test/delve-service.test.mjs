@@ -1156,3 +1156,63 @@ test("P5.2 an existing entrance encounter must be resolved before cleanup",async
   assert.match(r.error,/Resolve the entrance encounter/);
   assert.equal(g.ch(id).encounter.monsterKey,"zombie");
 });
+
+test("P5.3 · four adventurers can shake zombies on the entrance landing without a trail",async()=>{
+  const g=await game(), ids=[];
+  for(const name of ["Brom","Elar","Wyn","Mug"])ids.push(await g.make("bob",name));
+  const [id]=ids;
+  await down(g,...ids);
+  for(const i of ids)g.ch(i).encounter={underground:true,lid:"fosscraig-1",type:"wandering",kind:"Zombies",monsterKey:"zombie",number:2,feet:40};
+  const act={op:"delveEvade",id,viaStairs:true};
+  g.setDice(3);
+  const r=await g.call("bob",act);
+  assert.equal(r.outcome,"escaped",r.error);
+  assert.match(r.log.join(" "),/Stairs · d6 3/);
+  for(const i of ids){
+    assert.equal(g.ch(i).encounter,null);
+    assert.deepEqual(g.ch(i).under.trail,[[1,1]]);
+    assert.equal(g.ch(i).under.turn,2);
+    assert.equal(g.ch(i).under.fled,true);
+  }
+  assert.equal((await g.call("bob",act)).ok,false);
+  assert.ok((await g.call("bob",{op:"delveLeave",id})).ok);
+  for(const i of ids)assert.equal(g.ch(i).under,null);
+});
+
+test("P5.3 · failed stair pursuit opens combat and a failed breakout spends movement",async()=>{
+  const g=await game(),id=await g.make("bob","Elar");
+  await down(g,id);
+  g.ch(id).encounter={underground:true,lid:"fosscraig-1",type:"wandering",kind:"Zombies",monsterKey:"zombie",number:1,feet:40};
+  g.setDice(2);
+  const r=await g.call("bob",{op:"delveEvade",id,viaStairs:true});
+  assert.equal(r.outcome,"caught");
+  assert.ok(r.fid);
+  const state=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",r.fid).state));
+  Object.assign(state,{step:"move-A",phase:"fight",round:1,firstSide:"A"});
+  const pc=state.figures.find(f=>f.charId===id);
+  const act={type:"retreat",mode:"stairs",id:pc.id,ids:[pc.id]};
+  const success=structuredClone(state), blocked=structuredClone(state);
+  blocked.terrain.stairs=[];
+  const apply=(s,n)=>rules.fightRunner.apply(s,act,()=>n);
+  assert.equal(apply(blocked,.99).ok,false);
+  assert.ok(apply(state,.01).ok);
+  assert.equal(pc.flightRound,1);
+  assert.equal(apply(state,.99).ok,false);
+  assert.ok(apply(success,.99).ok);
+  assert.equal(success.winner,"escape");
+  assert.deepEqual(success.figures.find(f=>f.id===pc.id).escapeAt,{x:1,y:1});
+});
+
+test("P5.3 · escape on Level 2 retains the party's original return stair",async()=>{
+  const level=LEVEL();
+  level.stairs.push({x:3,y:1,dir:"down"});
+  const g=await game({level}),id=await g.make("bob","Brom");
+  await down(g,id);
+  await g.call("bob",{op:"delveMove",id,to:{x:3,y:1}});
+  const {lid}=await g.call("bob",{op:"delveStairs",id,dir:"down"});
+  g.ch(id).encounter={underground:true,lid,type:"wandering",kind:"Goblins",number:1,feet:50};
+  g.setDice(6);
+  assert.equal((await g.call("bob",{op:"delveEvade",id,lid,viaStairs:true})).outcome,"escaped");
+  assert.ok((await g.call("bob",{op:"delveStairs",id,lid,dir:"up"})).ok);
+  assert.deepEqual(g.ch(id).under.trail,[[3,1]]);
+});

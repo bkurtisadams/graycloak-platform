@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.33.2">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.33.2">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.33.2">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.33.2">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.33.3">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.33.3">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.33.3">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.33.3">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.33.2">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.33.3">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -252,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.33.2";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.33.2";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.33.2";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.33.2";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.33.2";
+import { esc } from "./ui-text.mjs?v=1.1038.33.3";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.33.3";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.33.3";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.33.3";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.33.3";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.33.2";
-import {openHistory} from "./battle-history.mjs?v=1.1038.33.2";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.33.3";
+import {openHistory} from "./battle-history.mjs?v=1.1038.33.3";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.33.2";
-import { compareBuild } from "./build-version.mjs?v=1.1038.33.2";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.33.2";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.33.3";
+import { compareBuild } from "./build-version.mjs?v=1.1038.33.3";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.33.3";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.33.2";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.33.2";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.33.3";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.33.3";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.33.2";
+import * as vg from "./village-ui.mjs?v=1.1038.33.3";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1847,9 +1847,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.33.2";
+const BUILD = "v1.1038.33.3";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.33.2";
+const SERVER_NEEDED = "v1.1038.33.3";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2793,7 +2793,7 @@ async function delveOp(op, data = {}) {
   if (delve.busy) return {ok:false,error:"An action is already pending."};
   const stillHere=play.guard();
   const lid=delve.lid, pt=delve.view?.parties?.find(p=>p.id===data.id || p.members.some(m=>m.id===data.id)) ?? delvePartyFor(delve.view);
-  const guard=pt && ["delveLight","delveMove","delveDoor","delveSearch","delveRest","delveEnd","delveMarch","delveLead","delveTake","delveStairs","delveLeave"].includes(op);
+  const guard=pt && ["delveLight","delveMove","delveDoor","delveSearch","delveRest","delveEnd","delveMarch","delveLead","delveTake","delveEvade","delveStairs","delveLeave"].includes(op);
   delve.busy=true; delve.request++; clearTimeout(delveTimer); delve.error=delve.msg=""; renderLobbyStage();
   let r;
   try { r=await online.api.world(op,table.cid,{lid,...data,...(op==="delveParty"?partyChecks(data,delve.view?.parties):{}),...(guard?{expected:snapshot(pt)}:{})}); }
@@ -2845,7 +2845,7 @@ function delveHereCard(sp) {
     <div class="note">${sp.restDue?"Rest first. ":sp.left<qf?"End this turn first. ":""}${forcedBy} A 1 or 2 on a d6 opens it. Each try takes a quarter turn (${qf} feet), opened or not.</div>
     <div class="note">Those who force it get nothing from surprise.</div>
     <div class="row"><button type="button" data-dv-listen="${d.x},${d.y}" ${sp.restDue ? "disabled" : d.listened ? "disabled title=\"The party has listened here this turn\"" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : `${busy} title="A quarter turn (${qf} feet). A man hears on a 1 in 6; an elf, dwarf or halfling on a 1 or 2. The undead make no sound."`}>Listen · ${qf} ft</button><button type="button" class="primary" data-dv-force="${d.x},${d.y}" ${sp.restDue ? "disabled" : sp.left < qf ? "disabled title=\"Not enough of the turn left: end the turn\"" : busy}>Force the door · ${qf} ft</button></div></details>`);
-  if (sp.stairs === "up" && (sp.level??1)===1) parts.push(`<details class="dv-act"><summary>Stairs up · Climb out${sp.haulValue ? " · "+sp.haulValue+" gp":""}</summary><div class="note">Out of the dungeon, to the ruin above.${sp.carriers ? `<br>Recover ${sp.haulValue} gp in value. XP is shared by those climbing out. Retainers earn half shares.<br>${sp.carriers.map(c=>esc(c.name)+" · "+c.hauled+" wt · +"+c.projected.gained+" XP"+(c.projected.up ? " · level "+c.projected.level : "")+(c.projected.limited ? " (capped)" : "")).join(" / ")}` : ""}</div><div class="row"><button type="button" data-dv="leave" ${busy}>Climb out</button></div></details>`);
+  if (sp.stairs === "up" && (sp.level??1)===1) parts.push(`<details class="dv-act" open><summary>Stairs up · Climb out${sp.haulValue ? " · "+sp.haulValue+" gp":""}</summary><div class="note">Out of the dungeon, to the ruin above.${sp.carriers ? `<br>Recover ${sp.haulValue} gp in value. XP is shared by those climbing out. Retainers earn half shares.<br>${sp.carriers.map(c=>esc(c.name)+" · "+c.hauled+" wt · +"+c.projected.gained+" XP"+(c.projected.up ? " · level "+c.projected.level : "")+(c.projected.limited ? " (capped)" : "")).join(" / ")}` : ""}</div><div class="row"><button type="button" class="primary" data-dv="leave" ${busy}>Climb out</button></div></details>`);
   if(sp.stairs==="down" || (sp.stairs==="up" && sp.level>1)){
     const down=sp.stairs==="down", target=down?sp.nextLevel:sp.level-1;
     const reason=!target?"No deeper level.":sp.restDue?"Rest before changing levels.":sp.left<10?"End the turn first.":"";
@@ -2994,6 +2994,13 @@ function bindDelve(el, V, sp, reach) {
   el.querySelectorAll("[data-dv-force]").forEach((b) => b.addEventListener("click", () => delveOp("delveDoor", { id: sp.id, at: xy(b.dataset.dvForce), act: "force" })));
   el.querySelectorAll("[data-dv-leave]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); delveOp("delveParty", { ids: [b.dataset.dvLeave] }); }));
   el.querySelectorAll("[data-dv-join]").forEach((b) => b.addEventListener("click", () => delveOp("delveParty", { ids: sp.members.filter((m) => m.mine).map((m) => m.id), with: b.dataset.dvJoin })));
+  async function evade(viaStairs) {
+    const stillHere=play.guard();
+    const r=await delveOp("delveEvade",{id:sp.id,viaStairs});
+    if(!r.ok || !stillHere()) return;
+    delve.msg=r.outcome==="escaped" ? ["The party got away.",...(r.log??[]),"The next rest takes two turns."].join(" ") : ["Caught.",...(r.log??[])].join(" ");
+    renderLobbyStage();
+  }
   const acts = {
     search: () => delveOp("delveSearch", { id: sp.id }), rest: () => delveOp("delveRest", { id: sp.id }),
     end: async () => { const r = await delveOp("delveEnd", { id: sp.id }); if (r.ok && !r.wandering && !delve.msg) { delve.msg = "The turn passes quietly."; renderLobbyStage(); } },
@@ -3009,7 +3016,8 @@ function bindDelve(el, V, sp, reach) {
       if (stillHere()) world.msg="Out of "+V.name+". "+(r.text??"");
       await loadWorld(true);
     },
-    evade: async () => { const r = await delveOp("delveEvade", { id: sp.id }); if (r.ok) { delve.msg = r.outcome === "escaped" ? ["The party got away.", ...(r.log ?? []), "The next rest takes two turns."].join(" ") : `Caught. ${(r.log ?? []).join(" ")}`; renderLobbyStage(); } },
+    evade: () => evade(sp.stairs==="up"),
+    backtrack: () => evade(false),
     passage: () => delveOp("delveParley",{id:sp.id,offer:sp.meeting.terms}),
     parley: () => delveOp("delveParley", { id: sp.id }), stand: () => delveOp("delveStand", { id: sp.id }),
     adjust: () => delveOp("delveAdjust", { id: sp.id, number: Number($("#dvNum")?.value ?? 1) }),
@@ -4323,6 +4331,7 @@ function retreatDialog(f) {
     <label>Distraction from ${esc(f.name)}’s pack
       <select><option value="">None</option>${opt("food","Drop a ration pack",available.food)}${opt("treasure","Drop 1 gp",available.treasure)}${opt("oil","Burn a flask of oil",available.oil)}</select>
     </label>
+    <button class="primary" data-flight="stairs" hidden>Escape at stairs</button>
     <p>Run back follows the recorded trail. A failed attempt spends this move. Supplies are consumed even on failure.</p>
     <button class="primary" data-flight="run">Run back</button>
     <p>Withdraw on map lets you move each figure. Doors, corners and stairs can shake pursuers. Escape doubles the next rest.</p>
@@ -4332,10 +4341,14 @@ function retreatDialog(f) {
   const chosen=()=>[...modal.querySelectorAll("input:checked")].map(i=>byId(Number(i.value)));
   const update=()=>{
     const group=chosen(), r=flightRules.preview(state,group);
-    const reason=group.some(g=>g.moved>0 || isReadyFig(g))?"Run before moving or marking ready.":r.reason;
+    const spent=group.some(g=>g.moved>0 || isReadyFig(g));
+    const stairs=modal.querySelector('[data-flight="stairs"]');
+    stairs.hidden=!r.stairs;
+    stairs.disabled=spent || !r.stairs;
+    const reason=spent?"Run before moving or marking ready.":r.stairs?"Stairs up · Pursuers follow on 1–2. On escape, regroup here and choose whether to climb.":r.reason;
     modal.querySelector("#routePreview").textContent=`Party ${r.rate}″ · Pursuers ${r.enemy}″ · Gap ${Math.round(r.feet)} ft · Trail ${r.route.length*10} ft. ${reason}`;
-    modal.querySelector('[data-flight="run"]').disabled=!r.route.length || group.some(g=>g.moved>0 || isReadyFig(g));
-    for(const b of modal.querySelectorAll('[data-flight]:not([data-flight="run"])'))b.disabled=!!modal.querySelector("select").value;
+    modal.querySelector('[data-flight="run"]').disabled=!r.route.length || spent;
+    for(const b of modal.querySelectorAll('[data-flight="start"],[data-flight="cancel"]'))b.disabled=!!modal.querySelector("select").value;
   };
   modal.onchange=update;
   modal.onclick=e=>{

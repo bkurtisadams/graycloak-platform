@@ -1,8 +1,8 @@
-import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.33.2";
+import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.33.3";
 // Encounter templates receive a snapshot of the current role, party and payment options.
 // Commands and network updates stay with the owning scene.
 import { wilderness as wl, roster as rs, underworld as uw } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.33.2";
+import { esc } from "./ui-text.mjs?v=1.1038.33.3";
 
 const aboutN = (n) => (n == null ? "unknown" : n === 1 ? "one" : n <= 3 ? `${n}` : n <= 6 ? "a handful" : n <= 12 ? "about a dozen" : n <= 25 ? "about a score" : n <= 60 ? "two or three score" : n <= 150 ? "a hundred or more" : "hundreds");
 export function encounterFacts(e) {
@@ -63,12 +63,14 @@ export function delveMeetingCard(sp, {player, liveFight, busy: pending, error, p
   if (m.choice && m.fid) return liveFight?.fid === m.fid || player ? `${start}${head}<b>${liveFight?.fid === m.fid ? "The fight is on." : "The fight has ended."}</b>${end}` : `${start}${head}<b>The fight has ended.</b>${refTools}${end}`;
   if (m.choice) return `${start}${head}<span>${liveFight ? "Waiting for the current fight to end." : "Fight pending."}</span><div class="dv-choices"><button type="button" class="red" data-dv="stand" ${!sp.walks || liveFight ? "disabled" : busy}>Fight</button></div>${refTools}${end}`;
   const cannot = !sp.walks ? "disabled" : busy;
+  const atStairs=sp.stairs==="up";
   const mayRun = uw.mayAvoid({ monstersSurprisedParty: m.surprise === "party", feet: m.feet, monstersSurprised: m.surprise === "monsters" });
   return `${start}${head}${actionGuide("encounter",encounterGuide(m,lead.name,sp.walks,pending,mayRun))}<div class="dv-choices">
-    <button type="button" data-dv="evade" ${mayRun ? `${cannot} title="Back the way you came; they pursue while within 90 feet"` : 'disabled title="Surprised too close to get away"'}><span>Run for it</span><small>${mayRun ? "flee" : "too close"}</small></button>
+    <button type="button" data-dv="evade" ${mayRun ? `${cannot} title="${atStairs?"Break pursuit here, then choose whether to climb":"Back the way you came; they pursue while within 90 feet"}"` : 'disabled title="Surprised too close to get away"'}><span>${atStairs?"Escape at stairs":"Run for it"}</span><small>${mayRun ? atStairs?"pursuit check":"flee" : "too close"}</small></button>
+    ${atStairs && sp.canBacktrack && mayRun ? `<button type="button" data-dv="backtrack" ${cannot}><span>Run back</span><small>Follow the trail</small></button>` : ""}
     ${m.parleyed ? passageHtml(m,payer,!!cannot,true) : !mayRun || m.canTalk===false ? '<div class="dv-facts">No chance to negotiate.</div>' : `<button type="button" data-dv="parley" ${cannot}><span>Hail them</span><small>2d6 reaction</small></button>`}
     <button type="button" class="red" data-dv="stand" title="The fight opens on this part of the level; the game runs the monsters." ${cannot}><span>Stand and fight</span><small>the fight opens</small></button></div>
-    <div class="dv-facts">${!mayRun ? "Surprised within 20 ft." : "Flee along your trail. A chase doubles the next rest."}
+    <div class="dv-facts">${!mayRun ? "Surprised within 20 ft." : atStairs ? "On 1–2 they catch you. On 3–6 you can climb or stay. A chase doubles the next rest." : "Flee along your trail. A chase doubles the next rest."}
     ${mayRun && !m.parleyed && m.canTalk!==false ? "2d6 · 2–5 attack, 6–8 wary, 9–12 safe passage." : ""}</div>
     ${error ? `<div role="alert">${esc(error)}</div>` : ""}
     ${refTools}${end}`;

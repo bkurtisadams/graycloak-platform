@@ -2,7 +2,7 @@ import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.33.2";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.33.3";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -117,7 +117,7 @@ export function stairsRoute(v,p) {
     .map(s=>dl.pathTo(plan,seen,found,p.at,s)).filter(Boolean).sort((a,b)=>a.length-b.length);
   if (!paths.length) return {message:"No mapped route to stairs up."};
   const path=paths[0];
-  if (!path.length) return {message:v.level>1?"Use Stairs up to return to Level "+(v.level-1)+".":"You are on the stairs. Open Stairs up to leave."};
+  if (!path.length) return {message:v.level>1?"Use Stairs up to return to Level "+(v.level-1)+".":"You are on the stairs. Choose Climb out to leave."};
   const door=path.findIndex(c=>dl.DOOR.has(dl.cellAt(level,c.x,c.y)));
   const steps=Math.min(door<0?path.length:door,Math.floor(p.left/dl.SQUARE_FEET));
   const distance=path.length*dl.SQUARE_FEET+" ft to stairs";

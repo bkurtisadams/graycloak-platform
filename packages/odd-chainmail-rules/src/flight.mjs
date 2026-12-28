@@ -100,6 +100,7 @@ export function preview(s,group){
   const first=t.route[index];
   if(enemies.some(m=>occupied(m,first))) return {...info,reason:"Enemies block the rally point."};
   info.start=first;
+  info.stairs=t.stairs?.some(d=>d.dir==="up" && same(square(d),first)) ?? false;
   // Do not circle back into the encounter on a doubled-back trail.
   const visited=new Set([key(first),...group.map(f=>key(square(f)))]);
   for(const p of t.route.slice(index+1,index+1+4*rate)){
@@ -113,19 +114,25 @@ export function preview(s,group){
     info.route.push(p);
     if(p.stairs) break;
   }
-  if(!info.route.length && !info.reason) info.reason="No earlier trail. Withdraw on the map.";
+  if(!info.stairs && !info.route.length && !info.reason) info.reason="No earlier trail. Withdraw on the map.";
   return info;
 }
 
-function run(s,group,actor,kind,events,rng){
+function run(s,group,actor,kind,events,rng,stairs){
   if(group.some(f=>f.moved>0 || s.ready?.[f.id]===s.round+":"+s.step)) return "Run before moving or marking ready.";
   if(kind && (!["food","treasure","oil"].includes(kind) || !supplies(actor)[kind])) return "Missing supplies.";
   const info=preview(s,group), enemies=foes(s);
-  if(!info.route.length) return info.reason;
-  report(events,names(group)+" run back · party "+info.rate+"″ · pursuers "+info.enemy+"″ · "+Math.round(info.feet)+" ft apart.");
+  if(stairs && !info.stairs) return info.stairs===false ? "Regroup at the stairs up." : info.reason;
+  if(!stairs && !info.route.length) return info.reason || "Use Escape at stairs.";
+  report(events,names(group)+(stairs?" retreat to the stairs":" run back")+" · party "+info.rate+"″ · pursuers "+info.enemy+"″ · "+Math.round(info.feet)+" ft apart.");
   const distracted=kind && distract(actor,kind,enemies,events,rng);
   let prev=info.start,heading=null,dist=info.feet;
-  for(const p of info.route){
+  if(stairs && (distracted || breaksOff("stairs",events,rng))){
+    if(distracted) actor.escapeDistraction=kind;
+    escape(s,group,events,distracted?"Distraction worked at the stairs.":"Pursuit ended at the stairs.",info.start);
+    return;
+  }
+  for(const p of stairs ? [] : info.route){
     const dir=(p.x-prev.x)+","+(p.y-prev.y);
     const checks=[];
     if(heading && dir!==heading) checks.push("corner");
@@ -151,7 +158,7 @@ function run(s,group,actor,kind,events,rng){
     lock(s,f);f.flightRound=s.round;f.withdrawing=false;f.target=null;f.action="hold";
     (s.ready??={})[f.id]=s.round+":"+s.step;
   }
-  report(events,names(group)+" cut off. Movement spent. "+(info.reason||"Pursuit held along the known route."));
+  report(events,names(group)+" cut off. Movement spent. "+(stairs?"The stairway is still contested.":info.reason||"Pursuit held along the known route."));
 }
 
 function secure(s,f,a,events){
@@ -173,7 +180,7 @@ export function flightAction(s,a,events,rng){
   if(!Array.isArray(a.ids) || !a.ids.includes(a.id) || new Set(a.ids).size!==a.ids.length) return "Select the fleeing characters.";
   const group=a.ids.map(id=>s.figures.find(f=>f.id===id));
   if(!group.every(f=>canRun(s,f))) return "A member cannot withdraw.";
-  if(a.mode==="run") return run(s,group,actor,a.drop,events,rng);
+  if(a.mode==="run" || a.mode==="stairs") return run(s,group,actor,a.drop,events,rng,a.mode==="stairs");
   if(!["start","cancel"].includes(a.mode)) return "Choose a withdrawal mode.";
   for(const f of group) {
     f.withdrawing=a.mode==="start";
