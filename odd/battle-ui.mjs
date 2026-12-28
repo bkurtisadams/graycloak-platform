@@ -1,4 +1,4 @@
-import { esc } from "./ui-text.mjs?v=1.1038.48";
+import { esc } from "./ui-text.mjs?v=1.1038.49";
 
 export function battleSummary(mine,fid,activeId) {
   const recent=mine.filter(c=>fid && c.lastBattle?.fid===fid);

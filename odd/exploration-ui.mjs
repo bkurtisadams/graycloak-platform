@@ -2,7 +2,7 @@ import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.48";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.49";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -186,6 +186,7 @@ export function statusStrip(p,esc,busy=false) {
   return '<span class="exp-status" role="group" aria-label="Expedition status">'+
     field("L"+p.level+" · Day "+p.day)+field("Turn "+p.turn+" · "+s.minutes+" min")+
     field(p.meeting?"Encounter":s.movement+" ft left")+
+    (p.noiseNearby && !p.meeting?field("Noise nearby · patrols may investigate",true):"")+
     (canOpen?'<button type="button" data-exp-light aria-haspopup="dialog" title="Light and supplies" '+(busy?'disabled':'')+'>'+lamp+'</button>':lamp)+
     field(s.rest,p.restDue || p.restIn===1)+field(p.members.length+" in party · "+p.abreast+" abreast")+'</span>';
 }

@@ -411,3 +411,71 @@ if (typeof process !== "undefined" && process.argv?.[1]) {
   const norm = (p) => decodeURIComponent(p).replace(/\\/g, "/").replace(/^\/(?=[A-Za-z]:)/, "").toLowerCase();
   if (norm(new URL(import.meta.url).pathname) === norm(process.argv[1])) runSelfTests();
 }
+
+// G8 campaign procedure. The shared clock advances with exploration actions,
+// never elapsed wall time or view requests. Only recent sounds need storage.
+export function soundAlarm(doc,site,reason){
+  const until=(doc.patrolTurn??0)+3;
+  doc.alarms=[{site,reason,until},...(doc.alarms??[]).filter(a=>a.site!==site)].slice(0,6);
+}
+
+// Shortest open routes back to each sound. A door can be the source of
+// noise on both sides, but never carries a path through to the other side.
+export function hearing(L,doc){
+  const field=new Map();
+  for(const alarm of doc.alarms??[]){
+    if(alarm.until<(doc.patrolTurn??0))continue;
+    const [x,y]=alarm.site.split(",").map(Number);
+    const queue=[{x,y,d:0}], seen=new Set([alarm.site]);
+    for(const p of queue){
+      const site=key(p.x,p.y);
+      if(!field.has(site))field.set(site,{...alarm,d:p.d});
+      if(p.d>=6)continue;
+      for(const [dx,dy] of N4){
+        const x=p.x+dx,y=p.y+dy,k=key(x,y);
+        if(seen.has(k)||!WALK.has(cellAt(L,x,y)))continue;
+        seen.add(k);queue.push({x,y,d:p.d+1});
+      }
+    }
+  }
+  return field;
+}
+
+export function advancePatrols(L,doc,characters,party,allowContact){
+  const turn=doc.patrolTurn=(doc.patrolTurn??0)+1;
+  doc.alarms=(doc.alarms??[]).filter(a=>a.until>=turn);
+  const field=hearing(L,doc), bands=doc.roam??{};
+  const pinned=new Set(), occupied=new Set(), here=key(party.x,party.y);
+  for(const c of characters){
+    if(c.doing==="dead")continue;
+    if(c.encounter?.returning)pinned.add(c.encounter.returning);
+    occupied.add(key(c.under.x,c.under.y));
+  }
+  let arrived=false;
+  const entry=entranceReport(L)?.room;
+  for(const [site,b] of Object.entries(bands).sort(([a],[b])=>a.localeCompare(b))){
+    if(!b.number || pinned.has(site))continue;
+    const [x,y]=site.split(",").map(Number), alarm=field.get(site);
+    const choices=[];
+    for(const [dx,dy] of N4){
+      const nx=x+dx,ny=y+dy,k=key(nx,ny);
+      if(bands[k]||!WALK.has(cellAt(L,nx,ny))||stairsAt(L,nx,ny))continue;
+      const room=roomAt(L,nx,ny);
+      if(room && (room===entry || L.stock?.[room.id]?.monster && !doc.cleared?.[room.id]))continue;
+      if(occupied.has(k) && !(allowContact && alarm && k===here))continue;
+      if(alarm){
+        const near=field.get(k);
+        if(near?.site!==alarm.site || near.d>=alarm.d)continue;
+      }
+      choices.push(k);
+    }
+    if(!choices.length)continue;
+    const onward=choices.filter(k=>k!==b.previous);
+    const route=onward.length?onward:choices;
+    const to=route[turn%route.length];
+    delete bands[site];
+    bands[to]={...b,previous:site,lastMove:turn};
+    if(to===here)arrived=true;
+  }
+  return arrived;
+}

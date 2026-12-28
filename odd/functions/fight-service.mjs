@@ -285,6 +285,10 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     // Resolve the room once with the fight. A defeat, a retreat or a reserve
     // behind a narrow doorway must not remove surviving occupants.
     const room = header.delve?.room, lid = header.delve?.lid;
+    const battleNoise=doc=>{
+      const at=chars.find(({ch})=>ch.under?.lid===lid)?.ch.under;
+      if(doc && at)rules.delve.soundAlarm(doc,rules.delve.key(at.x,at.y),"Battle");
+    };
     // Placed classed enemies are the prefix of the roster. Unplaced
     // reserves retain their original classes and levels.
     const survivingEscort=(enemies,removed)=>header.delve?.escort?.filter((_,i)=>!enemies[i] || !removed(enemies[i]));
@@ -299,6 +303,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const left = total - enemies.filter(removed).length;
       cleared = state.phase === "over" && total > 0 && left === 0;
       remaining = left;
+      battleNoise(doc);
       if (doc && (cleared || left > 0)) tx.set(path, clean({ ...doc,
         ...(prisoners.length ? {prisoners:{...doc.prisoners,[room]:[...(doc.prisoners?.[room] ?? []),...prisoners]}} : {}),
         ...(header.delve.escort ? {escorts:{...doc.escorts,[room]:survivingEscort(enemies,removed)}} : {}),
@@ -306,10 +311,11 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         opposition: { ...doc.opposition, [room]: Math.max(doc.opposition?.[room] ?? 1, rules.encounterOpposition(monsters)) },
         roomRevs:{...doc.roomRevs,[room]:fid}, cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
     }
-    // Wounded wandering bands can be met again at the encounter square.
+    // Preserve the band at its last contact until exploration resumes.
     if(lid && !room && header.delve.origin){
       const path=`oddCampaigns/${cid}/delves/${lid}`, doc=await tx.get(path);
       if(doc){
+        battleNoise(doc);
         const roam={...doc.roam}, h=header.delve;
         const enemies=state.figures.filter(f=>(f.origSide??f.side)==="B");
         const old=roam[h.returning];
@@ -319,7 +325,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         remaining=number;
         if(number){
           const wounds=defendRoom({wounds:{band:old?.wounds??[]}},"band",enemies,removed);
-          roam[h.returning??h.origin]={fid,number,wounds,...(h.escort?{escort:survivingEscort(enemies,removed)}:{}),kind:h.kind,monsterKey:h.monsterKey,...(h.heads?{heads:h.heads}:{})};
+          roam[h.returning??h.origin]={...old,fid,number,wounds,...(h.escort?{escort:survivingEscort(enemies,removed)}:{}),kind:h.kind,monsterKey:h.monsterKey,...(h.heads?{heads:h.heads}:{})};
         }
         tx.set(path,clean({...doc,roam,updatedAt:now()}));
       }

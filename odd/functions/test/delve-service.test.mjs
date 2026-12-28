@@ -1687,3 +1687,58 @@ test("G7 saves a partial return for an adventurer already underground before the
   assert.equal(record.treasureXp,0);
   assert.equal(record.xpIn,undefined);
 });
+
+test("G8 · a wounded band investigates a failed door, makes contact once and stays pinned",async()=>{
+  const g=await game(),id=await g.make("bob","Brom"),other=await g.make("ann","Ada");
+  await down(g,id);await down(g,other);
+  const path=delvePath("c1","fosscraig-1"),doc=()=>g.store.docs.get(path);
+  const act=(op,data={})=>g.call("bob",{op,id,...data});
+  assert.ok((await act("delveMove",{to:{x:4,y:1}})).ok);
+  assert.ok((await act("delveMove",{to:{x:7,y:1}})).ok);
+  doc().roam={"5,1":{kind:"Goblins",monsterKey:"goblin",fid:"old",number:2,wounds:[{hp:1,maxHp:4}]}};
+  g.setDice(6);
+  const force=await act("delveDoor",{act:"force",at:{x:8,y:1}});
+  assert.equal(force.open,false);
+  assert.equal(force.delve.alarms,undefined);
+  assert.ok(force.delve.parties.find(p=>p.id===id).noiseNearby);
+  const census=async()=>(await g.call("kurt",{op:"delve"})).delve;
+  assert.equal((await census()).populations.find(p=>p.site==="R2").alert,"Battering a door");
+  assert.equal((await census()).patrolTurn,0);
+  g.setDice(1,1,5,1);
+  assert.equal((await act("delveEnd")).wandering,false);
+  assert.equal(doc().roam["6,1"].wounds[0].hp,1);
+  assert.equal((await act("delveEnd")).wandering,true);
+  const encounter=g.ch(id).encounter;
+  assert.equal(encounter.bandId,"old");
+  assert.equal(encounter.approach.direction,"west");
+  assert.equal(encounter.feet,10);
+  assert.equal(encounter.number,2);
+  assert.equal(encounter.detection.alerted,true);
+  assert.notEqual(encounter.surprise,"monsters");
+  assert.deepEqual(Object.keys(doc().roam),["7,1"]);
+  g.setDice(1,1);
+  for(let i=0;i<2;i++)assert.ok((await g.call("ann",{op:"delveEnd",id:other})).ok);
+  assert.equal(doc().roam["7,1"].fid,"old");
+  assert.equal((await census()).alarms.length,0);
+  assert.equal((await census()).populations.find(p=>p.site==="R2").alert,null);
+});
+
+test("G8 · walls, doors and secret passages block sound and patrols respect protected sites",()=>{
+  const D=rules.delve,L=LEVEL(),doc={roam:{"3,1":{number:1,fid:"a"},"4,1":{number:3,fid:"b"}}};
+  D.soundAlarm(doc,"7,1","Battle");
+  const field=D.hearing(L,doc);
+  assert.ok(field.has("4,3"));
+  assert.ok(!field.has("9,1"));
+  assert.ok(!field.has("1,2"));
+  L.cells[1]=L.cells[1].replace("....","..s.");
+  assert.ok(!D.hearing(L,doc).has("3,1"));
+  for(let i=0;i<12;i++){
+    D.advancePatrols(L,doc,[],{x:7,y:1},false);
+    assert.deepEqual(Object.values(doc.roam).map(b=>b.fid).sort(),["a","b"]);
+    for(const k of Object.keys(doc.roam)){
+      const [x,y]=k.split(",").map(Number);
+      assert.equal(D.cellAt(L,x,y),".");
+      assert.ok(x<=4);
+    }
+  }
+});

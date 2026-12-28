@@ -1,5 +1,5 @@
 // Keep the campaign page's tab handler in charge of active panels and links.
-import {esc} from "./odd-roster.mjs?v=1.1038.48";
+import {esc} from "./odd-roster.mjs?v=1.1038.49";
 
 const primary=[["overview","Overview","house"],["party","Characters","shield"],["sessions","Journal","book-open"]];
 export const mobileSection=key=>primary.some(([k])=>key===k)?key:"more";
