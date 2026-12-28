@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.43">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.43">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.43">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.43">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.44">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.44">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.44">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.44">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.43">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.44">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -252,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.43";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.43";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.43";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.43";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.43";
+import { esc } from "./ui-text.mjs?v=1.1038.44";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.44";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.44";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.44";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.44";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.43";
-import {openHistory} from "./battle-history.mjs?v=1.1038.43";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.44";
+import {openHistory} from "./battle-history.mjs?v=1.1038.44";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.43";
-import { compareBuild } from "./build-version.mjs?v=1.1038.43";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.43";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.44";
+import { compareBuild } from "./build-version.mjs?v=1.1038.44";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.44";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.43";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.43";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.44";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.44";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.43";
+import * as vg from "./village-ui.mjs?v=1.1038.44";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1763,7 +1763,7 @@ function renderPlayerOnboarding(el, g, uid) {
 
 /* ---------- pass 9 (approved board 10): the party strip, in every mode ---------- */
 function partyStripHtml(uid, { acting = null, nearKey = null, place = null } = {}) {
-  const chars = table.chars.filter((c) => c.status === "ready").slice().sort((a, b) => (rs.levelOf(b, uid) >= rs.OWNERSHIP.OWNER) - (rs.levelOf(a, uid) >= rs.OWNERSHIP.OWNER) || (a.name ?? "").localeCompare(b.name ?? ""));
+  const chars = table.chars.filter((c) => c.status === "ready" && (!place || (c.doing==="town" && (c.where??world.home)===place && (c.hp??1)>0))).slice().sort((a, b) => (rs.levelOf(b, uid) >= rs.OWNERSHIP.OWNER) - (rs.levelOf(a, uid) >= rs.OWNERSHIP.OWNER) || (a.name ?? "").localeCompare(b.name ?? ""));
   if (!chars.length) return "";
   const chips = chars.map((c) => {
     const p = table.game?.people?.[c.owner] ?? {}, mine = rs.levelOf(c, uid) >= rs.OWNERSHIP.OWNER, dead = c.doing === "dead" || (c.hp ?? 1) <= 0;
@@ -1864,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.43";
+const BUILD = "v1.1038.44";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.43";
+const SERVER_NEEDED = "v1.1038.44";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2042,7 +2042,33 @@ async function openRecruitment(id,message=""){
     await openRecruitment(id,outcome);
   };
 }
+function prepareTrip(c,uid){
+  const place=c.where??world.home, travel=partyFor(c.id);
+  const group=townParty(c,place)?.members??villageGroup(c,uid,place);
+  const report=vg.readiness(group,travel,rs);
+  const current=play.guard();
+  dlg.kind="preparation";
+  openDialog("Expedition readiness",vg.preparationHtml(report,travel,world.places[place]??{},place,
+    id=>!!charOf(id) && villageEnv(uid).may(charOf(id))));
+  $("#expeditionPrep").onclick=e=>{
+    const button=e.target.closest("button");
+    if(!button)return;
+    $("#dlgWin").hidden=true;dlg.kind=null;
+    const actor=charOf(c.id);
+    if(!current() || world.busy || !actor || actor.doing!=="town" || (actor.where??world.home)!==place || lobby.view?.id!==c.id)return;
+    if(button.dataset.prepSheet)return openCharSheet(button.dataset.prepSheet);
+    const action=button.dataset.prep;
+    if(action==="company")return openCompany();
+    if(action==="road"){
+      const fresh=partyFor(actor.id);
+      if(!fresh?.walks || fresh.id!==travel.id || fresh.membership!==travel.membership)return prepareTrip(actor,uid);
+      return leaveScene(actor,uid);
+    }
+    if(action==="market" || action==="inn")document.querySelector('.vg-dock [data-visit="'+action+'"]')?.click();
+  };
+}
 function bindVillage(el, c, uid) {
+  $("#prepareTrip")?.addEventListener("click",()=>prepareTrip(c,uid));
   $("#innRecruit")?.addEventListener("click",()=>openRecruitment(c.id));
   $("#wStay")?.addEventListener("click", async () => {
     if (!c || world.busy || !confirm("Leave the party and stay here when they depart?")) return;
@@ -2704,7 +2730,7 @@ function renderScenes() {
   const g = table.game, el = $("#gamePlaces"); if (!g || !el) return;
   const uid = meUid(), v = lobby.view, inFight = !!online.api?.fight;
   const live = g.live?.fid, lf = (table.fights ?? []).find((f) => f.fid === live);
-  const ready = table.chars.filter((c) => c.status === "ready" && c.doing !== "dead");
+  const ready = table.chars.filter(living);
   const mine = (c) => !PLAYER || rs.levelOf(c, uid) >= rs.OWNERSHIP.OWNER;
   const names = (list) => list.map((c) => esc(c.name)).join(", ");
   const q = scn.q.trim().toLowerCase(), hit = (t) => !q || String(t).toLowerCase().includes(q);
@@ -2725,9 +2751,11 @@ function renderScenes() {
     const r = row({ title: name, kind: p.kind, who: names(here) || (PLAYER ? "" : "no one"), on: onHere, sub: true, act: `data-sc-place="${esc(name)}" data-sc-char="${esc(here.find(mine)?.id ?? "")}"` });
     if (here.length || onHere || q) html += r; else { empty += r; emptyN++; }
   }
+  const inSettlement=!inFight && (play.current.screen==="settlement" || v?.kind==="village");
   // dungeons: the levels under the ruins (pass 16), the referee's for now
   const showKey = !PLAYER && !inFight && v?.dungeon && dungeon.lid === v.dungeon && dungeon.level;
   for (const [lid, d] of Object.entries(world.dungeons ?? {})) {
+    if(inSettlement) continue;
     const below = ready.filter((c) => c.under?.lid === lid), onLevel = !inFight && (v?.dungeon === lid || v?.delve === lid);
     if (PLAYER && !below.some(mine)) continue;
     const st = lid === dungeon.lid && dungeon.loaded ? (dungeon.level?.status ?? null) : d.status, mapped = st === "draft" || st === "open";
