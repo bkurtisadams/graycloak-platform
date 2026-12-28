@@ -295,17 +295,17 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const removed = f => down(f) || f.bound;
       const prisoners = enemies.filter(f=>f.bound).map(f=>({name:f.name,key:f.monsterKey ?? f.cls,hp:f.hp,fid}));
       const left = total - enemies.filter(removed).length;
-      cleared = state.phase === "over" && state.winner === "A" && total > 0 && left === 0;
+      cleared = state.phase === "over" && total > 0 && left === 0;
       remaining = left;
       if (doc && (cleared || left > 0)) tx.set(path, clean({ ...doc,
         ...(prisoners.length ? {prisoners:{...doc.prisoners,[room]:[...(doc.prisoners?.[room] ?? []),...prisoners]}} : {}),
         ...(header.delve.escort ? {escorts:{...doc.escorts,[room]:survivingEscort(enemies,removed)}} : {}),
         wounds:{...doc.wounds,[room]:defendRoom(doc,room,enemies,removed).slice(0,left)},
         opposition: { ...doc.opposition, [room]: Math.max(doc.opposition?.[room] ?? 1, rules.encounterOpposition(monsters)) },
-        cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
+        roomRevs:{...doc.roomRevs,[room]:fid}, cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
     }
     // Wounded wandering bands can be met again at the encounter square.
-    if(lid && !room && header.delve.origin && (header.delve.returning || party.some(f=>f.escapeAt))){
+    if(lid && !room && header.delve.origin){
       const path=`oddCampaigns/${cid}/delves/${lid}`, doc=await tx.get(path);
       if(doc){
         const roam={...doc.roam}, h=header.delve;
@@ -314,9 +314,10 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         const removed=f=>down(f)||f.bound;
         const number=Math.max(enemies.length,h.number??0)-enemies.filter(removed).length;
         if(h.returning) delete roam[h.returning];
-        if(number && (h.returning || party.some(f=>f.escapeAt))){
+        remaining=number;
+        if(number){
           const wounds=defendRoom({wounds:{band:old?.wounds??[]}},"band",enemies,removed);
-          roam[h.origin]={fid,number,wounds,...(h.escort?{escort:survivingEscort(enemies,removed)}:{}),kind:h.kind,monsterKey:h.monsterKey,...(h.heads?{heads:h.heads}:{})};
+          roam[h.returning??h.origin]={fid,number,wounds,...(h.escort?{escort:survivingEscort(enemies,removed)}:{}),kind:h.kind,monsterKey:h.monsterKey,...(h.heads?{heads:h.heads}:{})};
         }
         tx.set(path,clean({...doc,roam,updatedAt:now()}));
       }

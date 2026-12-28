@@ -129,8 +129,11 @@ test("a 6 at the turn's end brings wandering monsters; the party answers before 
   const s = await g.call("bob", { op: "delveStand", id: brom });
   assert.equal(s.delve.parties[0].meeting.choice, "stand");
   assert.ok(s.fid, "the game opens the fight itself");
-  const done = await g.call("kurt", { op: "delveResolve", id: brom });
-  assert.equal(done.delve.parties[0].meeting, null);
+  assert.match((await g.call("kurt",{op:"delveResolve",id:brom})).error,/fight is on already/);
+  const h=g.store.docs.get(fightPaths("c1",s.fid).fight);
+  const cancel=await g.fights.act({uid:"kurt",data:{cid:"c1",fid:s.fid,rev:h.rev,rules:rules.fightStore.RULES_VERSION,action:{type:"cancel"}}});
+  assert.ok(cancel.ok,cancel.error);
+  assert.equal(g.ch(brom).encounter,null);
   assert.equal((await g.call("bob", { op: "delveMove", id: brom, to: { x: 3, y: 1 } })).ok, true);
 });
 
@@ -331,7 +334,7 @@ test("those who force a door get nothing from surprise; what is behind it can st
   const alone = await go(["Brom"], [4, 4, 1]);
   assert.equal(alone.m.surprise, null, "he was at the door: their surprise is no use to him"); assert.deepEqual(alone.m.forcers, alone.ids);
   assert.equal((await go(["Brom"], [4, 1, 4])).m.surprise, "party", "those at the door can still be caught off guard");
-  const four = await go(["Brom", "Leal", "Aeld", "Wyn"], [2, 2, 4, 1]); // 2d4 goblins, then both surprise dice
+  const four = await go(["Brom", "Leal", "Aeld", "Wyn"], [4, 4, 1]); // small room, 1d4 goblins, then both surprise dice
   assert.equal(four.m.number,4);
   assert.equal(four.m.surprise, "monsters", "coming through a door they can be surprised, and the fourth man gains by it"); assert.deepEqual(four.m.forcers, four.ids.slice(0, 3));
 });
@@ -1497,7 +1500,7 @@ test("M4 · failed forcing alerts the room, a clean entry grants only non-forcer
     if(noisy){g.setDice(6,6,6);assert.equal((await force()).open,false);}
     g.setDice(1,1,1);
     assert.equal((await force()).open,true);
-    g.setDice(1,1,5,1,5,5);
+    g.setDice(2,5,1,5,5);
     await g.call("bob",{op:"delveMove",id,to:{x:9,y:1}});
     const enc=g.ch(id).encounter;
     assert.equal(enc.detection.noisy,noisy);
@@ -1525,4 +1528,56 @@ test("M4 · monsters take their free move automatically before initiative, witho
   const step=state.step;
   rules.fightRunner.openSurprise(state);
   assert.equal(state.step,step);
+});
+
+test("M5 · one patrol survives a party defeat, stale answers refresh and the census stays private",async()=>{
+  const g=await game(),id=await g.make("bob","Brom"),other=await g.make("ann","Wyn");
+  await down(g,id);await down(g,other);
+  for(const [uid,char] of [["bob",id],["ann",other]]){
+    g.setDice(6,1,1,3,5,5);
+    const r=await g.call(uid,{op:"delveEnd",id:char});
+    assert.ok(r.ok,r.error);
+    assert.equal(r.delve.populations,undefined);
+  }
+  assert.equal(g.ch(other).encounter.type,"returning");
+  assert.equal(g.ch(other).encounter.bandId,g.ch(id).encounter.bandId);
+  assert.equal(g.ch(id).encounter.number,3);
+  const r=await g.call("bob",{op:"delveStand",id});
+  assert.ok(r.fid,r.error);
+  assert.match((await g.call("ann",{op:"delveStand",id:other})).error,/fight is on/);
+  const p=fightPaths("c1",r.fid),state=g.store.docs.get(p.state);
+  state.phase="over";state.winner="B";
+  const [pc,first,second]=state.figures;
+  pc.hp=0;first.hp=0;second.hp=1;second.maxHp=6;
+  const out=await g.fights.act({uid:"bob",data:{cid:"c1",fid:r.fid,rev:g.store.docs.get(p.fight).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  assert.ok(out.ok,out.error);
+  assert.ok((await g.call("ann",{op:"delveStand",id:other})).refreshed);
+  assert.equal(g.ch(other).encounter.number,2);
+  const census=(await g.call("kurt",{op:"delve"})).delve.populations;
+  assert.equal(census.find(p=>p.site==="1,1").number,2);
+  assert.equal(census.find(p=>p.site==="R2").number,null);
+  const doc=g.store.docs.get(delvePath("c1","fosscraig-1"));
+  assert.equal(doc.roam["1,1"].wounds[0].hp,1);
+  await g.call("kurt",{op:"delveResolve",id:other,cleared:true});
+  assert.deepEqual(g.store.docs.get(delvePath("c1","fosscraig-1")).roam,{});
+});
+
+test("M5 · caught pursuit keeps the home room even on a stair landing",async()=>{
+  const g=await game(),id=await g.make("bob","Brom");
+  await down(g,id);
+  const lid="fosscraig-1";
+  g.store.docs.get(delvePath("c1",lid)).numbers.R2=1;
+  g.ch(id).encounter={underground:true,lid,type:"room",room:"R2",kind:"Goblins",monsterKey:"goblin",number:1,feet:40};
+  g.setDice(2);
+  const r=await g.call("bob",{op:"delveEvade",id,viaStairs:true});
+  assert.ok(r.fid,r.error);
+  const p=fightPaths("c1",r.fid),h=g.store.docs.get(p.fight),state=g.store.docs.get(p.state);
+  assert.equal(h.delve.room,"R2");
+  state.phase="over";state.winner="A";state.figures[1].hp=0;
+  const out=await g.fights.act({uid:"bob",data:{cid:"c1",fid:r.fid,rev:h.rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  assert.ok(out.ok,out.error);
+  const doc=g.store.docs.get(delvePath("c1",lid));
+  assert.equal(doc.numbers.R2,0);
+  assert.equal(doc.cleared.R2,true);
+  assert.equal(doc.roam,undefined);
 });

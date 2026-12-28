@@ -23,7 +23,7 @@
 // (auth 9099, Firestore 8080, functions 5001).
 // ---------------------------------------------------------------------------
 
-import { fightChannel } from './fight-sync.mjs?v=1.1038.37';
+import { fightChannel } from './fight-sync.mjs?v=1.1038.38';
 import { ODD_FIREBASE_CONFIG } from './firebase-config.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
