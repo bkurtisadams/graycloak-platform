@@ -30,9 +30,9 @@ function records(uid) {
   return Object.fromEntries(
     g.save().docs.filter(([key, v]) => {
       if (key === root || key === path) return true;
-      if (key.startsWith(root + "/characters/")) return v.owner === uid;
+      if (key.startsWith(root + "/characters/")) return uid==="ref" || v.owner === uid;
       return (
-        key === path + "/views/" + uid ||
+        key === path + "/views/" + (uid==="ref"?"referee":uid) ||
         ["feeds", "chat"].some((k) => key.startsWith(path + "/" + k + "/" + uid + "/entries/"))
       );
     }),
@@ -121,6 +121,24 @@ try {
   for (const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));
   await Promise.all([synced(desktop),synced(phone)]);
   if(process.env.TEST_CANCEL) {
+    mark("referee reviews dungeon generation and saves encounter settings");
+    assert.equal(await desktop.locator("#setEncounters").count(),0);
+    const referee=await player("ref",1280,800);
+    await referee.locator('[data-sbtab="settings"]').click();
+    await referee.locator("#setEncounters").click();
+    const desk=referee.locator("#dlgBody");
+    await desk.locator('[name="scope"]').selectOption("fosscraig-1");
+    await desk.getByText("Report refreshed.",{exact:true}).waitFor();
+    await desk.locator('[name="percent"]').selectOption("50");
+    await desk.locator('[name="faces"]').selectOption("2");
+    await desk.getByText("Save settings",{exact:true}).click();
+    await desk.getByText("Settings saved.",{exact:true}).waitFor();
+    assert.equal(g.read(root).encounterRules.percent,50);
+    await referee.locator("#dlgClose").click();
+    await referee.locator("#setEncounters").click();
+    assert.equal(await desk.locator('[name="faces"]').inputValue(),"2");
+    await referee.close();
+    pages.delete("ref");
     const result=await g.request("ref","oddAction",{cid,fid,rev:header().rev,rules:header().rules,action:{type:"cancel"}});
     assert.ok(result.ok,result.error);
     for(const [id,p] of pages) {

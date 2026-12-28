@@ -49,7 +49,16 @@ export function hexCost(hex) {
 /** Lost: a d6 at or under the terrain's number (city never). */
 export function isLost(terrain, d6) { return d6 <= (TERRAIN[terrain]?.lost ?? 0); }
 /** Wandering monster at the end of the day: a d6 at or over the terrain's number. */
-export function hasEncounter(terrain, d6) { return d6 >= (TERRAIN[terrain]?.encounter ?? 6); }
+export function encounterThreshold(terrain,shift=0) {
+  // Keep at least one possible encounter face even on quiet roads.
+  return Math.min(6,Math.max(1,(TERRAIN[terrain]?.encounter??6)-shift));
+}
+export function hasEncounter(terrain,d6,shift=0){return d6>=encounterThreshold(terrain,shift);}
+export function scaleOutdoor(roll,percent=100){
+  if(!roll || percent===100) return roll;
+  const scaled=n=>Math.max(1,Math.ceil(n*percent/100));
+  return {...roll,n:scaled(roll.n),max:scaled(roll.max),dice:roll.dice+" × "+percent+"%"};
+}
 
 /* ---------- hex geometry: axial, flat-top ---------- */
 export const DIRS = Object.freeze({ N: [0, -1], NE: [1, -1], SE: [1, 0], S: [0, 1], SW: [-1, 1], NW: [-1, 0] });

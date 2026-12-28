@@ -39,7 +39,7 @@ export function noiseHeard(race, d6, { undead = false, thiefRange = 0 } = {}) {
 export function trapSprings(d6) { return d6 <= 2; }
 
 /** Wandering monster: d6 at the end of every turn, 6 = encounter. */
-export function wanderingDue(d6) { return d6 === 6; }
+export function wanderingDue(d6,faces=1) { return d6 > 6-faces && d6<=6; }
 
 /** Sighting distance underground, 2d4 × 10 feet; surprised, 1–3 × 10 feet. */
 export function sightingFeet(rng, surprised = false) {
@@ -157,17 +157,21 @@ export const MONSTER_LEVEL_TABLES = Object.freeze({
 export const OTHER_MONSTERS = Object.freeze(["Giant Crabs", "Giant Leeches", "Giant Octopi", "Crocodiles", "Giant Squids", "Sea Monsters", "Nixies", "Mermen", "Griffons", "Pterodactyls", "Rocs", "Invisible Stalkers", "Cyborgs", "Robots", "Androids", "Shadows", "Dopplegangers"]);
 
 /** Roll on one Monster Level Table; a row with options picks one of them. */
-export function monsterFromTable(table, rng) {
+export function monsterFromTable(table, rng, trace) {
   const t = MONSTER_LEVEL_TABLES[table];
-  const row = t.rows[die(t.die, rng) - 1];
+  const face=die(t.die,rng);
+  trace?.push("d"+t.die+"="+face);
+  const row=t.rows[face-1];
   const out = { table, ...row };
   if (row.options) out.key = row.options[die(row.options.length, rng) - 1];
   if (row.heads) out.heads = row.heads[0] + die(row.heads[1] - row.heads[0] + 1, rng) - 1;
   return out;
 }
 /** A wandering monster or room monster for a dungeon level: the matrix picks the table, the table the monster. */
-export function rollDungeonMonster(dungeonLevel, rng) {
-  return monsterFromTable(monsterTableFor(dungeonLevel, die(6, rng)), rng);
+export function rollDungeonMonster(dungeonLevel, rng, trace) {
+  const face=die(6,rng);
+  trace?.push("d6="+face);
+  return monsterFromTable(monsterTableFor(dungeonLevel,face),rng,trace);
 }
 
 /** Unguarded treasure by dungeon level (p.7): silver always, gold 50%, gems and jewellery each at a chance × a die, magic by chance. */

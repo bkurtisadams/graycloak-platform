@@ -1581,3 +1581,25 @@ test("M5 · caught pursuit keeps the home room even on a stair landing",async()=
   assert.equal(doc.cleared.R2,true);
   assert.equal(doc.roam,undefined);
 });
+
+test("M8 · patrol settings apply to new rolls, reports remain private and isolated by level",async()=>{
+  const g=await game(),id=await g.make("bob","Brom");await down(g,id);
+  const save={op:"encounterSave",revision:0,previous:"referee",mode:"referee",percent:100,shift:0,faces:0,regional:false};
+  assert.ok((await g.call("kurt",save)).ok);
+  g.setDice(6);
+  assert.equal((await g.call("bob",{op:"delveEnd",id})).wandering,false);
+  assert.ok((await g.call("kurt",{...save,revision:1,faces:2})).ok);
+  g.setDice(5,1,1,3,5,5);
+  const r=await g.call("bob",{op:"delveEnd",id});
+  assert.equal(r.wandering,true);
+  assert.equal(r.delve.generation,undefined);
+  assert.equal(r.delve.parties[0].checkFaces,2);
+  const get={op:"encounterDesk",scope:"fosscraig-1"};
+  const {reports}=await g.call("kurt",get);
+  assert.deepEqual(reports.map(r=>r.threshold),[5,7]);
+  assert.equal(reports[0].number,3);
+  assert.deepEqual(reports[0].tableDice,["d6=1","d8=1"]);
+  assert.deepEqual(reports[0].surpriseDice,[5,5]);
+  assert.equal((await g.call("bob",get)).code,"forbidden");
+  assert.deepEqual((await g.call("kurt",{...get,scope:"fosscraig-2"})).reports,[]);
+});

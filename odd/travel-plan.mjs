@@ -11,7 +11,7 @@ export function preview(p, reach, hexes, dest) {
   const origin=hexes[W.key(p.hex.q,p.hex.r)];
   if(dest==="camp") {
     const checks=p.spent?1:2;
-    const odds=W.TERRAIN[origin?.t]?.encounter;
+    const odds=W.TERRAIN[origin?.t] && W.encounterThreshold(origin.t,p.encounterShift??0);
     return {title:p.spent?"Make camp":"Rest a day", path:[],
       summary:p.spent?"End day "+p.day+(p.left?" and give up "+p.left+" remaining movement.":". No movement remaining."):"Advance to day "+(p.day+1)+" without marching.",
       detail:(checks===1?"1 encounter check":"Up to 2 encounter checks")+

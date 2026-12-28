@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.40">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.40">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.40">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.40">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.41">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.41">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.41">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.41">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.40">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.41">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -252,28 +252,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.40";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.40";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.40";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.40";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.40";
+import { esc } from "./ui-text.mjs?v=1.1038.41";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.41";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.41";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.41";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.41";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.40";
-import {openHistory} from "./battle-history.mjs?v=1.1038.40";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.41";
+import {openHistory} from "./battle-history.mjs?v=1.1038.41";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.40";
-import { compareBuild } from "./build-version.mjs?v=1.1038.40";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.40";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.41";
+import { compareBuild } from "./build-version.mjs?v=1.1038.41";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.41";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.40";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.40";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.41";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.41";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.40";
+import * as vg from "./village-ui.mjs?v=1.1038.41";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -970,6 +970,11 @@ function startTable() {
 }
 /** Referee or player, from the game record. The chrome follows; the subscriptions that differ by role are the caller's (startTableWatchers). */
 function setTableRole(player) {
+  if(player && dlg.kind==="encounters"){
+    $("#dlgWin").hidden=true;
+    $("#dlgBody").replaceChildren();
+    dlg.kind=null;
+  }
   PLAYER = player;
   document.body.classList.toggle("player-mode", player);
   $("#openSetup").hidden = player; $("#playerPane").hidden = !player; $("#tabSetup").textContent = player ? "Fight" : "Setup";
@@ -982,7 +987,12 @@ function startTableWatchers() {
   stopTableWatchers();
   const api = online.api; if (!api) return;
   table.unsubs = [
-    api.watchGame(table.cid, (g) => { if (g) { table.game = { ...(table.game ?? {}), ...g }; applyGame(); } else tableProblem("Campaign unavailable."); }, tableProblem, ok=>tableConnection(ok && !!table.game)),
+    api.watchGame(table.cid, (g) => { if (g) {
+      const updated=table.game && (g.encounterRules?.revision!==table.game.encounterRules?.revision ||
+        g.dungeonMode!==table.game.dungeonMode);
+      table.game = { ...(table.game ?? {}), ...g }; applyGame();
+      if(updated){refreshParties();refreshDelve();}
+    } else tableProblem("Campaign unavailable."); }, tableProblem, ok=>tableConnection(ok && !!table.game)),
     api.watchPresence(table.cid, (p) => { table.presence = p; renderPresence(); renderGamePlayers(); }),
     api.watchFolders(table.cid, (list) => { table.folders = list; if (sbTab === "party") renderRoster(); }),
     api.watchCharacters(table.cid, (list) => { const previous = table.chars; table.chars = list; table.charsLoaded = true; refreshParties(); if (!followRefereeCharacter(previous, list)) refreshDelve(); renderPlayersList(); renderLobbyStage(); if (sbTab === "party") renderRoster(); if (sbTab === "settings") renderGameSettings(); renderProfile(); renderGamePlayers(); if (charSheet.id) renderCharSheet(); openLinked(); if (!PLAYER && state.phase === "setup") render(); }, tableProblem, { all: !PLAYER })
@@ -1854,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.40";
+const BUILD = "v1.1038.41";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.40";
+const SERVER_NEEDED = "v1.1038.41";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2243,7 +2253,7 @@ function hexMapHtml(c, uid) {
     <button type="button" id="wKey" aria-pressed="${!!world.showKey}">Legend</button>
     ${PLAYER?"":`<details class="road-ref"><summary>Referee${pending?" ("+pending+")":""}</summary><div>
       ${c?'<button type="button" id="wAll">All parties</button>':""}
-      ${toggle}${refereeToggle}<button type="button" id="wDay">Advance day</button>
+      ${toggle}${refereeToggle}<button type="button" id="wEncounters">Encounters</button><button type="button" id="wDay">Advance day</button>
     </div></details>`}
     <span>5 miles per hex · Drag to pan · Pinch or scroll to zoom${world.full && !asPlayers ? "" : ` · ${keys.length} known`}</span>
   </div>${card ? `<div class="dv-veil"><section class="w-card enc w-dialog" role="dialog" aria-modal="true" aria-label="An encounter">${card}</section></div>` : ""}</div>${refereePanel}`;
@@ -2355,6 +2365,7 @@ function renderHexScene(el, c, uid) {
   });
 
   $("#wAll")?.addEventListener("click", (e) => { e.preventDefault(); openWorld(null); });
+  $("#wEncounters")?.addEventListener("click",()=>openEncounterDesk());
   $("#wDay")?.addEventListener("click", advanceDay);
   $("#wRefMap")?.addEventListener("click", () => {
     world.refMapOpen = !world.refMapOpen;
@@ -2881,6 +2892,7 @@ function renderDelveStage(el, g, uid) {
     <select id="dvMode" style="width:100%;min-height:40px" ${delve.busy?"disabled":""}>
     ${Object.entries(dl.ENCOUNTER_MODES).map(([key,label])=>`<option value="${key}" ${key===(V0.dungeonMode??"referee")?"selected":""}>${label}</option>`).join("")}
     </select></label><small>All levels · New groups only. Referee uses monster type and depth. Classic multiplies by party size. Small Party reduces numbers.</small>` : ""}
+    <button type="button" id="dvEncounters">Encounters</button>
     <button type="button" data-dv="refmap">The referee\u2019s map</button></span></details>`}</div>`;
   const toast = delve.error ? `<span class="dv-toast bad">${esc(delve.error)}</span>` : delve.msg ? `<span class="dv-toast">${esc(delve.msg)}</span>` : "";
   const meeting = sp?.meeting ? delveMeetingCard(sp, {
@@ -2985,6 +2997,7 @@ function bindDelve(el, V, sp, reach) {
     });
   });
   if (delve.focusMo) { el.querySelector(`.ps-ch[data-mo="${CSS.escape(delve.focusMo)}"]`)?.focus(); delve.focusMo = null; }
+  $("#dvEncounters")?.addEventListener("click",()=>openEncounterDesk(delve.lid));
   $("#dvMode")?.addEventListener("change", ev=>delveOp("delveMode",{mode:ev.target.value,previous:V.dungeonMode??"referee"}));
   $("#dvAsPlayers")?.addEventListener("change", (ev) => { delve.asPlayers = ev.target.checked; delve.vb = null; delve.userVb = false; renderLobbyStage(); });
   const svg=$("#dvSvg");
@@ -3258,6 +3271,71 @@ $("#tkNew").addEventListener("click", async () => {
   table.setup = true; renderLobbyStage(); openDrawer("setup");
 });
 $("#tkEnd").addEventListener("click", () => { if (confirm("End the fight? Its outcome goes back to the characters.")) endLiveFight(); });
+async function openEncounterDesk(scope="wild"){
+  if(PLAYER || !isRefOf(table.game,meUid())) return;
+  const cid=table.cid, ticket=Symbol();
+  dlg.kind="encounters"; dlg.ticket=ticket;
+  const current=()=>dlg.ticket===ticket && dlg.kind==="encounters" && !$("#dlgWin").hidden &&
+    !PLAYER && table.cid===cid && isRefOf(table.game,meUid());
+  const call=async(op,data)=>{
+    try{return await online.api.world(op,cid,data);}
+    catch{return {ok:false,error:"Connection lost. Reopen the panel to verify settings."};}
+  };
+  openDialog("Encounters","Loading settings and reports…",{x:Math.max(8,innerWidth/2-210),y:44});
+  const initial=await call("encounterDesk",{scope});
+  if(!current())return;
+  if(!initial.ok){$("#dlgBody").textContent=initial.error;return;}
+  let saved=initial.settings;
+  $("#dlgBody").innerHTML=encounterDeskHtml(initial,dl.ENCOUNTER_MODES);
+  const form=$("#encSettings"), f=form.elements, area=$('#dlgBody select[name="scope"]'), status=$("#encStatus");
+  const previewOdds=()=>{
+    const odds=["clear","woods","mountains"].map(t=>{
+      const p=(7-wl.encounterThreshold(t,Number(f.shift.value)))/6;
+      return wl.TERRAIN[t].label+" "+Math.round(100*p)+"% / "+Math.round(100*(1-(1-p)**2))+"%";
+    });
+    $("#encOdds").textContent="March / rest day · "+odds.join(" · ");
+  };
+  previewOdds();
+  form.onchange=()=>{previewOdds();status.textContent="Changes not saved.";};
+  $("#encDefault").onclick=()=>{
+    f.mode.value="referee"; f.shift.value="0"; f.faces.value="1"; f.percent.value="100"; f.regional.checked=false;
+    previewOdds();
+    status.textContent="Defaults selected. Save to apply.";
+  };
+  async function run(save){
+    if(!current()||area.disabled)return;
+    const controls=$("#dlgBody").querySelectorAll("button,select,input");
+    controls.forEach(c=>c.disabled=true);
+    status.textContent=save?"Saving…":"Refreshing…";
+    const r=await call(save?"encounterSave":"encounterDesk",save?
+      {scope:area.value,revision:saved.revision,previous:saved.mode,mode:f.mode.value,
+       shift:Number(f.shift.value),percent:Number(f.percent.value),faces:Number(f.faces.value),regional:f.regional.checked}:
+      {scope:area.value});
+    if(save && r.ok && table.cid===cid){
+      if(world.loaded) loadWorld(true);
+      if(delve.lid) loadDelve(true);
+    }
+    if(!current())return;
+    controls.forEach(c=>c.disabled=false);
+    if(!r.ok){
+      status.textContent=r.error;
+      if(!save)$("#encRows").textContent="";
+      if(r.code==="stale"){
+        const reload=document.createElement("button");
+        reload.textContent="Reload settings";reload.onclick=()=>openEncounterDesk(area.value);
+        status.append(reload);
+      }
+      return;
+    }
+    if(save)saved=r.settings;
+    status.textContent=save?"Settings saved.":r.settings.revision!==saved.revision||r.settings.mode!==saved.mode?
+      "Settings changed elsewhere. Reopen to load them.":"Report refreshed.";
+    $("#encRows").innerHTML=generationHtml(r.reports);
+  }
+  form.onsubmit=ev=>{ev.preventDefault();run(true);};
+  area.onchange=$("#encRefresh").onclick=()=>run(false);
+}
+
 function renderGameSettings() {
   const head = $("#setHead"), el = $("#setBody"); if (!el) return;
   const g = TABLE ? table.game : null, uid = meUid(), n = (g?.members ?? []).length;
@@ -3265,10 +3343,12 @@ function renderGameSettings() {
   if (g) { const day = campDay(g), week = Math.floor((day - 1) / 7) + 1; head.innerHTML = `<div class="set-name"><b>${esc(g.name ?? "The game")}</b><span>The Westmark · Day ${day} · ${week}${ordinal(week)} week of the campaign</span></div>`; }
   const big = (id, t, sub) => `<button type="button" class="set-big" id="${id}"><b>${t}</b><span>${sub}</span></button>`;
   el.innerHTML = big("setProfile", "My profile", g ? "Name, colour and character" : "The character card")
+    + (!PLAYER && isRefOf(g,uid) ? big("setEncounters","Encounters","Referee settings and generation reports") : "")
     + (isRefOf(g, uid) ? big("setPlayers", "Players and invitations", `${n} player${n === 1 ? "" : "s"} · join link · invite by email`) : "")
     + (online.on && state.phase !== "setup" && state.people ? big("setPeople", "Who runs what", "This fight's figures by player, and who calls initiative") : "")
     + (online.api?.user ? big("setOut", "Sign out", `Signed in as ${esc(online.api.user.email ?? online.api.user.displayName ?? "")}`) : "");
   $("#setProfile").addEventListener("click", () => { dlg.kind = "profile"; openDialog("My profile", `<div id="gameSettings" class="sb-stack"></div>`, sideAt()); renderProfile(); });
+  $("#setEncounters")?.addEventListener("click",()=>openEncounterDesk());
   $("#setPlayers")?.addEventListener("click", () => { dlg.kind = "players"; openDialog("Players and invitations", `<div id="gamePlayers"></div>`, sideAt()); renderGamePlayers(); });
   $("#setPeople")?.addEventListener("click", () => { dlg.kind = "people"; openDialog("Who runs what", `<section class="people" id="peoplePanel"><div id="peopleList"></div></section>`, sideAt()); renderPeople(); });
   $("#setOut")?.addEventListener("click", () => { if (confirm("Sign out?")) online.api.signOut().then(() => location.reload()); });

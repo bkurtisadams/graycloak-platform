@@ -49,7 +49,7 @@ import { nearby, bodyRows, transferPack } from "./aftermath.mjs";
 
 import { isReferee, campaignDay } from "./campaign-service.mjs";
 import { createDungeonOps, DUNGEONS, dungeonPath } from "./dungeon-service.mjs";
-import { createDelveOps, marching, widthOf } from "./delve-service.mjs";
+import { delvePath, createDelveOps, marching, widthOf } from "./delve-service.mjs";
 
 import { account, ledger, validWage, DEFAULT_WAGE, newContract, MONTH } from "./contracts.mjs";
 import { makeBoard, boardView, makeRetainer } from "./recruitment.mjs";
@@ -60,6 +60,7 @@ export const worldPaths = (cid) => ({
   campaign: `oddCampaigns/${cid}`,
   characters: `oddCampaigns/${cid}/characters`,
   character: (id) => `oddCampaigns/${cid}/characters/${id}`,
+  reports: `oddCampaigns/${cid}/world/encounterReports`,
   map: `oddCampaigns/${cid}/world/map`,
   known: `oddCampaigns/${cid}/world/known`,
   rumours: `oddCampaigns/${cid}/world/rumours`,
@@ -68,7 +69,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.40";
+export const SERVER_BUILD = "v1.1038.41";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -84,8 +85,10 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
   /** The monster record behind an encounter's kind ("Goblins" -> goblin; "Scorpions" -> the giant scorpion, W.KIND_RECORDS), or null for men and the rest. */
   const monsterOf = (kind,key=null)=>W.wildernessRecord(rules.MONSTERS,kind,rollDie,key);
   /** The meeting (pass 9): how many (Book II No. Appearing; the referee's option adjusts it), surprise, the distance, their speed against the party's. */
-  function meeting(enc, chars, terrain) {
-    const surprise = W.surpriseOf(d6(), d6());
+  function meeting(enc, chars, terrain,settings,report) {
+    const surpriseDice=[d6(),d6()];
+    report.surpriseDice=surpriseDice;
+    const surprise = W.surpriseOf(...surpriseDice);
     const yards = W.sightingYards(rollDie, surprise === "monsters");
     const partyMove = Math.min(...chars.map(({ ch }) => roster.sheetFor(ch).move ?? 12));
     // a titled man (Lord, Wizard, Patriarch...): his band is rolled now, Book III's way, and rides into the fight as it is
@@ -94,7 +97,13 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const speed = W.speedCompare(partyMove, band.mounted ? 18 : 12);
       return { ...enc, terrain, canTalk:true, monsterMove:band.mounted ? 18 : 12, number: band.number, max: band.max, dice: "2d6 men", monsterKey: null, band: { kind: band.kind, mounted: band.mounted, disposition: band.disposition, alignment: band.alignment, leader: band.leader, men: band.men }, surprise, yards, speed, partyMove, choice: null, outcome: null, log: [] };
     }
-    const m = monsterOf(enc.kind), na = m ? W.outdoorNumber(enc.kind,m,rollDie) : null;
+    const m = monsterOf(enc.kind);
+    const quantityDice=[];
+    const raw=m ? W.outdoorNumber(enc.kind,m,n=>{
+      const face=rollDie(n); quantityDice.push("d"+n+"="+face);return face;
+    }) : null;
+    const na=W.scaleOutdoor(raw,settings.percent);
+    if(raw) Object.assign(report,{quantityDice,raw:raw.n,rawMax:raw.max,percent:settings.percent});
     const monsterMove=(enc.type==="flyer" && m?.move?.fly) || m?.move?.ground || null;
     const speed = monsterMove ? W.speedCompare(partyMove,monsterMove) : "even";
     return { ...enc, terrain, species:m?.name??null, canTalk:rules.talksAtAll(m?.mind?.intelligence), monsterMove, ...(m?.key==="hydra"?{heads:W.hydraHeads(enc.kind,rollDie)}:{}), number: na ? na.n : null, max: na ? na.max : null, dice: na ? na.dice : null, monsterKey: m?.key ?? null, surprise, yards, speed, partyMove, choice: null, outcome: null, log: [] };
@@ -157,6 +166,28 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const camp = { ...stored, day: campaignDay(stored, now()) }; // the campaign day by the calendar (v1.565.00)
       const ref = isReferee(camp, uid);
       if (!ref && !(camp.members ?? []).includes(uid)) return refuse("forbidden", "you are not in this game");
+      const settings={revision:0,shift:0,percent:100,faces:1,regional:false,...stored.encounterRules,
+        mode:stored.dungeonMode??"referee"};
+      if(op==="encounterDesk" || op==="encounterSave"){
+        if(!ref) return refuse("forbidden","Only referees can review encounter generation.");
+        const scope=data.scope??"wild";
+        if(typeof scope!=="string" || (scope!=="wild" && !Object.hasOwn(DUNGEONS,scope)))
+          return refuse("bad-request","Unknown report area.");
+        const source=await tx.get(scope==="wild"?p.reports:delvePath(cid,scope));
+        if(op==="encounterSave"){
+          const {revision,previous,shift,percent,faces,regional,mode}=data;
+          if(revision!==settings.revision || previous!==settings.mode)
+            return refuse("stale","Another referee changed the settings. Reload before saving.");
+          if(![-1,0,1].includes(shift)||![25,50,100,150].includes(percent)||![0,1,2,3].includes(faces)||
+             typeof regional!=="boolean"||typeof mode!=="string"||!Object.hasOwn(rules.delve.ENCOUNTER_MODES,mode))
+            return refuse("bad-request","Invalid encounter settings.");
+          const encounterRules={revision:revision+1,shift,percent,faces,regional};
+          tx.set(p.campaign,{...stored,dungeonMode:mode,encounterRules});
+          Object.assign(settings,encounterRules,{mode});
+        }
+        return {ok:true,settings,scope,reports:source?.generation??[],
+          areas:{wild:"Wilderness",...Object.fromEntries(Object.entries(DUNGEONS).map(([k,v])=>[k,v.name]))}};
+      }
       if (String(op ?? "").startsWith("delve")) return delves ? delves.handle(tx, { op, data, cid, uid, ref, camp, stored, p, log }) : refuse("bad-request", "exploring isn't deployed");
       if (String(op ?? "").startsWith("dungeon")) return dungeons ? dungeons.handle(tx, { op, data, cid, ref }) : refuse("bad-request", "the dungeon levels aren't deployed");
       if(op==="companyLimit"){
@@ -224,7 +255,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         return list.filter((pt) => ref || mine.has(pt.hex) || pt.members.some((m) => roster.levelOf(m, uid) >= roster.OWNERSHIP.LIMITED)).map((pt) => {
           const within = ref || pt.members.some((m) => owns(m, uid)), spent = Math.min(allowance, P.daySpent(pt)), { q, r } = W.parse(pt.hex);
           const burden = overloaded(pt.members), restCost = chaseCost(pt.members);
-          return clean({ id: pt.id, abreast:widthOf(pt), order:marching(pt.members).map(m=>m.id), membership: membership(pt), hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null, overloadedId: burden?.id ?? null,
+          return clean({ encounterShift:settings.shift, id: pt.id, abreast:widthOf(pt), order:marching(pt.members).map(m=>m.id), membership: membership(pt), hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null, overloadedId: burden?.id ?? null,
             // Old expeditions have no exit marker. Treat them as returning at a ruin until the next march.
             outsideDungeon: pt.members.find(m=>m.doing==="road" && m.where && (m.outsideDungeon===m.where ||
               (m.outsideDungeon===undefined && m.expedition && placeInfo(m.where)?.kind==="ruin")))?.where ?? null,
@@ -1005,19 +1036,40 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const asCh = members.map((ch) => ({ id: ch.id, ch }));
 
         if (op === "camp") {
+          // The same transaction commits the check and the party's day. The
+          // private log is read only on camp and referee report requests.
+          const history=await tx.get(p.reports);
+          const generate=(day,attempts)=>{
+            const report={day,party:names,site:W.key(h0.q,h0.r),terrain:terrain0,
+              source:attempts===2?"Rest":"March",checks:[],threshold:W.encounterThreshold(terrain0,settings.shift)};
+            let enc=null;
+            for(let i=0;i<attempts&&!enc;i++){
+              const face=d6();
+              report.checks.push(face);
+              if(W.hasEncounter(terrain0,face,settings.shift)){
+                report.tableDice=[];
+                enc=W.wanderingMonster(terrain0,n=>{
+                  const v=rollDie(n);report.tableDice.push("d"+n+"="+v);return v;
+                },{optionalAnimals:settings.regional});
+                report.regional=settings.regional;
+              }
+            }
+            const met=enc?meeting({...enc,day},asCh,terrain0,settings,report):null;
+            if(met) Object.assign(report,{kind:met.kind,species:met.species,type:met.type,number:met.number,
+              max:met.max,dice:met.dice,surprise:met.surprise,range:met.yards+" yd",heads:met.heads});
+            tx.set(p.reports,clean({generation:[report,...(history?.generation??[])].slice(0,40)}));
+            return {enc,met};
+          };
           if (spent0 > 0) {
             // the day's march ends here: the day's one check for wandering monsters, by the terrain the party stops on
-            const enc = W.hasEncounter(terrain0, d6()) ? W.wanderingMonster(terrain0, rollDie) : null;
-            const met = enc ? meeting({ ...enc, day: today }, asCh, terrain0) : null;
+            const {enc,met}=generate(today,1);
             for (const ch of members) put(ch.id, { ...pay(ch, today), party: band.id, hex: h0, day: today, dayMoved: 0, daysWalked: (ch.daysWalked ?? 0) + 1, doing: enc ? "encounter" : ch.doing, encounter: met });
             log(tx, p, camp, `Day ${today}. ${names} made camp in the ${W.TERRAIN[terrain0].label}.${met ? ` At the day's end: ${met.band ? `${met.band.leader.name}, a ${met.kind}, with ${met.band.men.length} men${met.band.mounted ? ", mounted" : ""}` : `${met.kind} (${met.type})${met.number ? `, about ${met.number}` : ""}`}, ${met.yards} yards off${met.surprise === "monsters" ? ", and they have the drop on you" : met.surprise === "party" ? ", unaware of you" : ""}. Evade, parley or stand.` : " A quiet night."}`, null, { kind: met ? "meeting" : "travel" });
             return done({ ok: true, day: today, encounter: enc, rested: false });
           }
           // a day at rest on the road: two dice for wandering monsters
           const day = today + 1;
-          let enc = null;
-          for (let i = 0; i < 2 && !enc; i++) if (W.hasEncounter(terrain0, d6())) enc = W.wanderingMonster(terrain0, rollDie);
-          const met = enc ? meeting({ ...enc, day }, asCh, terrain0) : null;
+          const {enc,met}=generate(day,2);
           for (const ch of members) put(ch.id, { ...pay(ch, day), party: band.id, hex: h0, day, dayMoved: 0, daysWalked: 0, restDays: 0, ...recoverSpells(ch), restOwed: Math.max(0, (ch.restOwed ?? 0) - 1), doing: enc ? "encounter" : ch.doing === "town" ? "town" : "road", encounter: met });
           log(tx, p, camp, `Day ${day}. ${names} rested a day in the ${W.TERRAIN[terrain0].label}${enc ? ` and were found by ${enc.kind} (${enc.type}).` : ". Nothing came."}`, null, { kind: enc ? "meeting" : "travel" });
           return done({ ok: true, day, encounter: enc, rested: true });

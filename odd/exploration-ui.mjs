@@ -2,7 +2,7 @@ import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.40";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.41";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -151,5 +151,5 @@ export function packPanel(p,esc) {
         '<div>Torches '+b.torches+' · Lanterns '+b.lanterns+' · Oil '+b.oil+'</div>'+
         '<div>Spikes '+b.spikes+' · Rope '+b.rope*50+' ft · Rations '+b.food+' wk</div>'+
         (b.launcher?'<div>'+esc(b.launcher)+' · '+b.ammo+' shots</div>':'')+actions+'</section>';
-    }).join("")+'<p>Search, rest and end turn each trigger a wandering check (1 in 6). Rations are shown for planning.</p></dialog>';
+    }).join("")+'<p>Search, rest and end turn each trigger a wandering check ('+(p.checkFaces??1)+' in 6). Rations are shown for planning.</p></dialog>';
 }

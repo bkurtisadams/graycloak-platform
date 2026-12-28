@@ -1,8 +1,8 @@
-import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.40";
+import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.41";
 // Encounter templates receive a snapshot of the current role, party and payment options.
 // Commands and network updates stay with the owning scene.
 import { wilderness as wl, reserves, roster as rs, underworld as uw } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.40";
+import { esc } from "./ui-text.mjs?v=1.1038.41";
 
 const aboutN = (n) => (n == null ? "unknown" : n === 1 ? "one" : n <= 3 ? `${n}` : n <= 6 ? "a handful" : n <= 12 ? "about a dozen" : n <= 25 ? "about a score" : n <= 60 ? "two or three score" : n <= 150 ? "a hundred or more" : "hundreds");
 export function encounterFacts(e) {
@@ -80,4 +80,52 @@ export function delveMeetingCard(sp, {player, liveFight, busy: pending, error, p
     ${mayRun && !m.parleyed && m.canTalk!==false ? "2d6 · 2–5 attack, 6–8 wary, 9–12 safe passage." : ""}</div>
     ${error ? `<div role="alert">${esc(error)}</div>` : ""}
     ${refTools}${end}`;
+}
+
+// Only the referee endpoint returns these rows. No report data is stored in
+// the player's encounter, chat, campaign header or public map.
+export function generationHtml(reports){
+  const rolled=reports.filter(r=>r.checks?.length);
+  const count=rolled.reduce((n,r)=>n+r.checks.length,0);
+  const hits=rolled.filter(r=>r.kind).length;
+  const expected=rolled.reduce((n,r)=>n+r.checks.length*(7-r.threshold)/6,0);
+  const summary=count?`${hits} meetings in ${count} checks · ${expected.toFixed(1)} expected at the recorded odds`:"No random checks recorded yet.";
+  const rows=reports.map(r=>{
+    const check=r.checks?.length?`d6 ${r.checks.join(", ")} · ${r.threshold>6?"disabled":r.threshold+"+ needed"}`:"";
+    const result=r.kind?`${r.number} × ${r.kind}`:"Quiet";
+    const lines=[
+      [r.party,r.terrain,r.site,r.action].filter(Boolean).join(" · "),
+      check,
+      [r.type,r.tableDice?.join(", "),r.regional?"Regional tables enabled":null,r.species,r.heads?r.heads+" heads":null].filter(Boolean).join(" · "),
+      [r.mode,r.dice,r.quantityDice?.join(", "),r.raw!=null?`rolled ${r.raw} of ${r.rawMax}`:null,r.max?`final ${r.number} of ${r.max}`:null].filter(Boolean).join(" · "),
+      r.surpriseDice?`Surprise d6 · party ${r.surpriseDice[0]}, monsters ${r.surpriseDice[1]} · ${r.surprise?(r.terrain?(r.surprise==="party"?"monsters":"party"):r.surprise):"neither"} surprised`:null,
+      [r.range,r.approach,r.light==null?null:r.light?"Lit":"Dark",r.noise?"Noise warned occupants":null,r.wasted?"Door crew could not use surprise":null].filter(Boolean).join(" · ")
+    ];
+    return `<details style="padding:9px 0;border-top:1px solid var(--grid)"><summary style="cursor:pointer">Day ${esc(String(r.day))}${r.turn?" · Turn "+esc(String(r.turn)):""} · ${esc(r.source)}<br><b>${esc(result)}</b></summary>
+      ${lines.filter(Boolean).map(line=>`<div class="note">${esc(line)}</div>`).join("")}</details>`;
+  });
+  return `<p>${summary}</p>${rows.join("")||"<p>New checks will appear here as the party explores.</p>"}`;
+}
+
+export function encounterDeskHtml({settings:s,areas,scope,reports},modes){
+  const select=(name,label,opts,value)=>`<label style="display:block;margin:8px 0">${label}
+    <select name="${name}" style="display:block;width:100%;min-height:40px">${Object.entries(opts).map(([k,v])=>
+      `<option value="${esc(k)}" ${String(value)===k?"selected":""}>${esc(v)}</option>`).join("")}</select></label>`;
+  return `<section style="max-height:65dvh;overflow:auto;padding:4px 10px;overflow-wrap:anywhere">
+    <form id="encSettings">
+    <details open><summary><b>Campaign settings</b></summary>
+    ${select("mode","Dungeon group size",modes,s.mode)}
+    ${select("faces","Wandering patrols per turn",["Off","1 in 6 · standard","2 in 6","3 in 6"],s.faces)}
+    ${select("shift","Wilderness checks",{"-1":"Quieter · −1 chance in 6, minimum 1",0:"Standard terrain odds",1:"Busier · +1 chance in 6"},s.shift)}
+    <p id="encOdds" class="note"></p>
+    ${select("percent","Wilderness numbers",{25:"Quarter",50:"Half",100:"Full · standard",150:"One and a half times"},s.percent)}
+    <label><input type="checkbox" name="regional" ${s.regional?"checked":""}> Regional animal tables where available</label>
+    <p class="note">Changes apply to future rolls. Existing groups and titled leaders’ bands keep their numbers. Outdoor counts and maxima round up together.</p>
+    <div class="row"><button class="primary" type="submit">Save settings</button><button type="button" id="encDefault">Use defaults</button></div>
+    </details></form>
+    <p role="status" id="encStatus"></p>
+    <b>Generation report</b>
+    ${select("scope","Latest 40 records per area",areas,scope)}
+    <button type="button" id="encRefresh">Refresh report</button>
+    <div id="encRows">${generationHtml(reports)}</div></section>`;
 }

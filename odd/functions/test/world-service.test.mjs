@@ -1017,3 +1017,39 @@ test("M7 · maximum natural force, restart, retreat and one-time settlement",asy
   assert.equal(force.reserve,376);
   assert.equal((await act("bob","settle")).ok,false);
 });
+
+test("M8 · restricted settings, stale writes, recorded rolls and scaled evasion maximum",async()=>{
+  const g=game(),id=await brom(g);
+  const get={op:"encounterDesk"};
+  const save={op:"encounterSave",revision:0,previous:"referee",mode:"small",percent:50,shift:1,faces:2,regional:false};
+  for(const request of [get,save]) assert.equal((await g.call("bob",request)).code,"forbidden");
+  assert.equal((await g.call("kurt",{...get,scope:"../other"})).code,"bad-request");
+  for(const bad of [{mode:"fake"},{percent:0},{faces:4},{shift:2},{regional:"false"}])
+    assert.equal((await g.call("kurt",{...save,...bad})).code,"bad-request");
+  assert.equal((await g.call("kurt",save)).settings.revision,1);
+  assert.equal((await g.call("kurt",save)).code,"stale");
+  await walkDay(g,"bob",id,{dir:"NE"},[6],[3,...MEET.slice(1)]);
+  const read=()=>g.store.docs.get(g.p.character(id)).encounter;
+  assert.deepEqual([read().kind,read().number,read().max],["Goblins",90,200]);
+  const report=(await g.call("kurt",get)).reports[0];
+  assert.deepEqual(report.checks,[3]);
+  assert.deepEqual(report.tableDice,["d8=3","d12=2"]);
+  assert.deepEqual([report.threshold,report.raw,report.rawMax,report.number,report.max],[3,180,400,90,200]);
+  assert.equal((await g.call("kurt",{...save,previous:"small",revision:1,percent:100})).ok,true);
+  assert.equal(read().number,90);
+  assert.equal(read().generation,undefined);
+  assert.equal((await g.call("bob",{op:"map"})).reports,undefined);
+});
+
+test("M8 · two quiet rest checks occupy one report and history stays bounded",async()=>{
+  const g=game(),id=await brom(g);
+  const path=g.p.reports;
+  g.store.docs.set(path,{generation:Array.from({length:40},(_,i)=>({day:40-i}))});
+  g.setDice(1,1);
+  const result=await g.call("bob",{op:"camp",id});
+  assert.ok(result.ok,result.error);
+  const {reports}=await g.call("kurt",{op:"encounterDesk"});
+  assert.equal(reports.length,40);
+  assert.deepEqual(reports[0].checks,[1,1]);
+  assert.equal(reports.at(-1).day,2);
+});

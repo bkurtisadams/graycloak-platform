@@ -74,6 +74,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     const doc = { ...blank(), ...((await tx.get(delvePath(cid, lid))) ?? {}) };
     const all = ((await tx.list(p.characters)) ?? []).filter((c) => c && ID.test(c.id ?? ""));
     if (!L || (L.status !== "open" && !ref)) return refuse("not-found", "that level isn't open yet");
+    const faces=stored.encounterRules?.faces??1;
     let mode=Object.hasOwn(D.ENCOUNTER_MODES,camp.dungeonMode) ? camp.dungeonMode : "referee";
     doc.seen ??= D.blankSeen(L);
     for (const c of all) if (c.roomSettled?.lid === lid) doc.cleared[c.roomSettled.room] = true; // a fight settled in a room: its monsters are dealt with
@@ -150,7 +151,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         const room = within && (L.barracks || L.warrens || L.ossuary) ? roomHere(st) : null;
         return clean({ ...(room && L.ossuary ? {ossuary:ossuaryCard(room,doc,L.stock?.[room]?.treasure)} : {}),
           ...(room && L.warrens ? {warrens:warrensCard(room,doc,L.stock?.[room]?.treasure)} : {}), ...(room && L.barracks ? {barracks:roomCard(room,doc.seals,L.stock?.[room]?.treasure)} : {}), ...(within ? recoveryView(pt,st) : {}), id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
-          restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
+          checkFaces:faces,restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
           level:info.level, nextLevel:DUNGEONS[info.below]?.level ?? null,
           canBacktrack: within && st.trail.some(([x,y])=>x!==st.x || y!==st.y),
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
@@ -342,6 +343,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     };
     const groupName = (kind,band) => band ? oneOf(kind)+"’s "+(band.some(x=>x.role==="leader")?"company":"surviving escort") : kind;
     /** A meeting: who is surprised, how far off, how many. */
+    const record=(state,details)=>{
+      const report={day:pt.leader.day??camp.day??1,turn:state.turn,party:names(pt.members),
+        site:D.key(state.x,state.y),...details};
+      doc.generation=[report,...(doc.generation??[])].slice(0,40);
+    };
     const meet = (state, monster, source, room = null) => {
       const key=room?.id??null;
       if(key && doc.residents?.[key]?.name===monster.name) monster=doc.residents[key];
@@ -356,10 +362,12 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const band=source==="returning" ? monster.escort : key && doc.escorts?.[key] ||
         (saved==null ? escort(monster,man) : null);
       if(key && band) (doc.escorts??={})[key]=band;
+      const quantityDice=[];
       const number = band?.length ?? (source==="returning" ? monster.number : saved ?? (man ? 1 : D.dungeonNumber({
         key:m?.key ?? monster.key ?? (monster.name==="Thouls" ? "thoul" : null),
         table:monster.table, depth:L.level, mode, hd:m?.hd?.count ?? 1, partySize
-      },rollDie)));
+      },n=>{const v=rollDie(n);quantityDice.push("d"+n+"="+v);return v;})));
+      const existing=saved!=null || source==="returning";
       if (key) {
         doc.numbers[key] = number;
         (doc.residents??={})[key]=clean({...monster,key:m?.key??monster.key});
@@ -384,6 +392,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const detection={lit,noisy,throughDoor,partyD6,monstersD6,wasted,sight};
       const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, ...(band?{escort:band}:{}), ...(m?.key==="hydra"?{heads:headsOf(monster)}:{}), monsterKey: m?.key ?? monster.key ?? null, number, max: number, approach, detection, feet: feetOff, yards: null, surprise,
         forcers: forcers.length ? forcers : null, room: key, roomRev:key?doc.roomRevs?.[key]??null:null, turn: state.turn, monsterMove: m?.move?.ground ?? (man && man.cls !== "magic-user" ? 6 : 12), partyMove: rate, where: L.name, day: camp.day ?? 1, choice: null, outcome: null, log: [] });
+      record(state,{source:room?"Room "+key:existing?"Returning patrol":"New patrol",kind:e.kind,
+        species:m?.name,number,heads:e.heads,type:monster.table?"Table "+monster.table:null,
+        dice:existing?"Saved population":band?"Fixed roster":quantityDice.join(", ")||"Single",
+        mode:existing?null:mode,range:feetOff+" ft",surprise,surpriseDice:[partyD6,monstersD6],
+        light:lit,approach:approach?.direction,noise:noisy,wasted});
       say(`${L.name}, turn ${state.turn}: ${who} ${source === "room" ? "came upon" : "met wandering"} ${groupName(monster.name,band)} (${number}) at ${feetOff} feet${approach?" from the "+approach.direction+(approach.rear?" (rear)":""):""}. ${lit?"Light burning.":"No active light."}${noisy?" The failed door attempt warned them.":""} ${surprise === "party" ? "The party is surprised." : surprise === "monsters" ? "The party surprised them." : wasted ? "They were surprised, but the party was at the door and could not use it." : "Neither side is surprised."}`, null, "meeting");
       return e;
     };
@@ -475,7 +488,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const returning=D.key(state.x,state.y), old=doc.roam?.[returning];
       if(old?.number>0) return {...meet(onTurn?{...state,viaDoor:false}:state,{...old,name:old.kind,key:old.monsterKey},"returning"),
         returning,bandId:old.fid};
-      const e=meet(state,U.rollDungeonMonster(L.level,rng),"wandering");
+      const trace=[];
+      const e=meet(state,U.rollDungeonMonster(L.level,rng,trace),"wandering");
+      doc.generation[0].tableDice=trace;
       const bandId=token();
       (doc.roam??={})[returning]=clean({fid:bandId,kind:e.kind,monsterKey:e.monsterKey,
         heads:e.heads,escort:e.escort,number:e.number,wounds:[]});
@@ -484,7 +499,10 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     /** The turn ends: the count toward rest, the wandering-monster check on a d6. */
     const endTurn = (state, { resting = false } = {}) => {
       const roll = d6(), next = { ...state, turn: state.turn + 1, spent: 0, sinceRest: resting ? state.sinceRest : state.sinceRest + 1, checks: [...(state.checks ?? []), { turn: state.turn, roll }].slice(-6) };
-      const e = U.wanderingDue(roll) ? patrol(next,true) : null;
+      const e = U.wanderingDue(roll,faces) ? patrol(next,true) : null;
+      const check={turn:state.turn,checks:[roll],threshold:7-faces,action:op.slice(5)};
+      if(e) Object.assign(doc.generation[0],check);
+      else record(next,{source:"Patrol check",...check});
       return { state: next, roll, enc: e };
     };
 
