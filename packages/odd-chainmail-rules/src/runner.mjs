@@ -42,7 +42,7 @@ import { orcLairMoraleExempt } from "./reactions.mjs";
 import {flightAction, checkSeparation, tactical, pursueDoors} from "./flight.mjs";
 import { doorForced } from "./underworld.mjs";
 import { canMoveNow, moveFigure, closeOn, planGroupMove, commitGroupMove, mayCharge, chargeInches } from "./movement.mjs";
-import { behave } from "./behaviour.mjs";
+import { behave, refreshHostileOrders } from "./behaviour.mjs";
 import { passThroughFire, splitMoveFire, canShoot } from "./missiles.mjs";
 import { resolveMeleeRound } from "./melee.mjs";
 import { resolveMissileStep } from "./missile-step.mjs";
@@ -252,6 +252,7 @@ function applyStep(state, action, rng) {
     }
     case "orders-end": {
       if (state.step !== Step.ORDERS) return fail("not the orders step");
+      refreshHostileOrders(state);
       if (!artilleryStepNeeded(state)) events.push({ type: "step-skipped", step: Step.ARTILLERY, why: "no artillery on the board" });
       if (missileStepNeeded(state)) state.step = Step.MISSILES;
       else { state.step = Step.MELEE; events.push({ type: "step-skipped", step: Step.MISSILES, why: "nothing to fire or cast" }); }

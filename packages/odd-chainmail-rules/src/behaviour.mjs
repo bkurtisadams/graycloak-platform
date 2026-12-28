@@ -19,11 +19,14 @@
  */
 import { MONSTERS } from "./monsters.mjs";
 import { hitDiceFor } from "./hit-dice.mjs";
-import { hdValue } from "./casting.mjs";
+import { areaOf } from "./missile-step.mjs";
+import { hdOf } from "./melee.mjs";
+import { setOrders, spellsFor } from "./orders.mjs";
+import { hdValue, isPerson } from "./casting.mjs";
 import { avoidsForce } from "./reactions.mjs";
 import { moveBudget, dir8 } from "./engagement.mjs";
 import { opponent } from "./turn-sequence.mjs";
-import { present, active, sz, centre, adjacent, distIn } from "./board.mjs";
+import { present, active, sz, centre, adjacent, distIn, lineOfSight } from "./board.mjs";
 import { reachFor, moveInches, moveFigure, mayCharge as mayChargeNow } from "./movement.mjs";
 
 export const PURSUIT_INCHES = 9; // Book III: pursuit goes on while not more than 90 feet separate them (1" = 10 feet underground)
@@ -73,6 +76,53 @@ export function retreat(state, f, foes) {
   return best;
 }
 /** One figure's decision: hold check, special, target by profile, then charge, move, attack or hold. Returns the log line. */
+// Only generated, game-controlled dungeon opponents use these priorities.
+// Project the same templates as the missile step, including reflected bolts.
+export function hostileOrder(state,f) {
+  if(!f.hostileCaster || state.control?.[f.id]!=="game" || !active(f) || !f.placed ||
+     f.moved>0 || f.charging || f.status==="paralyzed" || f.side!=="B") return null;
+  const foes=state.figures.filter(e=>e.side!==f.side && e.placed && active(e));
+  if(!foes.length || foes.some(e=>adjacent(f,e))) return null;
+  const visible=foes.filter(e=>lineOfSight(state,f,e)).sort((a,b)=>distIn(f,a)-distIn(f,b));
+  if(!visible.length) return null;
+  const spells=spellsFor(f);
+  const order=(id,target=null,castAim=null,holdTargets=[])=>({action:"cast:"+id,target,castAim,holdTargets});
+  let best=null, score=0;
+  for(const id of ["sleep","fireBall","lightningBolt","holdPerson"]){
+    const spell=spells.find(s=>s.id===id);
+    if(!spell) continue;
+    const targets=visible.filter(t=>distIn(f,t)<=spell.range);
+    if(id==="holdPerson"){
+      const people=targets.filter(isPerson).slice(0,4);
+      if(people.length>score) {
+        best=order(id,people[0].id,null,people.slice(1).map(t=>t.id));
+        score=people.length;
+      }
+      continue;
+    }
+    for(const t of targets){
+      const {caught,reachOk}=areaOf(state,f,id,t.x,t.y);
+      if(!reachOk || caught.some(x=>x.side===f.side)) continue;
+      const count=caught.filter(x=>active(x) && (id!=="sleep" || hdOf(x)<=4.5)).length;
+      if(count>score){
+        best=order(id,null,{x:t.x,y:t.y});
+        score=count;
+      }
+    }
+  }
+  return best ?? (!f.pfe && spells.some(s=>s.id==="protectionEvil") ? order("protectionEvil") : null);
+}
+
+// The other side can move after a caster. Recheck at the end of orders so
+// a late move cannot leave an ally inside the intended area.
+export function refreshHostileOrders(state) {
+  for(const f of state.figures){
+    if(!f.hostileCaster || state.control?.[f.id]!=="game" || !f.action?.startsWith("cast:")) continue;
+    const next=hostileOrder(state,f);
+    setOrders(state,f,next ?? {action:"melee",target:null,castAim:null,holdTargets:[]});
+  }
+}
+
 export function decide(state, f, events = []) {
   const n = f.name, prof = profileOf(f), g = encOf(state, f), m = mon(f);
   const moveTo = (fig, x, y) => { const r = moveFigure(state, fig, x, y); events.push(...r.events); return r; };
@@ -88,6 +138,8 @@ export function decide(state, f, events = []) {
     if (back) { moveTo(f, back.n.x, back.n.y); return `${n} falls back from an obviously superior force (${why})`; }
     return `${n} holds: an obviously superior force (${why}), nowhere to fall back`;
   }
+  const spell=hostileOrder(state,f);
+  if(spell && setOrders(state,f,spell).ok) return n+" stays in place to cast.";
   let special = "";
   if (m?.key === "medusa") { const looking = foes.filter((e) => !e.averted); if (looking.length) { foes = looking; special = ", picking a victim who will meet her eyes"; } }
   if (f.breathLeft !== 0 && (m?.key.startsWith("dragon-") || m?.key === "chimera")) special = `, breath ready (${f.breathLeft ?? 3} left)`;

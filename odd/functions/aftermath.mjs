@@ -70,7 +70,8 @@ export function defendRoom(doc,room,enemies,down) {
   const previous = doc.wounds?.[room] ?? [];
   const stood = enemies.filter(f=>f.placed!==false || down(f));
   const wounds = stood.filter(f=>!down(f) && f.hp>0).map(f=>({
-    key:f.monsterKey ?? f.cls,hp:f.hp,maxHp:f.maxHp ?? f.hp
+    key:f.monsterKey ?? f.cls,hp:f.hp,maxHp:f.maxHp ?? f.hp,
+    ...(f.hostileCaster ? {remembered:f.remembered,slotsLeft:f.slotsLeft} : {})
   }));
   return wounds.concat(previous.slice(stood.length));
 }
@@ -79,8 +80,11 @@ export function restoreDefenders(doc,room,figures) {
   if (!wounds) return;
   figures.filter(f=>f.side==="B" && f.placed).forEach((f,i)=>{
     const saved = wounds[i];
-    if (saved?.key === (f.monsterKey ?? f.cls) && saved?.hp>0)
+    if (saved?.key === (f.monsterKey ?? f.cls) && saved?.hp>0) {
       Object.assign(f,{hp:saved.hp,maxHp:saved.maxHp,hpSet:true});
+      if(f.hostileCaster && saved.remembered && saved.slotsLeft)
+        Object.assign(f,{remembered:[...saved.remembered],startingSlots:[...saved.slotsLeft]});
+    }
   });
 }
 

@@ -1,8 +1,8 @@
-import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.35";
+import {actionGuide,encounterGuide} from "./player-controls.mjs?v=1.1038.36";
 // Encounter templates receive a snapshot of the current role, party and payment options.
 // Commands and network updates stay with the owning scene.
 import { wilderness as wl, roster as rs, underworld as uw } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.35";
+import { esc } from "./ui-text.mjs?v=1.1038.36";
 
 const aboutN = (n) => (n == null ? "unknown" : n === 1 ? "one" : n <= 3 ? `${n}` : n <= 6 ? "a handful" : n <= 12 ? "about a dozen" : n <= 25 ? "about a score" : n <= 60 ? "two or three score" : n <= 150 ? "a hundred or more" : "hundreds");
 export function encounterFacts(e) {
@@ -58,8 +58,9 @@ export function delveMeetingCard(sp, {player, liveFight, busy: pending, error, p
   const m = sp.meeting, busy = pending ? "disabled" : "", lead = delveLead(sp);
   const start = '<div class="dv-veil"><section class="dv-meeting" role="dialog" aria-modal="true" aria-labelledby="dvMeetTitle">', end = "</section></div>";
   if (!m.type) return `${start}<h3 id="dvMeetTitle">${esc(m.kind)}</h3><span>Waiting on ${esc(lead.name)}’s party.</span>${end}`;
-  const head = `<div class="dv-k">${m.type === "room" ? "IN THEIR ROOM" : "WANDERING MONSTERS"}</div><h3 id="dvMeetTitle">${m.number != null ? `${m.number} ` : ""}${esc(m.number === 1 ? oneOfKind(m.kind) : m.kind)}</h3><div class="dv-facts">${m.feet} feet off · ${delveSurprise(m)}</div>`;
-  const refTools = player ? "" : `<details><summary>Referee options</summary><div class="row"><label for="dvNum">Number</label><input id="dvNum" type="number" min="0" max="500" value="${m.number ?? 1}" style="width:64px"><button type="button" data-dv="adjust" ${busy}>Set</button><button type="button" data-dv="pass" ${busy}>Let them pass</button><button type="button" data-dv="cleared" ${busy}>Dealt with</button>${m.choice && !m.fid ? `<button type="button" data-dv="fight" ${busy}>Set up by hand</button>` : ""}</div></details>`;
+  const band=m.escort?.map(x=>esc(x.name)+" L"+x.level).join(" · ");
+  const head = `<div class="dv-k">${m.type === "room" ? "IN THEIR ROOM" : "WANDERING MONSTERS"}</div><h3 id="dvMeetTitle">${band ? m.number+" in the "+esc(oneOfKind(m.kind))+(m.escort.some(x=>x.role==="leader")?"’s company":"’s surviving escort") : (m.number != null ? m.number+" " : "")+esc(m.number===1 ? oneOfKind(m.kind) : m.kind)}</h3>${band?`<div class="dv-facts">${band}</div>`:""}<div class="dv-facts">${m.feet} feet off · ${delveSurprise(m)}</div>`;
+  const refTools = player ? "" : `<details><summary>Referee options</summary><div class="row">${band?"":`<label for="dvNum">Number</label><input id="dvNum" type="number" min="0" max="500" value="${m.number ?? 1}" style="width:64px"><button type="button" data-dv="adjust" ${busy}>Set</button>`}<button type="button" data-dv="pass" ${busy}>Let them pass</button><button type="button" data-dv="cleared" ${busy}>Dealt with</button>${m.choice && !m.fid ? `<button type="button" data-dv="fight" ${busy}>Set up by hand</button>` : ""}</div></details>`;
   if (m.choice && m.fid) return liveFight?.fid === m.fid || player ? `${start}${head}<b>${liveFight?.fid === m.fid ? "The fight is on." : "The fight has ended."}</b>${end}` : `${start}${head}<b>The fight has ended.</b>${refTools}${end}`;
   if (m.choice) return `${start}${head}<span>${liveFight ? "Waiting for the current fight to end." : "Fight pending."}</span><div class="dv-choices"><button type="button" class="red" data-dv="stand" ${!sp.walks || liveFight ? "disabled" : busy}>Fight</button></div>${refTools}${end}`;
   const cannot = !sp.walks ? "disabled" : busy;

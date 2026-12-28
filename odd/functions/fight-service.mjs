@@ -282,6 +282,9 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     // Resolve the room once with the fight. A defeat, a retreat or a reserve
     // behind a narrow doorway must not remove surviving occupants.
     const room = header.delve?.room, lid = header.delve?.lid;
+    // Placed classed enemies are the prefix of the roster. Unplaced
+    // reserves retain their original classes and levels.
+    const survivingEscort=(enemies,removed)=>header.delve?.escort?.filter((_,i)=>!enemies[i] || !removed(enemies[i]));
     let cleared = false, remaining = null;
     if (room && lid) {
       const path = `oddCampaigns/${cid}/delves/${lid}`;
@@ -295,6 +298,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       remaining = left;
       if (doc && (cleared || left > 0)) tx.set(path, clean({ ...doc,
         ...(prisoners.length ? {prisoners:{...doc.prisoners,[room]:[...(doc.prisoners?.[room] ?? []),...prisoners]}} : {}),
+        ...(header.delve.escort ? {escorts:{...doc.escorts,[room]:survivingEscort(enemies,removed)}} : {}),
         wounds:{...doc.wounds,[room]:defendRoom(doc,room,enemies,removed).slice(0,left)},
         opposition: { ...doc.opposition, [room]: Math.max(doc.opposition?.[room] ?? 1, rules.encounterOpposition(monsters)) },
         cleared: { ...doc.cleared, [room]: cleared }, numbers: { ...doc.numbers, [room]: left }, updatedAt: now() }));
@@ -311,7 +315,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         if(h.returning) delete roam[h.returning];
         if(number && (h.returning || party.some(f=>f.escapeAt))){
           const wounds=defendRoom({wounds:{band:old?.wounds??[]}},"band",enemies,removed);
-          roam[h.origin]={fid,number,wounds,kind:h.kind,monsterKey:h.monsterKey,...(h.heads?{heads:h.heads}:{})};
+          roam[h.origin]={fid,number,wounds,...(h.escort?{escort:survivingEscort(enemies,removed)}:{}),kind:h.kind,monsterKey:h.monsterKey,...(h.heads?{heads:h.heads}:{})};
         }
         tx.set(path,clean({...doc,roam,updatedAt:now()}));
       }

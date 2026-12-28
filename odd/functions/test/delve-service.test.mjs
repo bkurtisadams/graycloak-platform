@@ -1350,3 +1350,90 @@ test("M2 · a wandering hydra retains the table roll on the way into battle",asy
   const st=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",r.fid).state));
   assert.equal(st.figures.find(f=>f.side==="B").hp,42);
 });
+
+async function m3Encounter(index,apprentices=1,guards=1){
+  const level=LEVEL();
+  level.level=3;
+  const g=await game({level}),id=await g.make("bob","Brom");
+  await down(g,id);
+  g.setDice(6,990000,Math.floor((index-.5)*1000000/12),apprentices,guards,...Array(guards).fill(2),6,6,900000,900000);
+  const met=await g.call("bob",{op:"delveEnd",id});
+  const enc=met.delve.parties[0].meeting;
+  const r=await g.call("bob",{op:"delveStand",id});
+  assert.ok(r.fid,r.text);
+  const p=fightPaths("c1",r.fid);
+  const st=rules.fightStore.fromStored(g.store.docs.get(p.state));
+  return {g,id,p,st,enc,fid:r.fid};
+}
+
+test("M3 · Wizards and Evil High Priests bring their own apprentices and level 4–6 guards",async()=>{
+  for(const [index,n,m,cls,level] of [[10,4,6,"magic-user",7],[11,1,1,"cleric",4]]){
+    const {st,enc}=await m3Encounter(index,n,m);
+    assert.equal(enc.number,1+n+m);
+    assert.equal(enc.escort.filter(x=>x.role==="guard" && x.level===5).length,m);
+    assert.equal(enc.escort.filter(x=>x.role==="apprentice" && x.cls===cls && x.level===level).length,n);
+    const foes=st.figures.filter(x=>x.side==="B");
+    assert.equal(foes.length,enc.number);
+    for(const f of foes){
+      assert.equal(st.control[f.id],"game");
+      assert.equal(!!f.hostileCaster,f.cls!== "fighter");
+      if(f.hostileCaster)assert.ok(f.remembered.length);
+    }
+  }
+});
+
+test("M3 · automatic orders cast through the missile step, spend a spell and protect allies",async()=>{
+  for(const [index,spell] of [[10,"sleep"],[11,"holdPerson"]]){
+    const {st}=await m3Encounter(index);
+    const f=st.figures.find(x=>x.escortRole==="leader"),pc=st.figures.find(x=>x.side==="A");
+    st.figures=[f,pc];
+    st.walls=st.walls.map(row=>row.map(()=>false));
+    Object.assign(f,{x:3,y:5,moved:0,charging:false});
+    Object.assign(pc,{x:18,y:5,action:"hold"});
+    const before=f.remembered.length;
+    rules.behaviour.behave(st,"B");
+    assert.equal(f.action,"cast:"+spell);
+    const r=rules.missileStep.resolveMissileStep(st,()=>0.01);
+    assert.ok(r.hits.some(x=>x.extra?.startsWith("cast ")));
+    assert.equal(f.remembered.length,before-1);
+    assert.equal(pc.status,index===10?"asleep":"held");
+    pc.status=null;
+    f.moved=1;
+    assert.equal(rules.behaviour.hostileOrder(st,f),null);
+    f.moved=0;
+    if(index===10){
+      const ally={...f,id:90,x:18,y:6,hostileCaster:false};
+      st.figures.push(ally);
+      f.remembered=["fireBall","sleep"];
+      assert.equal(rules.behaviour.hostileOrder(st,f),null);
+      st.figures.pop();
+      f.remembered=["fireBall"];
+      assert.equal(rules.behaviour.hostileOrder(st,f).action,"cast:fireBall");
+      st.figures.push(ally);
+      rules.behaviour.refreshHostileOrders(st);
+      assert.equal(f.action,"melee");
+    }
+  }
+});
+
+test("M3 · retreat keeps escort casualties, wounds and spent spells on the wandering band",async()=>{
+  const {g,id,st,p,fid}=await m3Encounter(10);
+  const leader=st.figures.find(f=>f.escortRole==="leader");
+  leader.hp--; leader.slotsLeft[0]--; leader.remembered.shift();
+  st.figures.find(f=>f.escortRole==="guard").hp=0;
+  Object.assign(st.figures.find(f=>f.side==="A"),{status:"withdrew",escapeAt:{x:2,y:1}});
+  Object.assign(st,{phase:"over",winner:"escape"});
+  g.store.docs.set(p.state,rules.fightStore.toStored(st));
+  const done=await g.fights.act({uid:"bob",data:{cid:"c1",fid,rev:g.store.docs.get(p.fight).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
+  assert.ok(done.ok,done.error);
+  await g.call("bob",{op:"delveMove",id,to:{x:1,y:1}});
+  assert.deepEqual(g.ch(id).encounter.escort.map(x=>x.role),["leader","apprentice"]);
+  g.setDice(...Array(100).fill(4));
+  const fight=await g.call("bob",{op:"delveStand",id});
+  assert.ok(fight.fid,fight.text);
+  const again=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",fight.fid).state));
+  const saved=again.figures.find(f=>f.escortRole==="leader");
+  assert.deepEqual(saved.remembered,leader.remembered);
+  assert.equal(saved.hp,leader.hp);
+  assert.deepEqual(saved.slotsLeft,leader.slotsLeft);
+});

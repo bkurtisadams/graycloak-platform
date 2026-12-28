@@ -312,6 +312,29 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       return Number.isInteger(monster.heads) && monster.heads>=range[0] && monster.heads<=range[1]
         ? monster.heads : range[0]===5 ? 6 : range[0];
     };
+    // Book III, p.11. Roll once when the group is encountered. The roster
+    // stays in deployment order so casualties and reserves keep their roles.
+    const escort = (monster,man) => {
+      const row=rowOf(monster.name);
+      if(!man || !row?.retinue) return null;
+      const wizard=man.cls==="magic-user";
+      const apprentices=rollDie(4), guards=d6();
+      return [
+        {...man,name:wizard?"Wizard":"Evil High Priest",role:"leader"},
+        ...Array.from({length:guards},(_,i)=>({cls:"fighter",level:3+rollDie(3),role:"guard",name:"Bodyguard "+(i+1)})),
+        ...Array.from({length:apprentices},(_,i)=>({
+          ...rowOf(wizard?"Enchanters":"Evil Priests").npc,role:"apprentice",
+          name:(wizard?"Enchanter ":"Evil Priest ")+(i+1)
+        }))
+      ];
+    };
+    const prepare = (spec) => {
+      const slots=rules.slotsFor(spec.cls,spec.level);
+      const picks=spec.cls==="cleric" ? [["protectionEvil"],["holdPerson"]]
+        : [["sleep","protectionEvil"],[],["fireBall","holdPerson","lightningBolt"]];
+      return picks.flatMap((list,i)=>list.length ? Array.from({length:slots[i]??0},(_,j)=>list[j%list.length]) : []);
+    };
+    const groupName = (kind,band) => band ? oneOf(kind)+"’s "+(band.some(x=>x.role==="leader")?"company":"surviving escort") : kind;
     /** A meeting: who is surprised, how far off, how many. */
     const meet = (state, monster, source, room = null) => {
       const m = monsterOf(monster), key = room ? room.id : null;
@@ -319,10 +342,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       // A room belongs to the shared level. Never scale survivors or reroll
       // an established population when a different party enters.
       const saved=key ? doc.numbers[key] : null;
-      const number = source==="returning" ? monster.number : saved ?? (man ? 1 : D.dungeonNumber({
+      const band=source==="returning" ? monster.escort : key && doc.escorts?.[key] ||
+        (saved==null ? escort(monster,man) : null);
+      if(key && band) (doc.escorts??={})[key]=band;
+      const number = band?.length ?? (source==="returning" ? monster.number : saved ?? (man ? 1 : D.dungeonNumber({
         key:m?.key ?? monster.key ?? (monster.name==="Thouls" ? "thoul" : null),
         table:monster.table, depth:L.level, mode, hd:m?.hd?.count ?? 1, partySize:pt.members.length
-      },rollDie));
+      },rollDie)));
       if (key) doc.numbers[key] = number;
       // Kurt (25 Nov 2026), Book III's "this will disallow them rapid reaction": those who forced the door get nothing from
       // surprise. What is behind it can still be surprised (coming through a door), and the rest of the party gains by it;
@@ -331,9 +357,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const forcers = (state.forcers ?? []).filter((id) => pt.members.some((c) => c.id === id)), wasted = rolled === "monsters" && forcers.length > 0 && forcers.length >= pt.members.length;
       const surprise = wasted ? null : rolled;
       const sight = U.sightingFeet(rng, surprise === "party"), feetOff = room ? Math.min(sight, Math.max(room.w, room.h) * 10) : sight;
-      const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, ...(m?.key==="hydra"?{heads:headsOf(monster)}:{}), monsterKey: m?.key ?? monster.key ?? null, number, max: number, feet: feetOff, yards: null, surprise,
+      const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, ...(band?{escort:band}:{}), ...(m?.key==="hydra"?{heads:headsOf(monster)}:{}), monsterKey: m?.key ?? monster.key ?? null, number, max: number, feet: feetOff, yards: null, surprise,
         forcers: forcers.length ? forcers : null, room: key, turn: state.turn, monsterMove: m?.move?.ground ?? (man && man.cls !== "magic-user" ? 6 : 12), partyMove: rate, where: L.name, day: camp.day ?? 1, choice: null, outcome: null, log: [] });
-      say(`${L.name}, turn ${state.turn}: ${who} ${source === "room" ? "came upon" : "met wandering"} ${monster.name} (${number}) at ${feetOff} feet. ${surprise === "party" ? "The party is surprised." : surprise === "monsters" ? "The party surprised them." : wasted ? "They were surprised, but the party was at the door and could not use it." : "Neither side is surprised."}`, null, "meeting");
+      say(`${L.name}, turn ${state.turn}: ${who} ${source === "room" ? "came upon" : "met wandering"} ${groupName(monster.name,band)} (${number}) at ${feetOff} feet. ${surprise === "party" ? "The party is surprised." : surprise === "monsters" ? "The party surprised them." : wasted ? "They were surprised, but the party was at the door and could not use it." : "Neither side is surprised."}`, null, "meeting");
       return e;
     };
     /** The meeting comes to blows: the game opens the fight on this part of the level. Returns its id, or null where it can't (no stats). */
@@ -344,9 +370,10 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     const toBlows = (state, e) => {
       const m = monsterOf({ key: e.monsterKey, name: e.kind }), n = Math.max(0, Math.min(40, Math.trunc(Number(e.number)) || 0));
       const fighters = marching(pt.members).filter((c) => (c.hp ?? 1) > 0);
-      // v1.581.00: a man of a class and level fights as a character of that class; casters use their class weapons until spell automation
-      const man = m ? null : npcOf({ name: e.kind }), caster = man?.cls === "magic-user";
-      const men2 = man && W.classedNpc ? Array.from({ length: n }, (_, i) => W.classedNpc(man, { roll: rollDie, hitDiceFor: rules.hitDiceFor, name: n > 1 ? `${oneOf(e.kind)} ${i + 1}` : oneOf(e.kind) })) : [];
+      // v1.581.00: a man of a class and level fights as a character of that class; casters also use their prepared combat spells
+      const man = m ? null : npcOf({ name: e.kind });
+      const specs=man ? e.escort ?? Array.from({length:n},(_,i)=>({...man,name:n>1 ? oneOf(e.kind)+" "+(i+1) : oneOf(e.kind)})) : [];
+      const men2=specs.map(spec=>W.classedNpc(spec,{roll:rollDie,hitDiceFor:rules.hitDiceFor,name:spec.name}));
       why = !openFightIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
       if (why) return null;
       // his hired men (v1.575.00) stand behind the characters, each a normal man in his type's kit, moved by his master's player
@@ -360,10 +387,20 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         footprint=D.CELLS_PER_SQUARE;
         lay=layout(footprint);
       }
+      if(e.escort){
+        // Assign guards the closest legal cells without changing roster
+        // indices, which also link the survivors to their saved wounds.
+        const distance=p=>Math.min(...lay.party.filter(Boolean).map(a=>Math.hypot(a.x-p.x,a.y-p.y)));
+        const cells=lay.monsters.filter(Boolean).sort((a,b)=>distance(a)-distance(b));
+        const placed=specs.slice(0,cells.length);
+        lay.monsters=placed.map(spec=>spec.role==="guard" ? cells.shift() : cells.pop());
+      }
       const figures = []; let id = 1;
       fighters.forEach((c, i) => { const at = lay.party[i], f = roster.toFigure(c, { id: id++, side: "A" }); figures.push({ ...f, ...(at ? { x: at.x, y: at.y, facing: at.facing, placed: true } : { placed: false }) }); });
       men.forEach(({ rec, by }, i) => { const at = lay.party[fighters.length + i], f = roster.toFigure(rec, { id: id++, side: "A" }); figures.push({ ...f, hpSet: false, hiredBy: by.id, troop: rec.troop, ...(at ? { x: at.x, y: at.y, facing: at.facing, placed: true } : { placed: false }) }); });
-      if (!m) lay.monsters.forEach((at, i) => { if (at) { const f = roster.toFigure(men2[i], { id: id++, side: "B" }); figures.push({ ...f, charId: null, npc: true, magic: men2[i].magic, x: at.x, y: at.y, facing: at.facing, placed: true }); } });
+      if (!m) lay.monsters.forEach((at, i) => { if (at) { const f = roster.toFigure(men2[i], { id: id++, side: "B" }); figures.push({ ...f, charId: null, npc: true, magic: men2[i].magic,
+        ...(specs[i].role ? {escortRole:specs[i].role} : {}),
+        ...(specs[i].cls==="fighter" ? {} : {hostileCaster:true,remembered:prepare(specs[i])}), x: at.x, y: at.y, facing: at.facing, placed: true }); } });
       else lay.monsters.forEach((at, i) => {
         if(!at) return;
         const heads=m.key==="hydra" ? headsOf(e) : null;
@@ -377,7 +414,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         restoreDefenders({wounds:{band:old.wounds}},"band",figures);
       }
       const stood = figures.filter((f) => f.side === "B").length, left = fighters.filter((_, i) => !lay.party[i]).map((c) => c.name), back = men.filter((_, i) => !lay.party[fighters.length + i]).length;
-      crowd = `${stood < n ? ` Only ${stood} of the ${n} ${e.kind} have room to come at the party; the other ${n - stood} hang back, and the referee may bring them on.` : ""}${left.length ? ` ${left.join(", ")} had no room to stand and must be placed.` : ""}${back ? ` ${back} of the ${men.length} men-at-arms had no room to stand and wait to be placed.` : ""}`;
+      crowd = `${stood < n ? ` Only ${stood} of the ${n} in the ${groupName(e.kind,e.escort)} have room to come at the party; the other ${n - stood} hang back, and the referee may bring them on.` : ""}${left.length ? ` ${left.join(", ")} had no room to stand and must be placed.` : ""}${back ? ` ${back} of the ${men.length} men-at-arms had no room to stand and wait to be placed.` : ""}`;
       const ownerByCharacter = new Map(fighters.map((c) => [c.id, c.owner]));
       const control = Object.fromEntries(figures.map((f) => {
         if (f.side === "B") return [f.id, "game"];
@@ -385,12 +422,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         return [f.id, owner && !isReferee(camp, owner) ? owner : "referee"];
       }));
       const fid = `delve-${now().toString(36)}-${rollDie(1000000).toString(36)}`;
-      const r = openFightIn(tx, { cid, fid, title: `${e.kind} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, room: e.room ?? null, ...(e.room?{}:{origin:D.key(state.x,state.y),
+      const r = openFightIn(tx, { cid, fid, title: `${groupName(e.kind,e.escort)} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, ...(e.escort?{escort:e.escort}:{}), room: e.room ?? null, ...(e.room?{}:{origin:D.key(state.x,state.y),
           returning:e.returning??null, kind:e.kind, monsterKey:m?.key??e.monsterKey??null, ...(m?.key==="hydra"?{heads:headsOf(e)}:{}), number:n }) } },
         state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
       if (!r.ok) { why = r.error ?? "the fight couldn't be opened"; return null; }
       tx.set(`oddCampaigns/${cid}`, clean({ ...camp, live: { fid, at: now() } }));
-      if(caster) say(e.kind+" fight with daggers. Automated spellcasting is unavailable.",null,"meeting");
       const armed = figures.filter((f) => f.npc && f.magic?.length);
       if (armed.length) say(`${armed.map((f) => `${f.name} (${roster.CLASS_LABEL?.[f.cls] ?? f.cls} ${f.level}) has magic: ${f.magic.join(", ")}`).join("; ")}. Book II's 5% a level; which item, and what it does in the fight, is the referee's to apply.`, [], "ruling");
       return fid;
@@ -408,12 +444,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const every = (patch) => setParty(pt, st, (m) => patch(m));
       if (op === "delveAdjust") {
         if (!ref) return refuse("forbidden", "the number is the referee's option");
+        if(enc.escort) return refuse("bad-request","This escort has a fixed roster.");
         const number = Math.max(0, Math.min(500, Math.trunc(Number(data.number)) || 0));
         if (enc.room) doc.numbers[enc.room] = number;
         const adjusted = { ...enc, number, adjusted: true };
         adjusted.terms = passageTerms(adjusted,pt.leader,now());
         every(() => ({ encounter: adjusted })); save();
-        say(`The referee makes it ${number} ${enc.kind}.`, [], "ruling");
+        say(`The referee makes it ${number} ${groupName(enc.kind,enc.escort)}.`, [], "ruling");
         return done({ number });
       }
       if (op === "delveResolve") {
@@ -421,7 +458,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         if (enc.returning && data.cleared && doc.roam?.[enc.returning]?.fid===enc.bandId) delete doc.roam[enc.returning];
         if (enc.room && data.cleared) doc.cleared[enc.room] = true;
         every(() => ({ encounter: null, lastEncounter: { ...enc, outcome: enc.outcome ?? "passed" } })); save();
-        say(data.cleared ? `The ${enc.kind} are dealt with.` : `The referee let ${who} go on.`, [], "ruling");
+        say(data.cleared ? `The ${groupName(enc.kind,enc.escort)} are dealt with.` : `The referee let ${who} go on.`, [], "ruling");
         return done();
       }
       if (!walks) return refuse("forbidden", "the party's leader answers for it");
@@ -442,7 +479,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         const fid = toBlows(st, enc);
         every(() => ({ encounter: { ...enc, choice: "stand", outcome: "stand", fid, waits: fid ? null : why } }));
         // stood again with the fight still unopened for the same reason: nothing new to tell
-        if (fid || enc.choice !== "stand" || enc.waits !== why) say(`${who} stand${solo} to meet the ${enc.kind}. ${fid ? `The fight is on.${crowd}` : waits()}`, null, "meeting");
+        if (fid || enc.choice !== "stand" || enc.waits !== why) say(`${who} stand${solo} to meet the ${groupName(enc.kind,enc.escort)}. ${fid ? `The fight is on.${crowd}` : waits()}`, null, "meeting");
         return done({ outcome: "stand", fid, text: fid ? "The fight is on." : waits() });
       }
       if (op === "delveParley") {
@@ -454,26 +491,26 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         if (r.result === ER.NEGATIVE) {
           const fid = toBlows(st, enc);
           every(() => ({ encounter: { ...enc, choice: "parley", outcome: fid ? "attacked" : "parley", reaction, fid } }));
-          say(`${who} hail${solo} the ${enc.kind}. Reaction ${text}. ${fid ? `They attack: the fight is on.${crowd}` : waits()}`, null, "meeting");
+          say(`${who} hail${solo} the ${groupName(enc.kind,enc.escort)}. Reaction ${text}. ${fid ? `They attack: the fight is on.${crowd}` : waits()}`, null, "meeting");
           return done({ outcome: fid ? "attacked" : "parley", reaction: r.result, text: `${text}. They attack.`, fid });
         }
         if (r.result === ER.POSITIVE) {
           if (enc.room) { doc.peace = { ...(doc.peace ?? {}), [enc.room]: true }; save(); }
           every(() => ({ encounter: null, lastEncounter: { ...enc, choice: "parley", outcome: "friendly", reaction } }));
-          say(`${who} hail${solo} the ${enc.kind}. Reaction ${text}. They let the party be.`, null, "meeting");
+          say(`${who} hail${solo} the ${groupName(enc.kind,enc.escort)}. Reaction ${text}. They let the party be.`, null, "meeting");
           return done({ outcome: "friendly", reaction: r.result, text: `${text}. They let the party be.` });
         }
         const wary = { ...enc, parleyed: true, reaction };
         wary.terms = passageTerms(wary,pt.leader,now());
         every(() => ({ encounter: wary }));
-        say(`${who} hail${solo} the ${enc.kind}. Reaction ${text}. They stand wary.${wary.terms ? " They will accept "+wary.terms.gp+" gp for passage." : ""}`, null, "meeting");
+        say(`${who} hail${solo} the ${groupName(enc.kind,enc.escort)}. Reaction ${text}. They stand wary.${wary.terms ? " They will accept "+wary.terms.gp+" gp for passage." : ""}`, null, "meeting");
         return done({ outcome: "wary", reaction: r.result, text: `${text}. They stand wary.` });
       }
       // evade: Book III, Avoiding Monsters
       if (!U.mayAvoid({ monstersSurprisedParty: enc.surprise === "party", feet: enc.feet ?? Infinity, monstersSurprised: enc.surprise === "monsters" })) {
         const fid = toBlows(st, enc);
         every(() => ({ encounter: { ...enc, choice: "evade", outcome: "caught", fid, log: [`Surprised within ${U.NO_AVOID_FEET} feet: no getting away.`] } }));
-        say(`${who} ${solo ? "was" : "were"} surprised within ${U.NO_AVOID_FEET} feet of the ${enc.kind}: there is no getting away. ${fid ? `The fight is on.${crowd}` : waits()}`, null, "meeting");
+        say(`${who} ${solo ? "was" : "were"} surprised within ${U.NO_AVOID_FEET} feet of the ${groupName(enc.kind,enc.escort)}: there is no getting away. ${fid ? `The fight is on.${crowd}` : waits()}`, null, "meeting");
         return done({ outcome: "caught", fid });
       }
       const stairRun=data.viaStairs===true;
@@ -489,12 +526,12 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const next = { ...st, x: f.end.x, y: f.end.y, turn: st.turn + 1, spent: 0, sinceRest: st.sinceRest + 1, fled: true, rested: 0, viaDoor: false, trail: [...st.trail.slice(0, Math.max(0, cut)), [f.end.x, f.end.y]].slice(-TRAIL) };
       const fid = caught ? toBlows(next, { ...enc, feet: 10, room: null }) : null;
       setParty(pt, next, () => (caught ? { encounter: { ...enc, choice: "evade", outcome: "caught", feet: 10, fid, log: lines } } : { encounter: null, lastEncounter: { ...enc, choice: "evade", outcome: "escaped", log: lines } }));
-      say(`${who} ran from the ${enc.kind}${f.route.length ? ", "+f.route.length*10+" feet back the way they came" : stairRun ? " at the stairs" : ""}. ${lines.join(" ")}${caught ? (fid ? ` Caught: the fight is on.${crowd}` : ` Caught. ${waits()}`) : " They got away; the next rest is doubled."}`, null, "meeting");
+      say(`${who} ran from the ${groupName(enc.kind,enc.escort)}${f.route.length ? ", "+f.route.length*10+" feet back the way they came" : stairRun ? " at the stairs" : ""}. ${lines.join(" ")}${caught ? (fid ? ` Caught: the fight is on.${crowd}` : ` Caught. ${waits()}`) : " They got away; the next rest is doubled."}`, null, "meeting");
       return done({ outcome: caught ? "caught" : "escaped", log: lines, fid });
     }
 
     if (!walks) return refuse("forbidden", "the party's leader walks it; take your own out of the party to go your own way");
-    if (enc) return refuse("bad-request", `the ${enc.kind} must be answered first`);
+    if (enc) return refuse("bad-request", `the ${groupName(enc.kind,enc.escort)} must be answered first`);
     const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled });
 
     if (op === "delveTake") {
@@ -637,7 +674,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         if (mon && !doc.cleared[room.id] && !doc.peace?.[room.id]) { met = meet(next, mon, "room", room); stop = true; }
         const location=D.key(c.x,c.y), band=doc.roam?.[location];
         if(!met && band?.number>0) {
-          met={...meet(next,{name:band.kind,key:band.monsterKey,heads:band.heads,number:band.number},"returning"),
+          met={...meet(next,{name:band.kind,key:band.monsterKey,heads:band.heads,escort:band.escort,number:band.number},"returning"),
             returning:location,bandId:band.fid};
           stop=true;
         }
