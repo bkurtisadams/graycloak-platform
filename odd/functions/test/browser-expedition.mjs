@@ -38,7 +38,7 @@ function records(uid) {
     }),
   );
 }
-async function player(uid, width, height, inFight=true) {
+async function player(uid, width, height) {
   const page = await browser.newPage({
     viewport: { width, height },
     hasTouch: width < 500,
@@ -101,7 +101,7 @@ async function player(uid, width, height, inFight=true) {
     });
   });
   await page.goto("https://expedition.test/odd/combat-grid.html?c=" + cid);
-  if(inFight)await synced(page);
+  await synced(page);
   return page;
 }
 async function synced(page) {
@@ -528,33 +528,10 @@ try {
     null,
     { timeout: 3000 },
   );
-  if(scenario==="expedition"){
-    mark("G3 referee village excludes dungeon levels");
-    const gm=await player("ref",1280,800,false);
-    await gm.locator('[data-sbtab="scenes"]').click();
-    await gm.locator('[data-sc-place="Langstead"]').click();
-    await gm.locator(".vgscene").waitFor();
-    await gm.waitForFunction(()=>!document.querySelector("[data-sc-dungeon]"));
-    assert.equal(await gm.locator(".vgscene [data-ps-open]").count(),2);
-    await gm.locator("[data-sc-kingdom]").click();
-    await gm.locator("[data-sc-dungeon]").first().waitFor();
-    await gm.close();
-    pages.delete("ref");
-  }
   mark("settlement market and inn");
   await phone.locator("[data-action-scene=town][data-mode=wait]").waitFor();
   assert.equal(await phone.locator("#wLeaveScene.done").count(),0);
-  mark("G3 settlement preparation and private follower controls");
-  for (const page of [phone,desktop]) {
-    await page.locator("#prepareTrip").click();
-    const prep=page.locator("#expeditionPrep");
-    assert.match(await prep.innerText(),/turns of light/);
-    assert.equal(await prep.locator(".prep-row").count(),2);
-    assert.equal(await prep.locator("[data-prep=road]").count(),page===phone?0:1);
-    assert.ok(await prep.evaluate(el=>el.scrollWidth<=el.clientWidth));
-    if(page===desktop)await page.locator("#dlgClose").click();
-  }
-  await phone.locator("[data-prep=market]").click();
+  await phone.locator(".vg-dock [data-visit=market]").click();
   await phone.locator(".tr-panel [data-visit=inn]").click();
   await phone.locator("#innDays").fill("0");
   assert.ok(await phone.locator("#wRest").isDisabled());
@@ -666,8 +643,7 @@ try {
     assert.deepEqual(errors, []);
     console.log("PASS saved company reload and follower departs independently, reloads and rejoins on the road");
   } else {
-  await desktop.locator("#prepareTrip").click();
-  await desktop.locator("[data-prep=road]").click();
+  await desktop.locator("#wLeaveScene").click();
   await scene("wilderness","#wHexSvg");
   g.setDice(1,1);
   mark("wilderness negotiation");
