@@ -126,3 +126,27 @@ test("a referee controlling a party sees the same recovery suggestion as its lea
   assert.match(draw(false),/data-visit="inn" class="done"/);
   assert.equal(draw(false).match(/class="done"/g).length,1);
 });
+
+test("G3: partial torch bundles, same-pack oil and first-level spell slots",async()=>{
+  const {readiness}=await import("../village-ui.mjs");
+  const rs={sheetFor:m=>({slots:m.slots,remembered:[],move:9,weapon:"Dagger"})};
+  const a={id:"a",name:"Ada",hp:3,maxHp:4,abilities:{},slots:[1],items:[{key:"torches",qty:1,units:2},{key:"oil",qty:2}]};
+  const b={id:"b",name:"Brom",abilities:{},slots:[],items:[{key:"lantern",qty:1}]};
+  const r=readiness([a,b],{},rs);
+  assert.equal(r.torches,2);
+  assert.equal(r.oil,0);
+  assert.match(r.warnings.join(" "),/Ada · wounded, oil needs a lantern in this pack, prepare spells/);
+  assert.ok(!r.warnings.some(w=>w.includes("Brom")));
+  b.items.push({key:"oil",qty:1});
+  assert.equal(readiness([a,b],{},rs).oil,1);
+});
+
+test("G3: private packs are unknown and followers have no group departure button",async()=>{
+  const {readiness,preparationHtml}=await import("../village-ui.mjs");
+  const report=readiness([{id:"other",summaryOnly:true,name:"<Ann>"}],{},null);
+  assert.equal(report.unknown,1);
+  assert.doesNotMatch(report.warnings.join(" "),/No usable light|Less than/);
+  const html=preparationHtml(report,{walks:false},{},"Langstead",()=>false);
+  assert.doesNotMatch(html,/data-prep="road"|data-prep-sheet|<Ann>/);
+  assert.match(html,/&lt;Ann&gt;/);
+});

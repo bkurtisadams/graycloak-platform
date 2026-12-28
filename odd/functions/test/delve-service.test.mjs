@@ -36,9 +36,9 @@ const LEVEL = () => ({ id: "fosscraig-1", name: "Fosscraig · Level 1", place: "
   stairs: [{ x: 1, y: 1, dir: "up" }], traps: [{ x: 4, y: 3, roll: 8, text: "Pit, 10' deep" }],
   stock: { R1: { monster: null, treasure: null }, R2: { monster: { table: 1, name: "Goblins", key: "goblin" }, treasure: null } }, notes: {}, nextRoom: 3, undo: [] });
 
-async function game({ level = LEVEL() } = {}) {
+async function game({ level = LEVEL(), ambientLight=true } = {}) {
   const store = memoryStore();
-  store.docs.set("oddCampaigns/c1", { refereeUid: "kurt", referees: [], members: ["kurt", "bob", "ann"], people: { kurt: { name: "Kurt" }, bob: { name: "Bob" }, ann: { name: "Ann" } }, day: 1 });
+  store.docs.set("oddCampaigns/c1", { ambientLight, refereeUid: "kurt", referees: [], members: ["kurt", "bob", "ann"], people: { kurt: { name: "Kurt" }, bob: { name: "Bob" }, ann: { name: "Ann" } }, day: 1 });
   let n = 0, dice = [], i = 0;
   const rollDie = (sides) => { const v = dice[i++]; return v == null ? Math.min(3, sides) : Math.min(v, sides); };
   const roster = createCharacterService({ rules, store, now: () => 1000 + n, rollDie: () => 4, newId: () => `ch${++n}` });
@@ -1603,4 +1603,46 @@ test("M8 · patrol settings apply to new rolls, reports remain private and isola
   assert.deepEqual(reports[0].surpriseDice,[5,5]);
   assert.equal((await g.call("bob",get)).code,"forbidden");
   assert.deepEqual((await g.call("kurt",{...get,scope:"fosscraig-2"})).reports,[]);
+});
+
+test("G2: landing only, relight, cautious return without new mapping or search",async()=>{
+  const g=await game({ambientLight:false});
+  const id=await g.make("bob","Brom",{items:[{key:"torches",qty:1}]});
+  await down(g,id);
+  const act=(op,data={})=>g.call("bob",{op,id,...data});
+  const v=(await act("delve")).delve;
+  assert.equal(v.cells.join("").trim(),"r");
+  assert.equal(v.parties[0].dark,true);
+  for (const op of ["delveSearch","delveTake"]) assert.match((await act(op)).error,/Light/);
+  assert.equal((await act("delveMove",{to:{x:3,y:1}})).ok,false);
+  const lit=await act("delveLight",{source:"torch",expected:snapshot(v.parties[0])});
+  assert.equal(lit.delve.parties[0].dark,false);
+  const moved=await act("delveMove",{to:{x:4,y:1}});
+  const pt=moved.delve.parties[0];
+  const out=await act("delveLight",{source:"extinguish",started:g.ch(id).delveLight.started,expected:snapshot(pt)});
+  assert.equal(out.delve.parties[0].dark,true);
+  assert.equal((await act("delveMove",{to:{x:1,y:1},expected:snapshot(pt)})).code,"stale");
+  const back=await act("delveMove",{to:{x:1,y:1}});
+  assert.equal(back.moved,60);
+  assert.deepEqual(back.delve.cells,moved.delve.cells);
+  assert.equal((await act("delveLeave")).ok,true);
+});
+
+test("G2: one torch passes between controlled characters, expires, then search is blocked",async()=>{
+  const g=await game({ambientLight:false});
+  const id=await g.make("bob","Brom",{items:[{key:"torches",qty:1}]});
+  const target=await g.make("bob","Ada"), other=await g.make("ann","Tim");
+  const entry=await down(g,id,target,other);
+  const lit=await g.call("bob",{id,op:"delveLight",source:"torch",expected:snapshot(entry.delve.parties[0])});
+  const torch=g.ch(id).delveLight;
+  const cmd={op:"delveLight",source:"pass",id,target,started:torch.started,expected:snapshot(lit.delve.parties[0])};
+  assert.equal((await g.call("bob",{...cmd,target:other})).code,"forbidden");
+  assert.ok((await g.call("bob",cmd)).ok);
+  assert.equal(g.ch(id).delveLight,null);
+  assert.deepEqual(g.ch(target).delveLight,torch);
+  assert.equal((await g.call("bob",cmd)).code,"stale");
+  for(const op of ["delveEnd","delveEnd","delveRest","delveEnd","delveEnd","delveEnd"])
+    assert.ok((await g.call("bob",{op,id})).ok);
+  assert.equal(g.ch(target).delveLight,null);
+  assert.match((await g.call("bob",{op:"delveSearch",id})).error,/Light/);
 });

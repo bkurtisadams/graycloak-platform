@@ -1,4 +1,4 @@
-import {esc} from "./ui-text.mjs?v=1.1038.42";
+import {esc} from "./ui-text.mjs?v=1.1038.44";
 // Presentation only. The world service validates every action.
 export function roadBlocked(p) {
   if (p.encounter) return "Resolve the encounter before travelling.";
@@ -77,6 +77,7 @@ export function journeyGuide(p,controls,{gear,town,noRoute,busy}) {
 export function dungeonGuide(p,busy,fallback) {
   if(busy) return updating();
   if(!p || p.meeting || !p.walks) return cue("wait",fallback);
+  if(p.dark && !p.restDue) return cue("blocked",p.left<20?"Dark · End the turn or light a torch.":"Dark · Use Supplies for light or follow mapped paths at half speed.",p.left<20?"end":null);
   if(p.restDue) return cue("rest",fallback,p.spent?"end":"rest");
   if(!p.feet) return cue("blocked",fallback);
   const hint=delveHint(p,fallback);

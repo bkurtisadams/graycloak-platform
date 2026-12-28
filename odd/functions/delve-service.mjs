@@ -24,7 +24,7 @@ import { restoreDefenders } from "./aftermath.mjs";
 //   delveEvade | delveParley | delveStand {lid, id}   the party's answer to a meeting
 // Only the referee: delveAdjust {lid, id, number}; delveResolve {lid, id, cleared?}.
 // Rulings (Kurt, Nov 2026): rate × 20 feet a turn at the slowest member's rate, doubled in flight; the game maps for
-// the players; light is tracked voluntarily; the leader's player walks the party and the referee may.
+// the players; dark parties can retrace mapped ground; the leader's player walks the party and the referee may.
 // Pass 19 (Kurt: always, and the referee can step in): a meeting that comes to blows is opened by the game itself as
 // the campaign's live fight, on that part of the level (delve.fightSetup), the monsters run by the game. A stand,
 // a flight that is caught, and a hostile reaction all open it. Unknown custom records still need the referee.
@@ -85,6 +85,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     const byId = (id) => all.find((c) => c.id === id) ?? null;
     const put = (id, ch) => { const next = clean({ ...ch, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((c) => c.id === id); if (i >= 0) all[i] = next; };
     const save = () => tx.set(delvePath(cid, lid), clean({ ...doc, found: [...found], updatedAt: now() }));
+    const darkParty = pt => !camp.ambientLight && !pt.members.some(m=>m.delveLight?.remaining>0);
+    const landingOnly = (rows,x,y) => rows.map((row,i)=>i===y ? row.slice(0,x)+"1"+row.slice(x+1) : row);
     const rateOf = (pt) => D.partyRate(pt.members.map((m) => roster.sheetFor(m).move ?? 12));
     // Fuel belongs to its bearer. Regrouping and changing leaders never copy it.
     const setParty = (pt, st, extra = () => ({})) => {
@@ -93,6 +95,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         const next = { ...m, under: { ...st, lid }, ...extra(m) };
         if (elapsed > 0 && m.delveLight) {
           const remaining = m.delveLight.remaining - elapsed;
+          if (remaining<=0) say(m.name+"’s "+(m.delveLight.source??"light")+" goes out.",owners(pt.members),"travel");
           next.delveLight = remaining > 0 ? {...m.delveLight,remaining} : null;
         }
         put(m.id,next);
@@ -148,14 +151,15 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const parties = P.partiesOf(below(), cellKey).map((pt) => {
         const st = stateOf(pt), rate = rateOf(pt), feet = D.turnFeet(rate), within = ref || pt.members.some((m) => owns(m, uid));
         const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled }), enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;
-        const room = within && (L.barracks || L.warrens || L.ossuary) ? roomHere(st) : null;
+        const dark=darkParty(pt);
+        const room = within && !dark && (L.barracks || L.warrens || L.ossuary) ? roomHere(st) : null;
         return clean({ ...(room && L.ossuary ? {ossuary:ossuaryCard(room,doc,L.stock?.[room]?.treasure)} : {}),
-          ...(room && L.warrens ? {warrens:warrensCard(room,doc,L.stock?.[room]?.treasure)} : {}), ...(room && L.barracks ? {barracks:roomCard(room,doc.seals,L.stock?.[room]?.treasure)} : {}), ...(within ? recoveryView(pt,st) : {}), id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
+          ...(room && L.warrens ? {warrens:warrensCard(room,doc,L.stock?.[room]?.treasure)} : {}), ...(room && L.barracks ? {barracks:roomCard(room,doc.seals,L.stock?.[room]?.treasure)} : {}), ...(within && !dark ? recoveryView(pt,st) : {}), dark, stepCost:dark?20:10, id: pt.id, membership: membership(pt), at: { x: st.x, y: st.y }, day: Math.max(...pt.members.map((m) => Math.max(m.day ?? 1, camp.day ?? 1))), turn: st.turn, rate, feet, spent: st.spent, left: Math.max(0, feet - st.spent), quarter: quarterOf(feet), sinceRest: st.sinceRest,
           checkFaces:faces,restDue: rest.due, restTurns: rest.restTurns - (st.rested ?? 0), restIn: Math.max(0, 5 - st.sinceRest), walks: P.mayWalk(pt, uid, { referee: ref, owns }),
           level:info.level, nextLevel:DUNGEONS[info.below]?.level ?? null,
           canBacktrack: within && st.trail.some(([x,y])=>x!==st.x || y!==st.y),
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
-          doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
+          doors: D.doorsBeside(L, st.x, st.y).filter(c=>!dark || D.isSeen(doc.seen,c.x,c.y)).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
           meeting: enc ? (within ? enc : { kind: enc.kind }) : null, ...(ref ? { checks: st.checks } : {}),
           abreast:widthOf(pt), trail: (st.trail ?? []).slice(-12), leader: pt.leader.id,
           members: marching(pt.members).map((m, i) => ({ id: m.id, name: m.name ?? "", rank: Math.floor(i / widthOf(pt)), owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, mine: ref || owns(m, uid), ...(within ? supplies(m) : {}), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
@@ -206,7 +210,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const burden = pt.members.find(m => roster.sheetFor(m).move === 0);
       if (burden) return refuse("bad-request", burden.name + " is overloaded. Reduce the load before descending.");
       const at = D.entrance(L); if (!at) return refuse("bad-request", "the level has no stairs up");
-      doc.seen = D.reveal(L, doc.seen, at.x, at.y, found);
+      doc.seen = camp.ambientLight ? D.reveal(L, doc.seen, at.x, at.y, found) : landingOnly(doc.seen,at.x,at.y);
       const st = { lid, x: at.x, y: at.y, turn: 1, spent: 0, sinceRest: 0, rested: 0, fled: false, viaDoor: false, trail: [[at.x, at.y]], listened: [], checks: [] };
       // Book III, Time: a dungeon expedition is a week (the preparations and a day's descent). Kurt (25 Nov 2026): charged
       // on going down, and the one week covers every descent until the character next rests in town.
@@ -254,13 +258,14 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     const walks = P.mayWalk(pt, uid, { referee: ref, owns });
     const st = stateOf(pt), at = { x: st.x, y: st.y }, rate = rateOf(pt), feet = D.turnFeet(rate);
     const enc = pt.leader.encounter?.underground ? pt.leader.encounter : null;
+    const dark=darkParty(pt), stepCost=dark?20:D.SQUARE_FEET;
     const who = names(pt.members), solo = pt.members.length === 1 ? "s" : "";
 
     // New pages include what the caller saw. Reject stale commands within
     // the same transaction, even when two tabs both believed they could act.
     if ((walks || op==="delveLight") && data.expected) {
       const a=data.expected, order=marching(pt.members).map(m=>m.id);
-      if ((a.abreast!=null && a.abreast!==widthOf(pt)) || pt.id!==a.id || pt.leader.id!==a.leader || at.x!==a.x || at.y!==a.y || st.turn!==a.turn ||
+      if ((a.dark!=null && a.dark!==dark) || (a.abreast!=null && a.abreast!==widthOf(pt)) || pt.id!==a.id || pt.leader.id!==a.leader || at.x!==a.x || at.y!==a.y || st.turn!==a.turn ||
           st.spent!==a.spent || feet!==a.feet || !Array.isArray(a.order) ||
           order.length!==a.order.length || order.some((id,i)=>a.order[i]!==id))
         return refuse("stale","Party position, order or turn changed. Check the updated map.");
@@ -268,6 +273,26 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     if (op==="delveLight") {
       const bearer = byId(ids[0]);
       if (!ref && !owns(bearer,uid)) return refuse("forbidden","Choose your own character.");
+      if (data.source==="pass") {
+        const target=pt.members.find(m=>m.id===data.target);
+        if (!target || target.id===bearer.id || (!ref && !owns(target,uid)))
+          return refuse("forbidden","Choose another character you control in this party.");
+        if (!data.expected || enc || target.delveLight || bearer.delveLight?.source!=="torch" ||
+            data.started!==bearer.delveLight.started)
+          return refuse("stale","Check the current torch bearer first.");
+        setParty(pt,st,m=>m.id===bearer.id?{delveLight:null}:m.id===target.id?{delveLight:bearer.delveLight}:{});
+        const text=bearer.name+" passes the burning torch to "+target.name+".";
+        say(text,owners(pt.members),"travel");
+        return done({text});
+      }
+      if (data.source==="extinguish") {
+        if (!data.expected || enc || !bearer.delveLight || data.started!==bearer.delveLight.started)
+          return refuse("stale","Check the current light first.");
+        setParty(pt,st,m=>m.id===bearer.id?{delveLight:null}:{});
+        const text=bearer.name+" puts out the "+bearer.delveLight.source+".";
+        say(text,owners(pt.members),"travel");
+        return done({text});
+      }
       if (!data.expected || enc || pt.members.some(m=>m.delveLight))
         return refuse("stale","Check the party and its current light first.");
       const pack = supplies(bearer).pack;
@@ -285,7 +310,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       if (units>0) items.push({...it,qty:1,units});
       const remaining = torch?6:24;
       // Notify every owner through their own character subscription.
-      setParty(pt,st,m=>m.id===bearer.id?{items,delveLight:{source:data.source,remaining}}:{});
+      setParty(pt,st,m=>m.id===bearer.id?{items,delveLight:{source:data.source,remaining,started:now()}}:{});
+      doc.seen=D.reveal(L,doc.seen,at.x,at.y,found);
+      save();
       const text = bearer.name+" lights a "+data.source+" for "+remaining+" turns.";
       say(text,owners(pt.members),"travel");
       return done({text});
@@ -645,6 +672,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     if (enc) return refuse("bad-request", `the ${groupName(enc.kind,enc.escort)} must be answered first`);
     const rest = rules.restDue({ turnsSinceRest: st.sinceRest, fledOrPursuedSinceRest: st.fled });
 
+    if (dark && (["delveSearch","delveTake"].includes(op) || (op==="delveStairs" && data.dir==="down")))
+      return refuse("bad-request","Light a torch or lantern in Supplies first.");
     if (op === "delveTake") {
       if (rest.due || st.spent>0) return refuse("bad-request","Loading takes a full turn. Finish movement and any required rest first.");
       const stock = cache(st);
@@ -704,7 +733,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         return refuse("bad-request","The referee must clear the landing.");
       const {x,y}=landing;
       const explored={...blank(),...previous};
-      explored.seen=D.reveal(dest,explored.seen??D.blankSeen(dest),x,y,new Set(explored.found));
+      explored.seen=dark ? landingOnly(explored.seen??D.blankSeen(dest),x,y) : D.reveal(dest,explored.seen??D.blankSeen(dest),x,y,new Set(explored.found));
       const next={...st,lid:target,x,y,returns,spent:st.spent+D.SQUARE_FEET,
         trail:[[x,y]],listened:[],viaDoor:false,forced:null,forcers:null};
       if(!existing)tx.set(mapPath,clean(dest));
@@ -761,19 +790,19 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const path = D.pathTo(L, doc.seen, found, at, to);
       if (data.route && (!path || !Array.isArray(data.route) || path.length!==data.route.length ||
           path.some((c,i)=>c.x!==data.route[i]?.x || c.y!==data.route[i]?.y) ||
-          path.length*D.SQUARE_FEET>feet-st.spent))
+          path.length*stepCost>feet-st.spent))
         return refuse("stale","That route has changed. Select a destination again.");
       if (!path || !path.length) return refuse("bad-request", "the party can't walk there from here");
-      if (feet - st.spent < D.SQUARE_FEET) return refuse("bad-request", "no movement left this turn: end the turn");
+      if (feet - st.spent < stepCost) return refuse("bad-request", "no movement left this turn: end the turn");
       const next = { ...st }, events = []; let met = null, here = at;
       for (const c of path) {
-        if (feet - next.spent < D.SQUARE_FEET) break;
+        if (feet - next.spent < stepCost) break;
         next.viaDoor = D.DOOR.has(D.cellAt(L, here.x, here.y));
         next.forcers = next.viaDoor && st.forced === D.key(here.x, here.y) ? st.forcers ?? [] : null; next.forced = null; // those who forced this door, for the meeting beyond it
-        next.x = c.x; next.y = c.y; next.spent += D.SQUARE_FEET; next.trail = [...next.trail, [c.x, c.y]].slice(-TRAIL); here = c;
-        doc.seen = D.reveal(L, doc.seen, c.x, c.y, found);
+        next.x = c.x; next.y = c.y; next.spent += stepCost; next.trail = [...next.trail, [c.x, c.y]].slice(-TRAIL); here = c;
+        if (!dark) doc.seen = D.reveal(L, doc.seen, c.x, c.y, found);
         let stop = false;
-        for (const s of D.secretsBeside(L, c.x, c.y, found)) {
+        if (!dark) for (const s of D.secretsBeside(L, c.x, c.y, found)) {
           const k = D.key(s.x, s.y); if (doc.passed.includes(k)) continue;
           doc.passed.push(k);
           const elf = pt.members.find((m) => String(m.race ?? "").toLowerCase() === "elf");
@@ -799,7 +828,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     if (op === "delveDoor") {
       if (rest.due) return refuse("bad-request","The party must rest before listening or forcing a door.");
       const door = D.doorsBeside(L, at.x, at.y).find((c) => c.x === Math.trunc(Number(data.at?.x)) && c.y === Math.trunc(Number(data.at?.y)));
-      if (!door) return refuse("bad-request", "no door there beside the party");
+      if (!door || (dark && !D.isSeen(doc.seen,door.x,door.y))) return refuse("bad-request", "no door there beside the party");
       const side = D.sideOf(at, door), k = D.key(door.x, door.y), { room } = D.beyondDoor(L, door, at);
       const mon = room && !doc.cleared[room.id] ? L.stock?.[room.id]?.monster : null, m = mon ? monsterOf(mon) : null;
       const quarter = quarterOf(feet), short = "not enough of the turn left for that (a quarter turn): end the turn";
@@ -824,8 +853,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         say(`${L.name}, turn ${st.turn}: ${text}`);
         return done({ open: false, text });
       }
-      doc.seen = D.reveal(L, doc.seen, door.x, door.y, found);
-      if (room) { const far = D.beyondDoor(L, door, at).far; doc.seen = D.reveal(L, doc.seen, far.x, far.y, found); } // the door open, the room beyond is seen
+      if (!dark) doc.seen = D.reveal(L, doc.seen, door.x, door.y, found);
+      if (!dark && room) { const far = D.beyondDoor(L, door, at).far; doc.seen = D.reveal(L, doc.seen, far.x, far.y, found); } // the door open, the room beyond is seen
       setParty(pt, { ...st, x: door.x, y: door.y, spent: st.spent + quarter, viaDoor: true, forced: k, forcers: forcers.map((c) => c.id), trail: [...st.trail, [door.x, door.y]].slice(-TRAIL) }); save();
       const text = `The ${side} door gives (${dice}).`;
       say(`${L.name}, turn ${st.turn}: ${text}`);

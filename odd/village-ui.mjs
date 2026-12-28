@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.42";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.44";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -203,6 +203,61 @@ export function tradePanelHtml(env, c, here, placeName) {
     <div class="note">Gems and jewellery sell at full value. Proceeds too heavy to carry go to the local inn strongbox. Magic items are neither bought nor sold.</div></section>`;
 }
 
+// Read the same marching roster as the town dock. Missing sheets are unknown,
+// never evidence that another player is out of supplies.
+export function readiness(group,travel,rs) {
+  let torches=0,oil=0,rations=0,soldiers=0,unknown=0;
+  const warnings=[];
+  if(travel?.overloaded) warnings.push(travel.overloaded+" is overloaded. Reduce the load before marching.");
+  if(travel?.mustRest) warnings.push("Rest is due before marching. Visit the inn.");
+  const rows=group.map(m=>{
+    const notes=[];
+    if(m.hp<m.maxHp) notes.push("wounded");
+    const hidden=m.summaryOnly || !Array.isArray(m.items) || !m.abilities || !rs;
+    let pace=null;
+    if(hidden) unknown++;
+    else {
+      const sheet=rs.sheetFor(m);
+      pace=sheet.move;
+      const count=(key,size=1)=>m.items.reduce((n,i)=>n+(i.key===key?i.qty*(i.units??size):0),0);
+      const fuel=count("oil"), flames=count("torches",6);
+      torches+=flames;
+      if(count("lantern")) oil+=fuel;
+      else if(fuel) notes.push("oil needs a lantern in this pack");
+      rations+=count("rations")+count("ironration");
+      soldiers+=M.countOf(m.troops??{});
+      if(!pace && !travel?.overloaded) notes.push("overloaded");
+      if(sheet.slots[0] && !sheet.remembered.length) notes.push(m.spellsSpent?"rest to prepare spells":"prepare spells");
+      if(!sheet.weapon && !sheet.missile) notes.push("no weapon readied");
+      if(sheet.missile && !sheet.arrows) notes.push("check ammunition");
+    }
+    if(notes.length) warnings.push(m.name+" · "+notes.join(", "));
+    return {id:m.id,name:m.name,hidden,pace,hp:m.hp,maxHp:m.maxHp};
+  });
+  if(!unknown && !torches && !oil) warnings.push("No usable light. Buy torches or pack a lantern and oil together.");
+  if(!unknown && rations<group.length) warnings.push("Less than a week of rations per character. Check the market.");
+  if(unknown) warnings.push("Some packs are private. Confirm supplies with their owners.");
+  if(group.length===1 && !soldiers) warnings.push("Travelling alone. Assemble a company or recruit at the inn.");
+  return {rows,torches,oil,rations,soldiers,unknown,warnings};
+}
+
+export function preparationHtml(report,travel,place,name,mayOpen) {
+  const {rows,warnings,torches,oil,rations,soldiers,unknown}=report;
+  const leader=rows.find(m=>m.id===travel?.id);
+  return `<section id="expeditionPrep">
+    <strong>${esc(name)} · ${rows.length} in formation · ${soldiers}${unknown?"+":""} soldiers</strong>
+    <div>${leader?esc(leader.name)+" leads · ":""}${travel?.abreast??3} abreast</div>
+    ${rows.map((m,i)=>`<div class="prep-row"><span>${i+1}. ${esc(m.name)} · ${m.hp==null?"HP unknown":esc(m.hp)+"/"+esc(m.maxHp)+" HP"} · ${m.hidden?"Private pack":esc(m.pace)+"″"}</span>
+      ${!m.hidden && mayOpen(m.id)?`<button data-prep-sheet="${esc(m.id)}">Sheet</button>`:""}</div>`).join("")}
+    <strong>${unknown?"Visible supplies":"Company supplies"}</strong>
+    <div>${torches} torches · ${oil} usable oil · ${6*torches+24*oil} turns of light · ${rations} weeks of rations</div>
+    ${warnings.length?`<ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join("")}</ul>`:"<b>Preparation checks passed</b>"}
+    <div class="prep-actions"><button data-prep="company">My company</button>${place.inn?'<button data-prep="inn">Inn</button>':""}${place.market?'<button data-prep="market">Market</button>':""}</div>
+    <div>${travel?.walks?(name==="Langstead"?"For Fosscraig, follow the northeast track. ":"")+"On the map, select a highlighted hex to preview travel. Camp when movement runs out.":"Follow the leader automatically. Use the town controls to stay or travel alone."}</div>
+    ${travel?.walks?'<button class="done" data-prep="road">Leave for the wilderness</button>':""}
+  </section>`;
+}
+
 /** The dock under the village (the mockup's): the company by rank, the hint, and the road out. */
 export function villageDockHtml(env, c, g, placeName) {
   const multi = g.length > 1, free = !env.busy && !env.view.at;
@@ -221,19 +276,28 @@ export function villageDockHtml(env, c, g, placeName) {
     : "";
   if (env.player || env.travel?.walks) {
     const guide=townGuide(env,c,!!fosscraigLead);
+    const checks=readiness(g,env.travel,env.rs);
     const visits = ["inn", "market"].filter(k => env.place?.[k]).map(k =>
       `<button type="button" data-visit="${k}" class="${guide.primary===k?"done":""}">${k === "inn" ? "Inn" : "Market"}</button>`).join("");
     const leader=env.travel?.members.find(m=>m.id===env.travel.id);
     const follows=leader && !env.travel.walks;
     return `<div class="ps-strip dv-dock vg-dock">${chips}${env.view.at ? "" :
       `<span class="dv-note">${actionGuide("town",guide,placeName+" · Day "+env.dayOf(c))}</span>
-      ${free ? `<span class="dv-acts action-options" role="group" aria-label="Town actions">${visits}${follows?'<button type="button" id="wStay">Stay in town</button>':""}<button type="button" class="${guide.primary==="leave"?"done":""}" id="wLeaveScene">${follows?"Leave party and travel alone":env.travel?.members.length>1?"Travel with party":"Leave by the road"}</button></span>` : ""}`}</div>`;
+      ${free ? `<span class="dv-acts action-options" role="group" aria-label="Town actions"><button type="button" id="prepareTrip">Prepare${checks.warnings.length?" · "+checks.warnings.length+" to review":""}</button>${visits}${follows?'<button type="button" id="wStay">Stay in town</button>':""}<button type="button" class="${guide.primary==="leave"?"done":""}" id="wLeaveScene">${follows?"Leave party and travel alone":env.travel?.members.length>1?"Travel with party":"Leave by the road"}</button></span>` : ""}`}</div>`;
   }
   return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${fosscraigLead}${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
 }
 
 /** The styles of the trade panel, the doors and the dock (the page adds them to its own). */
 export const VILLAGE_CSS = `
+#dlgWin:has(#expeditionPrep){width:min(460px,calc(100vw - 20px));max-height:calc(100dvh - 30px);z-index:65}
+#expeditionPrep{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;overflow-wrap:anywhere;line-height:1.3}
+#expeditionPrep .prep-row,#expeditionPrep .prep-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#expeditionPrep .prep-row{border-bottom:1px solid #acb4ba;padding-bottom:4px}
+#expeditionPrep ul{margin:0;padding:8px 8px 8px 25px;border-left:3px solid #bc852c;background:#bc852c15}
+#expeditionPrep button{min-height:40px}
+#expeditionPrep .prep-actions button{flex:1}
+
 /* the inn's panel (approved mockup 25 Nov 2026) */
 .lobbystage .inn-grid { display: flex; flex-wrap: wrap; gap: 12px; }
 .lobbystage .inn-box { flex: 1 1 300px; min-width: 0; border: 1px solid #b7c7d2; border-radius: 6px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }

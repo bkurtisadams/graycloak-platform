@@ -2,7 +2,7 @@ import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.42";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.44";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -10,7 +10,7 @@ export function boardFor(v) {
     new Set((v.found??[]).map(c=>dl.key(c.x,c.y)))];
 }
 export function snapshot(p) {
-  return {abreast:p.abreast,id:p.id,leader:p.leader,x:p.at.x,y:p.at.y,turn:p.turn,spent:p.spent,feet:p.feet,order:p.members.map(m=>m.id)};
+  return {...(p.dark!=null?{dark:p.dark}:{}),abreast:p.abreast,id:p.id,leader:p.leader,x:p.at.x,y:p.at.y,turn:p.turn,spent:p.spent,feet:p.feet,order:p.members.map(m=>m.id)};
 }
 export function guidance(p) {
   if (!p || p.meeting) return "";
@@ -24,7 +24,7 @@ export function guidance(p) {
 export function routeOn(board,p,to) {
   const path=dl.pathTo(...board,p.at,to);
   if (!path?.length) return null;
-  const cost=path.length*dl.SQUARE_FEET;
+  const cost=path.length*(p.stepCost??dl.SQUARE_FEET);
   return {path,cost,left:p.left-cost};
 }
 export function bindWalk(el,v,p,reach,ui,move) {
@@ -80,7 +80,7 @@ export function bindWalk(el,v,p,reach,ui,move) {
     svg.style.cursor=hit?"pointer":"";
     if (!hit) {hover=null;layer.replaceChildren();tip.hidden=true;return;}
     if (hover!==hit) {show(hit); hover=hit;}
-    tip.hidden=false;tip.textContent=hit.steps*10+" ft · "+(p.left-hit.steps*10)+" ft left";
+    tip.hidden=false;tip.textContent=hit.steps*(p.stepCost??10)+" ft · "+(p.left-hit.steps*(p.stepCost??10))+" ft left";
     const rect=stage.getBoundingClientRect();
     tip.style.left=Math.max(0,Math.min(rect.width-tip.offsetWidth-5,e.clientX-rect.left+12))+"px";
     tip.style.top=Math.max(0,Math.min(rect.height-tip.offsetHeight-5,e.clientY-rect.top+14))+"px";
@@ -89,7 +89,7 @@ export function bindWalk(el,v,p,reach,ui,move) {
   svg.addEventListener("click",e=>{
     if (ui.busy || p.meeting || e.target.closest("[data-dv-party]")) return;
     clear();
-    if (!p.walks || p.restDue || p.left<10) return message(guidance(p));
+    if (!p.walks || p.restDue || p.left<(p.stepCost??10)) return message(guidance(p));
     const gate=e.target.closest("[data-gate]")?.dataset.gate;
     const {x,y}=cellAt(svg,e), to={x,y};
     if (p.at.x===x && p.at.y===y) return;
@@ -115,11 +115,12 @@ export function stairsRoute(v,p) {
   const plan={...level,cells:level.cells.map(row=>row.replace(/[+o]/g,"."))};
   const paths=(v.stairs??[]).filter(s=>s.dir==="up" && dl.isSeen(seen,s.x,s.y))
     .map(s=>dl.pathTo(plan,seen,found,p.at,s)).filter(Boolean).sort((a,b)=>a.length-b.length);
+  if (p.dark && p.left<20 && !p.stairs) return {message:"End the turn to continue in darkness."};
   if (!paths.length) return {message:"No mapped route to stairs up."};
   const path=paths[0];
   if (!path.length) return {message:v.level>1?"Use Stairs up to return to Level "+(v.level-1)+".":"You are on the stairs. Choose Climb out to leave."};
   const door=path.findIndex(c=>dl.DOOR.has(dl.cellAt(level,c.x,c.y)));
-  const steps=Math.min(door<0?path.length:door,Math.floor(p.left/dl.SQUARE_FEET));
+  const steps=Math.min(door<0?path.length:door,Math.floor(p.left/(p.stepCost??dl.SQUARE_FEET)));
   const distance=path.length*dl.SQUARE_FEET+" ft to stairs";
   if (!p.walks || p.restDue || p.left<10) return {message:distance+" · "+guidance(p)};
   if (!steps) return {message:distance+" · Open the door to the "+dl.sideOf(p.at,path[0])+" first."};
@@ -130,20 +131,24 @@ export function stairsRoute(v,p) {
 export function lightStatus(p) {
   const lights=p.members.map(m=>m.pack?.light?.remaining??0);
   const turns=Math.max(...lights,0);
-  return turns ? (turns===1?"Last turn of light":"Light · "+turns+" turns") : "No tracked light";
+  return turns ? (turns===1?"Last turn of light":"Light · "+turns+" turns") : p.dark?"Dark · Light source":"No tracked light";
 }
 
 export function packPanel(p,esc) {
   const active=p.members.some(m=>m.pack?.light);
   return '<dialog class="delve-pack" aria-label="Expedition supplies"><form method="dialog"><button>Done</button></form>'+
     '<h3>Expedition supplies</h3><b>'+lightStatus(p)+'</b>'+
+    (p.dark?'<p role="alert"><b>Darkness</b> · Only mapped paths are available at half speed. Light a torch or lantern to search, recover treasure or descend.</p>':"")+
+    (!active && !p.members.some(m=>m.pack?.torches || (m.pack?.lanterns && m.pack?.oil))?'<p>No usable fuel. Follow Stairs ↑ to leave and resupply in town.</p>':"")+
     '<p>Light gives away your approach except through a door. A failed forcing attempt warns the room. Fuel burns before each turn’s encounter check, including searches and rests. Leaving ends the light.</p>'+
     p.members.map(m=>{
       const b=m.pack;
       if (!b) return "";
       const light=b.light?' · '+esc(b.light.source)+' · '+b.light.remaining+' turns left':'';
       const button=(source,label)=>'<button data-bearer="'+esc(m.id)+'" data-fuel="'+source+'">'+label+'</button>';
-      const actions=!active && m.mine ?
+      const pass=m.mine && b.light?.source==="torch" ? p.members.filter(t=>t.mine && t.id!==m.id && t.pack && !t.pack.light)
+        .map(t=>'<button data-bearer="'+esc(m.id)+'" data-fuel="pass" data-target="'+esc(t.id)+'">Pass torch to '+esc(t.name)+'</button>').join(""):"";
+      const actions=b.light && m.mine ? pass+button("extinguish","Put out · discard remaining fuel") : !active && m.mine ?
         (b.torches?button("torch","Use 1 torch · 6 turns"):"")+
         (b.lanterns && b.oil?button("lantern","Use 1 oil · 24 turns"):""):"";
       return '<section><b>'+esc(m.name)+'</b> · '+m.move+'″'+(m.move===p.rate?' · sets pace':'')+light+

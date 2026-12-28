@@ -1,3 +1,4 @@
+import {snapshot} from "../../../exploration-ui.mjs";
 // Stand-ins for Firebase transport, time and dice. Gameplay runs in the real
 // services. Only the level key is preloaded. Never prepopulate player state.
 import assert from "node:assert/strict";
@@ -215,7 +216,7 @@ export async function arrive({ multi, seed, defeat = false, torches = false }) {
     for (const [op, args] of [
       ["basics", { name: p === bob ? "Brom" : "Ada" }],
       ["buy", { key: "sword" }],
-      ...(torches ? [["buy",{key:"torches"}]] : []),
+      ["buy",{key:"torches"}],
       ["finish", {}],
     ])
       await ok(op, p.api.character(op, cid, { id: p.id, ...args }));
@@ -237,7 +238,9 @@ export async function arrive({ multi, seed, defeat = false, torches = false }) {
   for (const p of players) assert.equal(ch(p).where, "Fosscraig");
   g.setDice(1);
   await go("camp");
-  await go("delveEnter");
+  const entry=await go("delveEnter");
+  assert.equal(entry.delve.parties[0].dark,true);
+  await go("delveLight",{source:"torch",expected:snapshot(entry.delve.parties[0])});
   const walk = (x, y = 1) => go("delveMove", { to: { x, y } });
   await walk(4);
   await walk(7);

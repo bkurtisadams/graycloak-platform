@@ -179,7 +179,7 @@ export function arrangeDelve(el,p,below,activeId) {
   const waiting=p?.restDue && !p.spent && !p.meeting;
   top.classList.add("od-bar");
   top.querySelector(".dg-chip").innerHTML=p?`<b>Day ${p.day??"—"}</b><b>Turn ${p.turn}</b><span>${esc(below)}</span>
-    <strong class="${waiting?"od-rest":""}">${p.meeting?"Encounter":waiting?"Rest required":"Exploration"}</strong>`:"No party on this level";
+    <strong class="${waiting?"od-rest":""}">${p.meeting?"Encounter":waiting?"Rest required":p.dark?"Darkness":"Exploration"}</strong>`:"No party on this level";
   top.querySelector(".dg-pill").textContent="10 ft per square";
   top.querySelector(".dg-pill").title="Right-drag to pan · Wheel to zoom";
   root.prepend(top);
