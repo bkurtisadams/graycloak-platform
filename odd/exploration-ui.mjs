@@ -2,7 +2,7 @@ import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.33";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -10,7 +10,7 @@ export function boardFor(v) {
     new Set((v.found??[]).map(c=>dl.key(c.x,c.y)))];
 }
 export function snapshot(p) {
-  return {id:p.id,leader:p.leader,x:p.at.x,y:p.at.y,turn:p.turn,spent:p.spent,feet:p.feet,order:p.members.map(m=>m.id)};
+  return {abreast:p.abreast,id:p.id,leader:p.leader,x:p.at.x,y:p.at.y,turn:p.turn,spent:p.spent,feet:p.feet,order:p.members.map(m=>m.id)};
 }
 export function guidance(p) {
   if (!p || p.meeting) return "";

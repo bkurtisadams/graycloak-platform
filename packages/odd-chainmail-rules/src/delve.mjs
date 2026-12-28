@@ -153,7 +153,8 @@ export const FIGHT_W = 54, FIGHT_H = 30, CELLS_PER_SQUARE = 3; // the fight boar
  * wall), party: [{x, y, facing}], monsters: [{x, y, facing}], from (the monsters' square) }. `party` and `monsters`
  * list each figure's size in cells (1 for a man). A figure with no room left on the board is left out (null).
  */
-export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = new Set(), seen = null, party = [1], monsters = [1] }) {
+export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = new Set(), seen = null, party = [1], monsters = [1], abreast }) {
+  const width=[1,2,3].includes(abreast)?abreast:3;
   const inMeetRoom = (x, y) => !!room && x >= room.x && x < room.x + room.w && y >= room.y && y < room.y + room.h;
   const open = (x, y) => {
     const c = cellAt(L, x, y);
@@ -232,8 +233,8 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
     line.push(p);
   }
   const rankPos=(index)=>{
-    const rank=Math.floor(index/3), count=Math.min(3,party.length-3*rank);
-    const offset=count===2 ? (index%3===0?-1:1) : index%3-(count-1)/2;
+    const rank=Math.floor(index/width), count=Math.min(width,party.length-width*rank);
+    const offset=count===2 ? (index%width===0?-1:1) : index%width-(count-1)/2;
     const back=rank*2-1, segment=Math.min(Math.max(0,Math.floor((back-1)/3)),line.length-2);
     if(segment<0 && rank>1 || back>3*(line.length-1)+1) return null;
     const a=line[Math.max(0,segment)],b=line[segment+1];
@@ -243,7 +244,7 @@ export function fightSetup(L, { at, trail = [], feet = 60, room = null, found = 
     taken.add(key(x,y));
     return {x,y,facing:dir8(dx,dy)??0};
   };
-  const preferred=party.map((size,i)=>!room && size===1 ? rankPos(i) : null);
+  const preferred=party.map((size,i)=>(!room || abreast!=null) && size===1 ? rankPos(i) : null);
   const P=preferred.map((p,i)=>p??stand([party[i]],partySquares,from)[0]);
   const monSquares = order(fromMon, fromParty).filter((c) => (fromParty.get(key(c.x, c.y)) ?? 99) >= Math.min(2, fromParty.get(key(from.x, from.y)) ?? 2) || (c.x === from.x && c.y === from.y));
   const M = stand(monsters, monSquares, at);

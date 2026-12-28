@@ -1101,3 +1101,30 @@ test("cancel dungeon combat releases the party without applying results", async 
   }
   assert.equal(g.store.docs.get("oddCampaigns/c1").live,null);
 });
+
+test("P5 pairs keep the leader behind the two door forcers",async()=>{
+  const g=await game(), ids=[];
+  for(const n of ["Brom","Leal","Aeld","Wyn"])ids.push(await g.make("bob",n));
+  await down(g,...ids);
+  const id=ids[0],change={op:"delveMarch",id,order:[...ids].reverse(),abreast:2};
+  assert.equal((await g.call("bob",{...change,abreast:0})).ok,false);
+  const r=await g.call("bob",change),pt=r.delve.parties[0];
+  assert.deepEqual(pt.members.map(m=>m.rank),[0,0,1,1]);
+  assert.equal(pt.leader,id);
+  for(const x of [4,7])await g.call("bob",{op:"delveMove",id,to:{x,y:1}});
+  g.setDice(5,5,5);
+  const result=await g.call("bob",{op:"delveDoor",id,at:{x:8,y:1},act:"force"});
+  assert.match(result.text,/holds \(Wyn 5, Aeld 5\)/);
+});
+
+test("P5 ranked openings follow the trail in rooms and corridors without stacking",()=>{
+  const L=LEVEL();
+  for(const abreast of [1,2,3])for(const room of [null,L.rooms[1]]){
+    const grid=rules.delve.fightSetup(L,{at:{x:6,y:1},trail:[3,4,5,6].map(x=>({x,y:1})),room,
+      party:[1,1,1,1],monsters:[1],abreast});
+    const spots=[...grid.party,...grid.monsters];
+    assert.ok(spots.every(s=>s&&!grid.walls[s.y][s.x]));
+    assert.equal(new Set(spots.map(s=>[s.x,s.y].join())).size,spots.length);
+    assert.deepEqual(grid.party.map(s=>grid.party[0].x-s.x),[0,1,2,3].map(i=>Math.floor(i/abreast)*2));
+  }
+});

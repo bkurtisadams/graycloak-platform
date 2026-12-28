@@ -258,6 +258,14 @@ test("Book III's animals are the giant ones: Scorpions at Fosscraig are giant sc
   const g = game({ withFights: true }); const id = await brom(g); const ann = await brom(g, "bob", "Ann");
   assert.equal((await g.call("bob", { op: "party", ids: [id, ann] })).ok, true);
   const k = `oddCampaigns/c1/characters/${id}`, ch = () => g.store.docs.get(k);
+  const pt=(await g.call("bob",{op:"parties"})).parties.find(p=>p.id===id);
+  const change={op:"formation",id,order:[ann,id],abreast:1,membership:pt.membership};
+  assert.equal((await g.call("ann",change)).code,"forbidden");
+  assert.equal((await g.call("bob",{...change,abreast:4})).ok,false);
+  assert.equal((await g.call("bob",{...change,order:[ann,ann]})).ok,false);
+  const formed=await g.call("bob",change);
+  assert.ok(formed.ok,formed.error);
+  assert.equal((await g.call("bob",change)).code,"stale");
   // camp: encounter 6 · mountains d8=5 animals · d12=9 Scorpions · surprise 5,5 · sighting 1,2,3,4 · No. Appearing 1d4 = 2
   const r = (await walkDay(g, "bob", id, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 2])).c;
   assert.equal(r?.encounter?.kind, "Scorpions", r?.error);
@@ -265,6 +273,9 @@ test("Book III's animals are the giant ones: Scorpions at Fosscraig are giant sc
   const s = await g.call("bob", { op: "stand", id }); assert.equal(s.ok, true, s.error); assert.ok(s.fid, "the fight opens");
   const st = g.store.docs.get(`oddCampaigns/c1/fights/${s.fid}/server/state`), figs = st.state?.figures ?? st.figures;
   assert.deepEqual(figs.filter((f) => f.side === "B").map((f) => f.monsterKey), ["giant-scorpion", "giant-scorpion"]);
+  const ours=figs.filter(f=>f.side==="A");
+  assert.deepEqual(ours.map(f=>f.charId),[ann,id]);
+  assert.ok(ours[0].x>ours[1].x && ours[0].y===ours[1].y);
   assert.equal((st.state ?? st).outdoors, true, "an outdoor fight: no underworld pursuit leash");
   // a meeting left by v1.713 (no record, no number, the fight refused): stood again, it rolls the number and opens
   const g2 = game({ withFights: true }); const id2 = await brom(g2), k2 = `oddCampaigns/c1/characters/${id2}`;

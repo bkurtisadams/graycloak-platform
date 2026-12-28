@@ -71,7 +71,7 @@ export function countersSvg(parties, { sel = null, colourOf = () => DG.ink } = {
  * abreast in a ten-foot passage, the front rank at the head of the party's square and the rest trailing back along the
  * squares it last walked. [{ id, name, x, y }] in the map's units.
  */
-export function columnSpots(pt, abreast = 3) {
+export function columnSpots(pt, abreast = pt.abreast ?? 3) {
   const S = CELL, mid = (p) => ({ x: p[0] * S + S / 2, y: p[1] * S + S / 2 }), tr = (pt.trail ?? []).slice().reverse();
   const line = [mid([pt.at.x, pt.at.y])];
   if (tr[0] && tr[0][0] === pt.at.x && tr[0][1] === pt.at.y) for (let i = 1; i < tr.length; i++) { if (Math.abs(tr[i - 1][0] - tr[i][0]) + Math.abs(tr[i - 1][1] - tr[i][1]) !== 1) break; line.push(mid(tr[i])); }
@@ -84,7 +84,10 @@ export function columnSpots(pt, abreast = 3) {
     return { x: end.x + u.x * d, y: end.y + u.y * d, u };
   };
   const ranks = []; pt.members.forEach((m, i) => { (ranks[Math.floor(i / abreast)] ??= []).push(m); });
-  return ranks.flatMap((row, r) => { const p = along((r * 2 * S) / 3); return row.map((m, j) => { const off = ((j - (row.length - 1) / 2) * S) / 3; return { id: m.id, name: m.name, x: p.x + p.u.y * off, y: p.y - p.u.x * off }; }); });
+  // At stairs or after a short walk, compress the sketch onto known trail.
+  const available=(line.length-2)*S+2*S/3;
+  const stride=Math.min(2*S/3,available/Math.max(1,ranks.length-1));
+  return ranks.flatMap((row, r) => { const p = along(r*stride); return row.map((m, j) => { const off = ((j - (row.length - 1) / 2) * S) / 3; return { id: m.id, name: m.name, x: p.x + p.u.y * off, y: p.y - p.u.x * off }; }); });
 }
 /** The parties as their figures: a small token for each member, his player's colour and his initial; a gold ring marks the chosen party among several. */
 export function columnsSvg(parties, { detailed=false, activeId, gates=[], sel = null, colourOfMember = () => DG.ink } = {}) {

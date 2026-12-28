@@ -28,6 +28,6 @@ export function companyView({uid,all,owns,partyHolding,camp,saved}){
   const prior=(saved?.order??[]).filter(id=>ids.includes(id));
   const position=id=>members.find(m=>m.id===id)?.march??Infinity;
   const order=[...prior,...ids.filter(id=>!prior.includes(id)).sort((a,b)=>position(a)-position(b))];
-  return {members,ids,order,name:saved?.name??"",limit:limitOf(camp),
+  return {members,ids,order,abreast:saved?.abreast??3,name:saved?.name??"",limit:limitOf(camp),
     stamp:JSON.stringify([saved?.revision??0,limitOf(camp),members])};
 }

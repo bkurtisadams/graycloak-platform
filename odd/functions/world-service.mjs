@@ -49,7 +49,7 @@ import { nearby, bodyRows, transferPack } from "./aftermath.mjs";
 
 import { isReferee, campaignDay } from "./campaign-service.mjs";
 import { createDungeonOps, DUNGEONS, dungeonPath } from "./dungeon-service.mjs";
-import { createDelveOps } from "./delve-service.mjs";
+import { createDelveOps, marching, widthOf } from "./delve-service.mjs";
 
 import { account, ledger, validWage, DEFAULT_WAGE, newContract, MONTH } from "./contracts.mjs";
 import { makeBoard, boardView, makeRetainer } from "./recruitment.mjs";
@@ -68,7 +68,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.32.1";
+export const SERVER_BUILD = "v1.1038.33";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -217,14 +217,14 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const overloaded = members => members.find(c => roster.sheetFor(c).move === 0);
       const chaseCost = members => members.some(c => c.restOwed === 0.5) ? W.allowanceOf("foot") / 2 : 0;
       const partyHolding = (id) => P.partyOf(above(), id, hk);
-      const membership = pt => JSON.stringify([pt.id, pt.hex, pt.members.map(m => [m.id, m.doing, m.under?.turn, m.under?.spent])]);
+      const membership = pt => JSON.stringify([pt.id, pt.hex, widthOf(pt), marching(pt.members).map(m => [m.id, m.doing, m.under?.turn, m.under?.spent])]);
       /** The parties this viewer may know of: his own and those he can see, and any standing in a hex with one of his. */
       const summary = () => {
         const list = P.partiesOf(above(), hk), mine = new Set(above().filter((c) => owns(c, uid)).map(hk)), allowance = W.allowanceOf("foot");
         return list.filter((pt) => ref || mine.has(pt.hex) || pt.members.some((m) => roster.levelOf(m, uid) >= roster.OWNERSHIP.LIMITED)).map((pt) => {
           const within = ref || pt.members.some((m) => owns(m, uid)), spent = Math.min(allowance, P.daySpent(pt)), { q, r } = W.parse(pt.hex);
           const burden = overloaded(pt.members), restCost = chaseCost(pt.members);
-          return clean({ id: pt.id, membership: membership(pt), hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null, overloadedId: burden?.id ?? null,
+          return clean({ id: pt.id, abreast:widthOf(pt), order:marching(pt.members).map(m=>m.id), membership: membership(pt), hex: { q, r }, spent, allowance, restCost, overloaded: burden?.name ?? null, overloadedId: burden?.id ?? null,
             // Old expeditions have no exit marker. Treat them as returning at a ruin until the next march.
             outsideDungeon: pt.members.find(m=>m.doing==="road" && m.where && (m.outsideDungeon===m.where ||
               (m.outsideDungeon===undefined && m.expedition && placeInfo(m.where)?.kind==="ruin")))?.where ?? null,
@@ -366,6 +366,8 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const selected=data.ids;
         if(!Array.isArray(selected)||!selected.length||selected.length>view.limit||new Set(selected).size!==selected.length)
           return refuse("bad-request","Choose 1 to "+view.limit+" different adventurers.");
+        const abreast=data.abreast??view.abreast;
+        if(![1,2,3].includes(abreast))return refuse("bad-request","Choose one to three abreast.");
         const order=data.order;
         if(order!==undefined && (!Array.isArray(order)||order.length!==selected.length||
             new Set(order).size!==selected.length||order.some(id=>!selected.includes(id))))
@@ -382,7 +384,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           }
         }
         if(camp.live)return refuse("bad-request","Finish the active fight before assembling.");
-        company={path,record:{revision,name,ids:selected,...(order?{order}:{})},movers:[...new Set([...selected,...followers])]};
+        company={path,record:{revision,name,abreast,ids:selected,...(order?{order}:{})},movers:[...new Set([...selected,...followers])]};
       }
       // the characters this op is about
       const many = ["move", "camp", "evade", "stand", "party"].includes(op);
@@ -441,9 +443,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           .flatMap(id => partyHolding(id)?.members.map(m => m.id) ?? []));
         for (const id of affected) if (!Object.hasOwn(g.set,id)) put(id,byId(id));
         for (const [id, pid] of Object.entries(g.set)) put(id, { ...byId(id), party: pid });
-        if(company?.record.order){
-          const order=[...company.record.order,...ids.filter(id=>!company.record.ids.includes(id))];
-          order.forEach((id,march)=>put(id,{...byId(id),march}));
+        if(company){
+          const order=[...(company.record.order??company.record.ids),...ids.filter(id=>!company.record.ids.includes(id))];
+          order.forEach((id,march)=>put(id,{...byId(id),march,abreast:company.record.abreast}));
         }
         const now2 = partyHolding(ids[0]), met = dayTogether(now2.members, day0);
         for (const m of now2.members) if ((m.day ?? null) !== met) put(m.id, { ...byId(m.id), day: met }); // they travel together from the later one's day
@@ -462,11 +464,24 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         return done({ ok: true, party: g.party });
       }
 
+      if(op==="formation"){
+        const pt=partyHolding(ids[0]);
+        if(!pt || !P.mayWalk(pt,uid,{referee:ref,owns}))return refuse("forbidden","Only the leader or referee sets the formation.");
+        if(pt.members.some(m=>m.encounter || m.doing==="encounter"))return refuse("bad-request","Resolve the encounter first.");
+        if(data.membership!==membership(pt))return refuse("stale","Review the current party and formation.");
+        const {order,abreast}=data;
+        if(![1,2,3].includes(abreast) || !Array.isArray(order) || order.length!==pt.members.length || !pt.members.every(m=>order.includes(m.id)))
+          return refuse("bad-request","Choose one to three abreast and place each member once.");
+        order.forEach((id,march)=>put(id,{...byId(id),march,abreast}));
+        return done({ok:true});
+      }
       if (op === "march") {
         const first = byId(ids[0]), order = [...new Set((Array.isArray(data.order) ? data.order : []).filter((x) => ID.test(x ?? "")))].slice(0, 24);
         if (!order.length) return refuse("bad-request", "which order?");
         for (const id of order) {
-          const ch = byId(id); if (!ch || !P.travels(ch) || ch.under || hk(ch) !== hk(first)) return refuse("bad-request", "they aren't standing together");
+          const ch = byId(id);
+          if(ch?.encounter || ch?.doing==="encounter")return refuse("bad-request","Resolve the encounter first.");
+          if (!ch || !P.travels(ch) || ch.under || hk(ch) !== hk(first)) return refuse("bad-request", "they aren't standing together");
           if (!ref && !owns(ch, uid)) return refuse("forbidden", "not your character");
         }
         order.forEach((id, i) => put(id, { ...byId(id), march: i }));
@@ -826,7 +841,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         // three cells to the inch; the party on the west, the band the sighting distance east. Returns { fid, why, crowd }.
         const toBlows = (enc, location=hexOf(met[0]), place=met[0].where) => {
           const FW = rules.delve?.FIGHT_W ?? 54, FH = rules.delve?.FIGHT_H ?? 30, MAXB = 60;
-          const fighters = met.filter((c) => (c.hp ?? 1) > 0), m = enc.band ? null : monsterOf(enc.kind, enc.monsterKey);
+          const fighters = marching(met).filter((c) => (c.hp ?? 1) > 0), m = enc.band ? null : monsterOf(enc.kind, enc.monsterKey);
           // a meeting from before its kind had a record (no number rolled): Book II's No. Appearing now
           const na = m && enc.number == null ? W.rollNumberAppearing(m.reference?.numberAppearing, rollDie) : null;
           const got = m ? { monsterKey: m.key, ...(na ? { number: na.n, max: na.max, dice: na.dice } : {}) } : {};
@@ -840,8 +855,17 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const men = M ? fighters.flatMap((c) => M.soldiersOf(c.troops).map((rec) => ({ rec, by: c }))) : [];
           const figures = []; let id = 1;
           const westCols = Array.from({ length: FW - 2 }, (_, i) => i + 1);
-          fighters.forEach((c) => { const at = stand(1, westCols, 0), f = roster.toFigure(c, { id: id++, side: "A" }); figures.push({ ...f, ...(at ? { ...at, placed: true } : { placed: false }) }); });
-          men.forEach(({ rec, by }) => { const at = stand(1, westCols, 0), f = roster.toFigure(rec, { id: id++, side: "A" }); figures.push({ ...f, hpSet: false, hiredBy: by.id, troop: rec.troop, ...(at ? { ...at, placed: true } : { placed: false }) }); });
+          // Face east, leaving room behind the front for each successive rank.
+          const width=widthOf(party), ranks=Math.ceil((fighters.length+men.length)/width);
+          const deploy=i=>{
+            const rank=Math.floor(i/width), count=Math.min(width,fighters.length+men.length-rank*width);
+            const x=Math.min(FW-5,ranks)-rank, y=14+(count===2?(i%width?1:-1):i%width-Math.floor(count/2));
+            if(!fits(x,y,1))return stand(1,westCols,0);
+            taken.add(x+","+y);
+            return {x,y,facing:0};
+          };
+          fighters.forEach((c,i) => { const at = deploy(i), f = roster.toFigure(c, { id: id++, side: "A" }); figures.push({ ...f, ...(at ? { ...at, placed: true } : { placed: false }) }); });
+          men.forEach(({ rec, by },i) => { const at = deploy(fighters.length+i), f = roster.toFigure(rec, { id: id++, side: "A" }); figures.push({ ...f, hpSet: false, hiredBy: by.id, troop: rec.troop, ...(at ? { ...at, placed: true } : { placed: false }) }); });
           const front = Math.max(1, ...figures.filter((f) => f.placed).map((f) => f.x)), gap = Math.max(3, Math.round(((enc.yards ?? 100) / 10) * 3));
           const startX = Math.min(FW - 2 - (m?.size ?? 1) + 1, front + gap), eastCols = Array.from({ length: FW - 1 - startX }, (_, i) => startX + i);
           let stood = 0;

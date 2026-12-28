@@ -7,13 +7,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.32.1">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.32.1">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.32.1">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.32.1">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.33">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.33">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.33">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.33">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.32.1">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.33">
 <style>
+.rank-plan {display:grid;gap:.4rem;margin:.6rem 0}
+.rank-plan div {display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;overflow-wrap:anywhere}
+.rank-plan b {min-width:5rem}
+.rank-plan span {padding:.35rem .6rem;border:1px solid currentColor;border-radius:.4rem}
+.rank-plan button {min-height:42px;min-width:44px}
+.rank-plan div:first-child span {background:#c69a3226}
+
 #dlgWin:has(#companyForm){z-index:60;max-height:calc(100dvh - 32px);box-sizing:border-box}
 #companyForm{display:grid;gap:10px;overflow-wrap:anywhere}
 #companyForm p{margin:0;font-size:.92rem}
@@ -239,28 +246,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.32.1";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.32.1";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.32.1";
-import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.32.1";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.32.1";
+import { esc } from "./ui-text.mjs?v=1.1038.33";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.33";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.33";
+import { encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.33";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.33";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
 import {beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.06";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.32.1";
-import {openHistory} from "./battle-history.mjs?v=1.1038.32.1";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel } from "./exploration-ui.mjs?v=1.1038.33";
+import {openHistory} from "./battle-history.mjs?v=1.1038.33";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.32.1";
-import { compareBuild } from "./build-version.mjs?v=1.1038.32.1";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.32.1";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.33";
+import { compareBuild } from "./build-version.mjs?v=1.1038.33";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.33";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.32.1";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.32.1";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.33";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.33";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.32.1";
+import * as vg from "./village-ui.mjs?v=1.1038.33";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1484,6 +1491,41 @@ function contractCards(contracts){
       </article>`;
     }).join("")}</section>`;
 }
+function widthChoice(id,width=3) {
+  return `<label>Formation <select id="${id}">${["Single file","Pairs","Three abreast"].map((name,i)=>
+    `<option value="${i+1}" ${width===i+1?"selected":""}>${name}</option>`).join("")}</select></label>`;
+}
+function rankPlan(list,width,edit=false) {
+  let html="";
+  for(let i=0;i<list.length;i+=width){
+    html+=`<div><b>${i?"Rank "+(1+i/width):"Front"}</b>${list.slice(i,i+width).map((m,j)=>
+      `<span>${esc(m.name)}${edit?` <button data-pos="${i+j}" data-dir="-1" aria-label="Move ${esc(m.name)} earlier" ${i+j?"":"disabled"}>↑</button>
+      <button data-pos="${i+j}" data-dir="1" aria-label="Move ${esc(m.name)} later" ${i+j===list.length-1?"disabled":""}>↓</button>`:""}</span>`).join("")}</div>`;
+  }
+  return html;
+}
+function roadFormation(sp){
+  const list=(sp.order??sp.members.map(m=>m.id)).map(id=>sp.members.find(m=>m.id===id)).filter(Boolean);
+  openDialog("Marching order",`<p>${esc(sp.members[0].name)} leads travel. Front ranks face the enemy first. Arrows change position without changing leadership.</p>
+    ${widthChoice("roadWidth",sp.abreast)}<div class="rank-plan" id="roadRanks" aria-live="polite"></div>
+    ${sp.walks?'<button class="primary" id="setRanks">Apply formation</button>':"The leader sets the formation."}<p role="alert" id="rankError"></p>`);
+  const box=$("#roadRanks"),choice=$("#roadWidth");
+  choice.disabled=!sp.walks;
+  const paint=()=>{box.innerHTML=rankPlan(list,Number(choice.value),sp.walks);};
+  choice.onchange=paint;paint();
+  box.onclick=e=>{
+    const b=e.target.closest("[data-pos]");if(!b)return;
+    const i=Number(b.dataset.pos),j=i+Number(b.dataset.dir);
+    [list[i],list[j]]=[list[j],list[i]];paint();
+  };
+  if(sp.walks)$("#setRanks").onclick=async e=>{
+    e.target.disabled=true;choice.disabled=true;box.inert=true;
+    const r=await worldOp("formation",{id:sp.members[0].id,membership:sp.membership,abreast:Number(choice.value),order:list.map(m=>m.id)});
+    if(!box.isConnected)return;
+    if(!r.ok){$("#rankError").textContent=r.error+" Close and reopen Marching order.";return;}
+    $("#dlgWin").hidden=true;dlg.kind=null;
+  };
+}
 async function openCompany(){
   const cid=table.cid;
   dlg.kind="company";
@@ -1510,6 +1552,9 @@ async function openCompany(){
     <button type="button" id="coRoll">${draft?"Continue creation":"Roll another adventurer"}</button>
     <label>Company name<input id="coName" maxlength="48" placeholder="The Westmark Company" value="${esc(name)}"></label>
     <label>Leader when assembled<select id="coLead"></select></label>
+    ${widthChoice("coWidth",result.company.abreast)}
+    <div id="coRanks" class="rank-plan" aria-live="polite"></div>
+    <small>Company preview · Retainers follow the adventurers. Adjust their places on the road or underground.</small>
     <div id="coStatus" role="status"></div>
     <button class="primary" id="coSave">Save and assemble</button>
     ${name?'<button id="coForget">Forget roster</button>':""}
@@ -1526,6 +1571,7 @@ async function openCompany(){
       row.querySelector('[data-shift="1"]').disabled=index<0||index===list.length-1;
       row.querySelector("b").textContent=(index<0?"":(index+1)+". ")+members.find(c=>c.id===row.dataset.member).name;
     }
+    $("#coRanks").innerHTML=rankPlan(list,Number($("#coWidth").value));
     lead.replaceChildren(...list.map(c=>new Option(c.name,c.id,false,c.id===preferred)));
     const issue=online.api?.fight?"Finish the battle before assembling.":!list.length?"Choose a member.":list.length>limit?"Remove an adventurer.":
       list.some(c=>!c.available||c.where!==list[0].where)?"Meet in one town before assembling.":
@@ -1566,7 +1612,7 @@ async function openCompany(){
     if(b.dataset.pay)submit("contractPay",{id,due:r.due,paidThrough:r.contract.paidThrough});
     else submit("contractStart",{id,rate:Number(b.closest("article").querySelector("input").value)});
   };
-  save.onclick=()=>submit("companySave",{name:$("#coName").value,order:chosen().map(c=>c.id),ids:[lead.value,...chosen().map(c=>c.id).filter(id=>id!==lead.value)]});
+  save.onclick=()=>submit("companySave",{abreast:Number($("#coWidth").value),name:$("#coName").value,order:chosen().map(c=>c.id),ids:[lead.value,...chosen().map(c=>c.id).filter(id=>id!==lead.value)]});
   if($("#coForget"))$("#coForget").onclick=()=>{if(confirm("Forget this saved roster? Your characters and current party stay together."))submit("companyForget");};
   if($("#coApply"))$("#coApply").onclick=()=>submit("companyLimit",{limit:Number($("#coLimit").value)});
 }
@@ -1760,9 +1806,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.32.1";
+const BUILD = "v1.1038.33";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.32.1";
+const SERVER_NEEDED = "v1.1038.33";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2304,6 +2350,7 @@ function partyBarHtml(uid, sp, c) {
     <div class="pb-day">${actionGuide("road",{...guide,hint:(quiet?result.message+" ":"")+guide.hint+(cost?" · "+cost:"")},
       place+" · "+dayLabel+(cue.canTravel?" · "+sp.left+" of "+sp.allowance+" movement remaining":""))}</div>
     <div class="road-actions action-options" role="group" aria-label="Travel actions">
+      ${multi&&free?`<button id="roadOrder">Marching order<small>${["","Single file","Pairs","Three abreast"][sp.abreast??3]}</small></button>`:""}
       ${cue.camp && gear?`<button class="${emphasis("gear")}" id="roadGear">Manage equipment</button>`:""}
       ${shortcut?`<button class="${emphasis("town")}" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}
       ${stops.length && (!shortcut || stops.length>1)?`<select id="roadDest" aria-label="Reachable destinations"><option value="">Choose destination</option>
@@ -2314,6 +2361,7 @@ function partyBarHtml(uid, sp, c) {
   return `<div class="ps-dock"><div class="pb-scroll"><div class="pb-party">${chips}</div>${others ? `<div class="pb-near"><span class="pb-k">ALSO IN ${esc(hexNo(wl.key(sp.hex.q, sp.hex.r)))}</span>${others}</div>` : ""}</div>${controls}</div>`;
 }
 function bindPartyBar(el, sp) {
+  el.querySelector("#roadOrder")?.addEventListener("click",()=>roadFormation(sp));
   if (!sp) return;
   const stop = (fn) => (ev) => { ev.stopPropagation(); fn(ev.currentTarget); };
   el.querySelectorAll("[data-pb-leave]").forEach((b) => b.addEventListener("click", stop(async (t) => { const id = t.dataset.pbLeave, r = await worldOp("party", { ids: [id] }); if (r.ok && lobby.view) { world.msg = `${charOf(id)?.name ?? "He"} goes his own way.`; renderLobbyStage(); } })));
@@ -2803,7 +2851,9 @@ function renderDelveStage(el, g, uid) {
   const note=actionGuide("dungeon",guide);
   const pace=sp?.members.filter(m=>m.move===sp.rate).map(m=>m.name).join(", ");
   const formation=mayOrder ? `<details class="march-edit"><summary>Marching order</summary>
-    <small>Three abreast. The front rank forces doors and enters battle first. Changing position keeps the same leader.</small>
+    ${widthChoice("delveWidth",sp.abreast)}
+    <small>The front rank forces doors and enters battle first. Terrain may break ranks. Changing position keeps the same leader.</small>
+    <section class="rank-plan">${rankPlan(sp.members,sp.abreast??3)}</section>
     ${sp.members.map((m,i)=>`<div><b>${i+1}. ${esc(m.name)}</b><button data-shift="-1" data-id="${esc(m.id)}" ${i===0?"disabled":""} aria-label="Move ${esc(m.name)} forward">Earlier</button>
     <button data-shift="1" data-id="${esc(m.id)}" ${i===sp.members.length-1?"disabled":""} aria-label="Move ${esc(m.name)} back">Later</button>
     ${m.id===leadId?"<small>Leader</small>":`<button data-lead="${esc(m.id)}">Lead</button>`}</div>`).join("")}</details>`:"";
@@ -2846,6 +2896,7 @@ function bindDelve(el, V, sp, reach) {
   }
   const edit=el.querySelector(".march-edit");
   if (edit) {
+    $("#delveWidth").onchange=e=>delveOp("delveMarch",{id:sp.id,order:sp.members.map(m=>m.id),abreast:Number(e.target.value)});
     edit.ontoggle=()=>{if (edit.isConnected) delve.marching=edit.open?sp.id:null;};
     edit.onclick=e=>{
       const b=e.target.closest("button"); if (!b) return;

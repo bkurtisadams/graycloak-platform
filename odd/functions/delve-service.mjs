@@ -41,6 +41,7 @@ const U_WEEK = 7;
  * them as the party lists them. Three walk abreast in a ten-foot passage, so the first three are the front rank.
  */
 export const ABREAST = 3;
+export const widthOf=pt=>[1,2,3].includes(pt.leader.abreast)?pt.leader.abreast:ABREAST;
 export const marching = (members) => members.map((m, i) => [m, i]).sort((a, b) => (a[0].march ?? 1e6) - (b[0].march ?? 1e6) || a[1] - b[1]).map(([m]) => m);
 
 import { overLimit, limitOf } from "./company.mjs";
@@ -154,8 +155,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
           stairs: D.stairsAt(L, st.x, st.y)?.dir ?? null, onDoor: D.DOOR.has(D.cellAt(L, st.x, st.y)),
           doors: D.doorsBeside(L, st.x, st.y).map((c) => ({ ...c, side: D.sideOf({ x: st.x, y: st.y }, c), listened: st.listened.includes(`${c.x},${c.y}@${st.turn}`) })),
           meeting: enc ? (within ? enc : { kind: enc.kind }) : null, ...(ref ? { checks: st.checks } : {}),
-          trail: (st.trail ?? []).slice(-6), leader: pt.leader.id,
-          members: marching(pt.members).map((m, i) => ({ id: m.id, name: m.name ?? "", rank: Math.floor(i / ABREAST), owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, mine: ref || owns(m, uid), ...(within ? supplies(m) : {}), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
+          abreast:widthOf(pt), trail: (st.trail ?? []).slice(-12), leader: pt.leader.id,
+          members: marching(pt.members).map((m, i) => ({ id: m.id, name: m.name ?? "", rank: Math.floor(i / widthOf(pt)), owner: m.owner ?? null, cls: m.cls ?? null, level: m.level ?? 1, mine: ref || owns(m, uid), ...(within ? supplies(m) : {}), ...(within || roster.levelOf(m, uid) >= roster.OWNERSHIP.OBSERVER ? { hp: m.hp ?? 0, maxHp: m.maxHp ?? 0 } : {}) })) });
       });
       const shown = (c) => ref || D.isSeen(doc.seen, c.x, c.y);
       return clean({ lid, name: L.name, level: L.level, status: L.status, width: L.width, height: L.height, full: ref,
@@ -242,7 +243,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     // the same transaction, even when two tabs both believed they could act.
     if ((walks || op==="delveLight") && data.expected) {
       const a=data.expected, order=marching(pt.members).map(m=>m.id);
-      if (pt.id!==a.id || pt.leader.id!==a.leader || at.x!==a.x || at.y!==a.y || st.turn!==a.turn ||
+      if ((a.abreast!=null && a.abreast!==widthOf(pt)) || pt.id!==a.id || pt.leader.id!==a.leader || at.x!==a.x || at.y!==a.y || st.turn!==a.turn ||
           st.spent!==a.spent || feet!==a.feet || !Array.isArray(a.order) ||
           order.length!==a.order.length || order.some((id,i)=>a.order[i]!==id))
         return refuse("stale","Party position, order or turn changed. Check the updated map.");
@@ -275,10 +276,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     if (enc && (op==="delveMarch" || op==="delveLead")) return refuse("bad-request","Answer the encounter first.");
     if (op === "delveMarch") {
       if (!walks) return refuse("forbidden", "the party's leader sets the marching order");
+      if(camp.live?.fid && pt.members.some(m=>m.encounter?.fid===camp.live.fid))return refuse("bad-request","Finish the fight first.");
+      if(data.abreast!==undefined && ![1,2,3].includes(data.abreast))return refuse("bad-request","Choose one to three abreast.");
       const mine = new Set(pt.members.map((m) => m.id)), asked = [...new Set((Array.isArray(data.order) ? data.order : []).map(String))].filter((id) => mine.has(id));
+      if(data.abreast!==undefined && (asked.length!==mine.size || data.order?.length!==mine.size))return refuse("stale","Review the current party order.");
       if (!asked.length) return refuse("bad-request", "which order?");
       const order = [...asked, ...marching(pt.members).map((m) => m.id).filter((id) => !asked.includes(id))];
-      order.forEach((id, i) => put(id, { ...byId(id), march: i }));
+      order.forEach((id, i) => put(id, { ...byId(id), march: i, abreast:data.abreast??widthOf(pt) }));
       return done({ order });
     }
 
@@ -323,7 +327,8 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       if (why) return null;
       // his hired men (v1.575.00) stand behind the characters, each a normal man in his type's kit, moved by his master's player
       const men = M ? fighters.flatMap((c) => M.soldiersOf(c.troops).map((rec) => ({ rec, by: c }))) : [];
-      const lay = D.fightSetup(L, { at: { x: state.x, y: state.y }, trail: (state.trail ?? []).map(([x, y]) => ({ x, y })), feet: e.feet ?? 60, room: e.room ? (L.rooms ?? []).find((r) => r.id === e.room) ?? null : null, found, seen: doc.seen, party: [...fighters, ...men].map(() => 1), monsters: Array(n).fill(m?.size ?? 1) });
+      // Preserve legacy room openings until the party explicitly sets a formation.
+      const lay = D.fightSetup(L, { abreast:pt.leader.abreast, at: { x: state.x, y: state.y }, trail: (state.trail ?? []).map(([x, y]) => ({ x, y })), feet: e.feet ?? 60, room: e.room ? (L.rooms ?? []).find((r) => r.id === e.room) ?? null : null, found, seen: doc.seen, party: [...fighters, ...men].map(() => 1), monsters: Array(n).fill(m?.size ?? 1) });
       const figures = []; let id = 1;
       fighters.forEach((c, i) => { const at = lay.party[i], f = roster.toFigure(c, { id: id++, side: "A" }); figures.push({ ...f, ...(at ? { x: at.x, y: at.y, facing: at.facing, placed: true } : { placed: false }) }); });
       men.forEach(({ rec, by }, i) => { const at = lay.party[fighters.length + i], f = roster.toFigure(rec, { id: id++, side: "A" }); figures.push({ ...f, hpSet: false, hiredBy: by.id, troop: rec.troop, ...(at ? { x: at.x, y: at.y, facing: at.facing, placed: true } : { placed: false }) }); });
@@ -621,7 +626,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       }
       if (data.act !== "force") return refuse("bad-request", "listen, or force it?");
       if (feet - st.spent < quarter) return refuse("bad-request", short);
-      const forcers = marching(pt.members).slice(0, U.MAX_DOOR_FORCERS), rolls = forcers.map((c) => ({ name: c.name, roll: d6(), small: String(c.race ?? "").toLowerCase() === "halfling" }));
+      const forcers = marching(pt.members).slice(0, Math.min(widthOf(pt),U.MAX_DOOR_FORCERS)), rolls = forcers.map((c) => ({ name: c.name, roll: d6(), small: String(c.race ?? "").toLowerCase() === "halfling" }));
       const open = rolls.some((r) => U.doorForced(r.roll, { small: r.small })), dice = rolls.map((r) => `${r.name} ${r.roll}`).join(", ");
       if (!open) {
         if (!doc.noise.includes(k)) doc.noise.push(k);

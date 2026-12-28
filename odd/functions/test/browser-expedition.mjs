@@ -549,6 +549,18 @@ try {
     await phone.waitForFunction(() => document.querySelector(".ps-dock")?.innerText.includes("follow automatically"));
     assert.equal(trip.ch(ada).party, bob.id);
     assert.equal(await phone.locator("#pbCamp").count(),0);
+    mark("leader changes the wilderness formation while a follower can inspect it");
+    await phone.locator("#roadOrder").click({timeout:4000});
+    assert.equal(await phone.locator("#roadWidth").isDisabled(),true);
+    await phone.locator("#dlgClose").click();
+    await desktop.reload();
+    await desktop.locator("#roadOrder").click({timeout:5000});
+    await desktop.locator("#roadWidth").selectOption("1");
+    await desktop.locator("#roadRanks button[data-dir='1']").first().click();
+    await desktop.locator("#setRanks").click();
+    await desktop.locator("#dlgWin").waitFor({state:"hidden",timeout:5000});
+    assert.equal(trip.ch(ada).march,0);
+    assert.equal(trip.ch(bob).abreast,1);
     mark("assemble two PCs under one login and reload");
     const act=async (name,fields)=>{
       const result=await g.request("bob",name,{cid,...fields});
@@ -572,10 +584,13 @@ try {
     await desktop.locator("#coLead").selectOption(newPC.id);
     const front=desktop.locator('[data-member="'+bob.id+'"] [data-shift="-1"]');
     if(await front.isEnabled())await front.click();
+    await desktop.locator("#coWidth").selectOption("1");
+    assert.equal(await desktop.locator("#coRanks div").count(),2);
     await desktop.locator("#coSave").click();
     await desktop.locator("#dlgWin").waitFor({state:"hidden",timeout:5000});
     assert.equal(trip.ch(bob).party,newPC.id);
     await company();
+    assert.equal(await desktop.locator("#coWidth").inputValue(),"1");
     assert.equal(await desktop.locator("#coName").inputValue(),"The Watch");
     assert.equal(await desktop.locator("#coLead").inputValue(),newPC.id);
     assert.equal(await desktop.locator("#companyForm input:checked").count(),2);
