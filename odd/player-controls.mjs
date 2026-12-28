@@ -1,4 +1,4 @@
-import {esc} from "./ui-text.mjs?v=1.1038.49";
+import {esc} from "./ui-text.mjs?v=1.1038.50";
 // Presentation only. The world service validates every action.
 export function roadBlocked(p) {
   if (p.encounter) return "Resolve the encounter before travelling.";
@@ -22,7 +22,7 @@ export function roadControls(p, destination, sealed, busy) {
     travelDay:!p.spent && !block ? p.day+1 : p.day,
     primaryEnter:enter && !outside && !primaryCamp && !p.overloaded,
     campLabel:p.spent ? (primaryCamp?"Make camp and end the day":"Make camp") : "Rest a day",
-    hint:(sealed?"Dungeon closed. ":"") + (block || "Select a highlighted hex to preview a route."),
+    hint:(sealed?"Dungeon closed. ":"") + (block || "Choose a destination or select a mapped hex. Highlighted hexes are within reach."),
     risk:p.spent?"1 encounter check":"Up to 2 encounter checks",
   };
 }
@@ -71,7 +71,7 @@ export function journeyGuide(p,controls,{gear,town,noRoute,busy}) {
   if(p.overloaded) return cue("blocked",controls.hint,gear?"gear":controls.enter?"enter":null);
   if(controls.primaryEnter) return cue("act",controls.canTravel?"Enter here or select another highlighted hex.":"Enter here or "+controls.campLabel.toLowerCase()+".","enter");
   if(controls.primaryCamp || noRoute) return cue("rest",noRoute?"No route within reach. "+controls.campLabel+" before travelling.":controls.hint,"camp");
-  return cue("act",town?"Preview the route to "+town+" or select a highlighted hex.":controls.hint,town?"town":null);
+  return cue("act",town?"Preview the route to "+town+" or select a mapped hex to plan a route.":controls.hint,town?"town":null);
 }
 
 export function dungeonGuide(p,busy,fallback) {

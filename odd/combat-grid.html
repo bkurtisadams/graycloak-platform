@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.49">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.49">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.49">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.49">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.50">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.50">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.50">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.50">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.49">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.50">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -253,28 +253,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.49";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.49";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.49";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.49";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.49";
+import { esc } from "./ui-text.mjs?v=1.1038.50";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.50";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.50";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.50";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.50";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
-import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.49";
-import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.49";
-import {openHistory} from "./battle-history.mjs?v=1.1038.49";
+import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.50";
+import {bindCamera, mapPoint, fingers, fitBounds} from "./map-camera.mjs?v=1.1038.05";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.50";
+import {openHistory} from "./battle-history.mjs?v=1.1038.50";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.49";
-import { compareBuild } from "./build-version.mjs?v=1.1038.49";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.49";
+import {itinerary,roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.50";
+import { compareBuild } from "./build-version.mjs?v=1.1038.50";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.50";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.49";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.49";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.50";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.50";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.49";
+import * as vg from "./village-ui.mjs?v=1.1038.50";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1864,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.49";
+const BUILD = "v1.1038.50";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.49";
+const SERVER_NEEDED = "v1.1038.50";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2333,7 +2333,7 @@ function sceneAt(place, party) {
 }
 /** The selected party goes into the scene on its hex. */
 async function enterSceneHere(sp) {
-  const h = world.hexes[wl.key(sp.hex.q, sp.hex.r)], into = h?.place ? sceneAt(h.place) : null, mine = sp.members.find((m) => m.mine)?.id ?? sp.id;
+  const h = viewHexes()[wl.key(sp.hex.q, sp.hex.r)], into = h?.place ? sceneAt(h.place) : null, mine = sp.members.find((m) => m.mine)?.id ?? sp.id;
   if (!into || world.busy || !sp.walks || sp.encounter || (sp.overloaded && into.kind==="dungeon")) return;
   const stillHere=play.guard();
   const selected=sp.members.find(m=>m.id===lobby.view?.id && (!PLAYER || m.mine))?.id ?? mine;
@@ -2359,7 +2359,10 @@ async function enterSceneHere(sp) {
 }
 /** The party walks a path the reach gave: the server counts the day's factors and rolls what the road brings. */
 async function walkParty(sp, want) {
-  const r = await worldOp("move", { id: sp.id, path: want, ...(PLAYER?{expected:roadSnapshot(sp)}:{}) });
+  const saved=savedRoute(sp);
+  const r = await worldOp("move", { id: sp.id, path: want, expected:roadSnapshot(sp) });
+  const arrival=r.ok && r.path?.at(-1);
+  if(arrival && saved && saved===wl.key(arrival.q,arrival.r))rememberRoute(sp,null);
   if (r.ok) { world.msg = r.lost ? `Day ${r.day}. Lost! The party wandered ${r.path.map((x) => x.t).join(", ")} and the day is gone.` : r.path.length < want.length ? `Harder going than it looked: the party stopped short${r.left ? "" : ", the day gone"}.` : r.place ? `The party reached ${r.place}.` : ""; renderLobbyStage(); }
   return r;
 }
@@ -2377,21 +2380,68 @@ function refreshParties() {
 function reachOf(sp) {
   if (!sp || !sp.walks || sp.encounter || sp.overloaded || (sp.spent === 0 && sp.mustRest)) return null;
   world.sheet ??= new Set(wm.sheetKeys());
-  const hexAt = (h) => { const k = wl.key(h.q, h.r); return world.hexes[k] ?? (world.full || (world.laidOut && !world.sheet.has(k)) ? null : { t: "clear", unknown: true }); };
+  const hexAt = (h) => { const k = wl.key(h.q, h.r); return viewHexes()[k] ?? ((world.full && !world.asPlayers) || (world.laidOut && !world.sheet.has(k)) ? null : { t: "clear", unknown: true }); };
   return wl.reach({ from: sp.hex, spent: sp.spent + (sp.restCost ?? 0), hexAt });
 }
+// Keep only a destination per leader in this tab. Always recalculate from
+// current visibility and spending, never replay a stored walk.
+const routeMemory=new Map();
+const routeKey=p=>JSON.stringify(["odd.route",table.cid,meUid(),p.id,PLAYER,!!world.asPlayers]);
+function rememberRoute(p,dest){
+  const key=routeKey(p);
+  routeMemory.set(key,dest);
+  try{if(dest)sessionStorage.setItem(key,dest);else sessionStorage.removeItem(key);}catch{}
+}
+function savedRoute(p){
+  if(!p?.walks)return null;
+  const key=routeKey(p);
+  let dest=routeMemory.get(key);
+  if(dest===undefined)try{dest=sessionStorage.getItem(key);}catch{}
+  if(dest===wl.key(p.hex.q,p.hex.r)){rememberRoute(p,null);return null;}
+  return dest && viewHexes()[dest]?dest:null;
+}
+const stopName=k=>viewHexes()[k]?.place || "Hex "+hexNo(k);
 function planRoad(sp,dest) {
   if (world.busy || !sp?.walks || sp.encounter) return;
   world.msg=world.error="";
   lobby.view.campResult=null;
   lobby.view.journey=dest?{dest,key:JSON.stringify(roadSnapshot(sp))}:null;
+  if(dest && !selectedJourney(sp)){
+    lobby.view.journey=null;
+    world.msg="No route on foot. Try another crossing or explore more of the map.";
+  }
   renderLobbyStage();
 }
 function selectedJourney(sp) {
   const j=lobby.view?.journey;
   if(!j || world.busy) return null;
-  if(!sp || j.key!==JSON.stringify(roadSnapshot(sp))) { lobby.view.journey=null; return null; }
-  return roadPreview(sp,reachOf(sp),viewHexes(),j.dest);
+  if(!sp || !sp.walks || sp.encounter || j.key!==JSON.stringify(roadSnapshot(sp))) { lobby.view.journey=null; return null; }
+  const tiles=viewHexes(), reach=reachOf(sp);
+  const short=roadPreview(sp,reach,tiles,j.dest);
+  if(short || j.dest==="camp")return short;
+  const sheet=world.laidOut && (!world.full||world.asPlayers)?(world.sheet??=new Set(wm.sheetKeys())):null;
+  const route=itinerary(sp,tiles,j.dest,sheet);
+  if(!route)return null;
+  const leg=route.legs[0], miles=route.path.length*5;
+  const block=roadBlocked(sp)||"Make camp before the next crossing.";
+  return {route,path:route.today,title:stopName(j.dest)+" · "+miles+" mi · "+route.legs.length+(route.legs.length===1?" march":" marches"),
+    summary:route.today.length?"This march · "+leg.miles+" mi to "+stopName(leg.end)+" · "+leg.cost+" movement":block,
+    detail:(route.uncertain?"Estimated across unknown ground. Terrain may stop you short. ":"")+
+      "Blue dashes show later travel. Camps, rest and encounters may delay arrival."};
+}
+function routeReview(j){
+  const r=j.route;
+  const rows=r.legs.map(leg=>{
+    const terrain=leg.path.map(h=>{
+      const tile=viewHexes()[wl.key(h.q,h.r)];
+      return !tile||tile.rumoured?"unknown":tile.ford?"ford":tile.track?"track":wl.TERRAIN[tile.t]?.label??tile.t;
+    });
+    return `<li><b>${esc(stopName(leg.end))}</b> · ${leg.miles} mi · ${leg.cost} movement<br>${esc(terrain.join(" → "))}${leg.risk?" · lost on "+leg.risk+" in 6":""}</li>`;
+  }).join("");
+  return `<div class="ps-dock road-review route-review"><div role="status"><b>${esc(j.title)}</b>
+    <span>${esc(j.summary)}</span><details><summary>Itinerary &amp; risks</summary><small>${esc(j.detail)}</small><ol>${rows}</ol></details></div>
+    <button id="roadCancel">Cancel</button><button id="routeFit">Fit route</button>
+    <button id="routeSave">Save route</button>${j.path.length?'<button class="done" id="roadGo">Travel this leg</button>':""}</div>`;
 }
 function routeSvg(path,origin) {
   if(!path.length)return "";
@@ -2413,6 +2463,15 @@ function renderHexScene(el, c, uid) {
     $("#tripReview button").onclick=()=>{$("#dlgClose").click();dlg.kind=null;$("#tripReport")?.focus();};
   });
   const journey=selectedJourney(sp);
+  if(journey?.route){
+    const points=[sp.hex,...journey.route.path].map(h=>wl.toPixel(h,HEX_SZ));
+    const line=points.map(p=>p.x+","+p.y).join(" ");
+    const end=points.at(-1);
+    $("#wHexSvg")?.insertAdjacentHTML("beforeend",`<g id="routeAhead" pointer-events="none">
+      <polyline points="${line}" fill="none" stroke="white" stroke-width="7"/>
+      <polyline points="${line}" fill="none" stroke="#245682" stroke-width="5" stroke-dasharray="10 6"/>
+      <circle cx="${end.x}" cy="${end.y}" r="16" fill="none" stroke="#245682" stroke-width="4"/></g>`);
+  }
   if(journey?.path.length) $("#wHexSvg")?.insertAdjacentHTML("beforeend",routeSvg(journey.path,sp.hex));
   $("#wRecover")?.addEventListener("click",()=>{
     const draft=myChars(uid).find(c=>c.status==="draft");
@@ -2448,10 +2507,11 @@ function partyBarHtml(uid, sp, c) {
   const mine = sp.members.filter((m) => m.mine);
   const near = (world.parties ?? []).filter((pt) => pt.id !== sp.id && onRoad(pt) && pt.hex.q === sp.hex.q && pt.hex.r === sp.hex.r);
   const others = near.map((pt) => `<div class="pb-other"><span>${esc(pt.members.map((m) => m.name).join(", "))}</span><button data-pb-join="${esc(pt.id)}" ${mine.length && free && !pt.encounter ? "" : "disabled"} title="${mine.length === sp.members.length ? "The party joins them" : "Yours join them"}, under ${esc(pt.members[0].name)}">Join</button></div>`).join("");
-  const hexHere = world.hexes[wl.key(sp.hex.q, sp.hex.r)] ?? {};
+  const hexHere = viewHexes()[wl.key(sp.hex.q, sp.hex.r)] ?? {};
   const into = hexHere.place ? sceneAt(hexHere.place, sp) : null;
   const sealed = !into && hexHere.place && world.places[hexHere.place]?.kind === "ruin";
   const journey=selectedJourney(sp);
+  if(journey?.route)return routeReview(journey);
   if(journey) return `<div class="ps-dock road-review"><div role="status"><b>${esc(journey.title)}</b>
     <span>${esc(journey.summary)}</span><small>${esc(journey.detail)}</small></div>
     <button id="roadCancel">Cancel</button><button class="done" id="roadGo">${journey.path.length?"Travel":esc(journey.title)}</button></div>`;
@@ -2459,6 +2519,9 @@ function partyBarHtml(uid, sp, c) {
   const reach=cue.canTravel?reachOf(sp):null, visible=viewHexes(), stops=roadPlaces(reach,visible);
   const town=stops.find(k=>sceneAt(visible[k].place)?.kind==="village");
   const shortcut=town && cue.outside;
+  const saved=savedRoute(sp);
+  const far=sp.walks&&free?Object.keys(visible).filter(k=>visible[k].place && k!==wl.key(sp.hex.q,sp.hex.r) &&
+    !stops.includes(k) && Number.isFinite(wl.hexCost(visible[k]))).sort((a,b)=>visible[a].place.localeCompare(visible[b].place)):[];
   const gear=sp.members.find(m=>m.id===sp.overloadedId && m.mine && charOf(m.id));
   const cost=cue.primaryEnter && into.kind==="dungeon"?expeditionCost(sp):"";
   const place=hexHere.place ? (into?.kind==="dungeon"?"Outside ":"")+hexHere.place : "Wilderness";
@@ -2476,8 +2539,10 @@ function partyBarHtml(uid, sp, c) {
       ${multi&&free?`<button id="roadOrder">Party &amp; marching order<small>${["","Single file","Pairs","Three abreast"][sp.abreast??3]}</small></button>`:""}
       ${cue.camp && gear?`<button class="${emphasis("gear")}" id="roadGear">Manage equipment</button>`:""}
       ${shortcut?`<button class="${emphasis("town")}" id="roadTown" data-stop="${esc(town)}">Travel to ${esc(visible[town].place)}</button>`:""}
-      ${stops.length && (!shortcut || stops.length>1)?`<select id="roadDest" aria-label="Reachable destinations"><option value="">Choose destination</option>
-        ${stops.map(k=>`<option value="${esc(k)}">${esc(visible[k].place)} · ${reach.hexes[k].path.length*5} mi</option>`).join("")}</select>`:""}
+      ${sp.walks&&free&&saved?`<button id="routeResume">Review route<small>${esc(stopName(saved))}</small></button><button id="routeClear">Clear route</button>`:""}
+      ${sp.walks&&free&&(stops.length||far.length)?`<select id="roadDest" aria-label="Choose destination"><option value="">Choose destination</option>
+        ${stops.length?`<optgroup label="Within reach">${stops.map(k=>`<option value="${esc(k)}">${esc(visible[k].place)} · ${reach.hexes[k].path.length*5} mi</option>`).join("")}</optgroup>`:""}
+        ${far.length?`<optgroup label="Plan a route">${far.map(k=>`<option value="${esc(k)}">${esc(visible[k].place)}${visible[k].rumoured?" (rumour)":""} · ${hexNo(k)}</option>`).join("")}</optgroup>`:""}</select>`:""}
       ${cue.camp?`<button id="pbCamp" class="${emphasis("camp")}">${cue.campLabel}<small>${cue.risk}</small></button>`:""}
       ${cue.enter?`<button id="pbEnter" title="${esc(into.tip)}" class="${emphasis("enter")}">${cue.outside?"Return to dungeon":esc(into.label)}</button>`:""}
     </div></div>`;
@@ -2512,13 +2577,20 @@ function bindPartyBar(el, sp) {
   $("#roadGear")?.addEventListener("click",()=>openCharSheet(sp.overloadedId,"gear"));
   $("#roadTown")?.addEventListener("click",e=>planRoad(sp,e.currentTarget.dataset.stop));
   $("#roadDest")?.addEventListener("change",e=>planRoad(sp,e.target.value));
+  $("#routeResume")?.addEventListener("click",()=>planRoad(sp,savedRoute(sp)));
+  $("#routeClear")?.addEventListener("click",()=>{rememberRoute(sp,null);planRoad(sp,null);});
+  $("#routeSave")?.addEventListener("click",()=>{
+    const j=selectedJourney(sp);
+    if(j?.route){rememberRoute(sp,j.route.dest);planRoad(sp,null);}
+  });
   $("#roadCancel")?.addEventListener("click",()=>planRoad(sp,null));
   $("#roadGo")?.addEventListener("click",()=>{
     const j=selectedJourney(sp);
     if(!j || !el.contains($("#roadGo")))return;
     lobby.view.journey=null;
     world.msg="";
-    if(j.path.length) walkParty(sp,j.path); else campHere();
+    if(j.route)rememberRoute(sp,j.route.dest);
+    if(j.path.length) walkParty(sp,j.path); else if(!j.route)campHere();
   });
 }
 function hexPanelHtml(c, uid) {
@@ -2547,6 +2619,13 @@ function bindHexMap(el, c, uid) {
     const placePop = () => { const pop = $("#wPop"), tok = pop ? svg.querySelector(`.w-pt[data-hexk="${pop.dataset.hexk}"]`) : null; if (!pop) return; if (!tok) { pop.hidden = true; return; } const r = tok.getBoundingClientRect(), w = el.querySelector(".w-map").getBoundingClientRect(); pop.hidden = false; pop.style.left = `${Math.max(8, Math.min(r.right - w.left + 10, w.width - pop.offsetWidth - 8))}px`; pop.style.top = `${Math.max(48, Math.min(r.top - w.top - 10, w.height - pop.offsetHeight - 8))}px`; };
     const apply = () => { svg.setAttribute("viewBox", `${world.vb.x} ${world.vb.y} ${world.vb.w} ${world.vb.h}`); placePop(); };
     placePop();
+    $("#routeFit")?.addEventListener("click",()=>{
+      const route=selectedJourney(sp)?.route;
+      if(!route)return;
+      const bounds=wmap.extentOf([sp.hex,...route.path].map(h=>wl.key(h.q,h.r)),HEX_SZ);
+      const {minX:x,minY:y,maxX,maxY}=bounds;
+      world.cameraMode="manual";world.vb=fitBounds({x,y,w:maxX-x,h:maxY-y},svg.getBoundingClientRect());apply();
+    });
     $("#wPopX")?.addEventListener("click", () => { world.pop = null; renderLobbyStage(); });
     el.querySelectorAll("[data-wp-sel]").forEach((b) => b.addEventListener("click", () => { if (b.dataset.wpSel) openWorld(b.dataset.wpSel); }));
     const toWorld = ev => mapPoint(world.vb,svg.getBoundingClientRect(),ev.clientX,ev.clientY);
@@ -2565,11 +2644,11 @@ function bindHexMap(el, c, uid) {
     svg.querySelectorAll("[data-w-hex]").forEach((poly) => {
       poly.addEventListener("pointerenter", () => {
         if (v.journey) return;
-        const k = poly.dataset.wHex, h = world.hexes[k], to = rc?.hexes[k];
+        const k = poly.dataset.wHex, h = viewHexes()[k], to = rc?.hexes[k];
         if (!h && !to) return;
         plan.innerHTML = to ? `<polyline points="${[sp.hex, ...to.path].map((s) => { const q = wl.toPixel(s, HEX_SZ); return `${q.x},${q.y}`; }).join(" ")}" fill="none" stroke="#b3362b" stroke-width="3" stroke-dasharray="2 6" stroke-linecap="round"/>` : "";
         const facts = h ? `${h.t}${h.track ? ", track" : ""}${h.ford ? ", ford" : ""}${h.place ? ` \u00b7 ${h.place}${h.rumoured ? "?" : ""}` : ""} \u00b7 ${Number.isFinite(wl.hexCost(h)) ? `cost ${wl.hexCost(h)}` : "no crossing on foot"}` : "unknown country";
-        const walk = to ? ` \u00b7 walk here: ${Math.min(to.spent, rc.allowance)} of ${rc.allowance} moved${h ? "" : " if the going is clear; harder going stops the walk short"}` : k === here && h?.place && sceneAt(h.place) && walker ? ` \u00b7 click to ${sceneAt(h.place).kind === "dungeon" ? "enter the dungeon" : `enter ${h.place}`}` : "";
+        const walk = to ? ` \u00b7 walk here: ${Math.min(to.spent, rc.allowance)} of ${rc.allowance} moved${h ? "" : " if the going is clear; harder going stops the walk short"}` : k === here && h?.place && sceneAt(h.place) && walker ? ` \u00b7 click to ${sceneAt(h.place).kind === "dungeon" ? "enter the dungeon" : `enter ${h.place}`}` : walker && h && k!==here && Number.isFinite(wl.hexCost(h)) ? " · select to plan a route" : "";
         tip.textContent = `${hexNo(k)} \u00b7 ${facts}${walk}`; tip.hidden = false;
         poly.classList.add("hover");
       });
@@ -2581,7 +2660,8 @@ function bindHexMap(el, c, uid) {
         if (!PLAYER && world.paint.mode === "brush") return; // the stroke painted; nothing to select
         if (!PLAYER && world.paint.mode === "fill" && world.paint.t && world.hexes[k]) { const ks = wmap.floodKeys(world.hexes, k); if (ks.length > 1 && !confirm(`Fill ${ks.length} hexes of ${world.hexes[k].t} with ${world.paint.t}?`)) return; const res = await worldOp("paint", { hexes: ks.map((kk) => wl.parse(kk)), t: world.paint.t }); if (res.ok) await loadWorld(true); return; }
         if (rc?.hexes[k] && !world.busy) { planRoad(sp,k); return; }
-        const h = world.hexes[k];
+        const h = viewHexes()[k];
+        if(k!==here && h && sp?.walks && !sp.encounter && (PLAYER||!world.refMapOpen)){planRoad(sp,k);return;}
         if (k === here && walker && h?.place && sceneAt(h.place) && !sp.encounter) { await enterSceneHere(sp); return; }
         if (PLAYER) {
           if(sp?.walks && !sp.encounter && !world.busy) {

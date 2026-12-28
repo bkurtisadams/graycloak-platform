@@ -168,3 +168,10 @@
 }
 #lobbyStage .walking .door-buttons {display:flex;gap:6px;flex-wrap:wrap}
 #lobbyStage .walking .door-buttons button {flex:1;min-height:42px;white-space:normal}
+
+#lobbyStage .route-review {flex-wrap:wrap;overflow:auto;max-height:38dvh}
+#lobbyStage .route-review summary {cursor:pointer;font-weight:600;padding:5px 0}
+#lobbyStage .route-review ol {padding-left:24px;margin:4px 0}
+#lobbyStage .route-review li {padding:4px 0;border-top:1px solid #aab6c2}
+#lobbyStage .route-review button {min-height:42px}
+#lobbyStage .road-actions #roadDest {min-width:0;width:min(215px,100%)}

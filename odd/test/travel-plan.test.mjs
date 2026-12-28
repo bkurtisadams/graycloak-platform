@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {nearby,preview} from "../travel-plan.mjs";
+import {nearby,preview,itinerary} from "../travel-plan.mjs";
 import {restEstimate} from "../village-ui.mjs";
 
 const p={walks:true,hex:{q:0,r:0},spent:0,day:3,left:3};
@@ -21,4 +21,30 @@ test("camp distinguishes resting from ending a march",()=>{
 });
 test("the inn caps recovery at full health",()=>{
   assert.match(restEstimate({dayOf:()=>8,heal:()=>3},{name:"Ada",hp:6,maxHp:7},6),/Day 8 → 14 · 6 → 7\/7 HP · heals 1/);
+});
+
+test("G9 breaks a journey at a river and replans after camping",()=>{
+  const tiles={"0,0":{t:"woods"},"1,0":{t:"clear"},"2,0":{t:"river"},"3,0":{t:"mountains",track:true}};
+  const route=itinerary(p,tiles,"3,0");
+  assert.deepEqual(route.legs.map(l=>l.cost),[1,3,2]);
+  assert.deepEqual(route.today,[{q:1,r:0}]);
+  const stop={...p,spent:1,hex:{q:1,r:0}};
+  assert.deepEqual(itinerary(stop,tiles,"3,0").today,[]);
+  assert.deepEqual(itinerary({...stop,spent:0},tiles,"3,0").today,[{q:2,r:0}]);
+  assert.deepEqual(itinerary({...p,mustRest:true},tiles,"3,0").today,[]);
+  assert.deepEqual(itinerary({...p,overloaded:"Ada"},tiles,"3,0").today,[]);
+  assert.equal(itinerary({...p,walks:false},tiles,"3,0"),null);
+  assert.equal(itinerary({...p,encounter:true},tiles,"3,0"),null);
+});
+test("G9 prefers a mapped ford, avoids sea and marks speculative paths",()=>{
+  const tiles={"0,0":{t:"clear"},"1,0":{t:"sea"},"2,0":{t:"clear"},"1,-1":{t:"river",ford:true},"2,-1":{t:"woods",track:true}};
+  const route=itinerary(p,tiles,"2,0");
+  assert.equal(route.today.length,3);
+  assert.equal(route.legs[0].cost,3);
+  assert.equal(route.uncertain,false);
+  assert.equal(itinerary(p,tiles,"1,0"),null);
+  delete tiles["2,-1"];
+  assert.equal(itinerary(p,tiles,"2,0"),null);
+  assert.equal(itinerary(p,tiles,"2,0",new Set(["2,-1"])).uncertain,true);
+  assert.equal(itinerary(p,tiles,"2,-1",new Set(["2,-1"])),null);
 });
