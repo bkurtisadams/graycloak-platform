@@ -41,7 +41,7 @@ const chainmail = (attacksAs = "", attackFigures = 0, defendsAs = "", defenseFig
  */
 const M = "mindless", B = "bestial", C = "cunning", I = "intelligent";
 const MINDS = Object.freeze({
-  goblin: [C, "goblin"], kobold: [C, "kobold"], orc: [C, "orc"], hobgoblin: [C, "hobgoblin"], gnoll: [C, "gnoll"],
+  goblin: [C, "goblin"], kobold: [C, "kobold"], orc: [C, "orc"], hobgoblin: [C, "hobgoblin"], thoul: [C, "hobgoblin"], gnoll: [C, "gnoll"],
   ogre: [C, "ogre"], troll: [C, "troll"],
   skeleton: [M], zombie: [M], ghoul: [B], wight: [C], gargoyle: [B], minotaur: [B],
   "ochre-jelly": [M], "black-pudding": [M],
@@ -189,6 +189,20 @@ export const MONSTERS = Object.freeze([
       ability("other", "Tribal hostility", "Orcs of different tribes attack one another unless a stronger leader maintains obedience.")
     ],
     description: "Orcs live in tribal cave complexes or fortified villages. Record a tribe when placing them on a campaign map; nearby orcs usually belong to the same tribe."
+  }),
+
+  // Book III Table 2 lists Thouls without a Book II stat block.
+  monster({
+    key:"thoul", name:"Thoul", folder:"humanoids", ac:6,
+    hd:{count:3}, move:{ground:12}, alignment:"chaos",
+    attack:{method:MonsterAttackMethod.PROFILE,description:"Paralyzing claws",weaponClass:4,
+      damage:{dice:1,bonus:0},chainmail:chainmail("LH",1,"HH",1)},
+    morale:{rating:8}, reference:{numberAppearing:"1d6",inLairPct:0},
+    abilities:[
+      ability("attack","Paralyzing claws","Save against paralysis on a hit. Elves are immune.","paralysis",1),
+      ability("other","Regeneration","Regains one hit point per melee round while alive.","regeneration",1)
+    ],
+    description:"Westmark ruling for Book III. A living hobgoblin-like creature with a paralyzing touch and slow regeneration."
   }),
 
   monster({
@@ -1343,7 +1357,7 @@ function runSelfTests() {
     pass++;
   };
 
-  ok(MONSTERS.length === 101, "eighty Book II monsters and twenty-one from the Monster Manual for Book III's tables (Nov 2026)");
+  ok(MONSTERS.length === 102, "Book II bestiary, twenty-one supplements and the Westmark Thoul");
   for (const k of ["giant-rat", "giant-centipede", "spider-large", "spider-huge", "spider-giant", "giant-ant", "lizard-giant", "lizard-subterranean", "lizard-minotaur", "lizard-fire", "snake-poisonous", "snake-spitting", "snake-constrictor", "snake-amphisbaena", "boar-giant", "giant-weasel", "ape-carnivorous", "giant-scorpion", "beetle-fire", "beetle-boring", "beetle-bombardier"]) ok(MONSTERS.some((m) => m.key === k), `Monster Manual: ${k}`);
   ok(MONSTERS.find((m) => m.key === "spider-large").specialAbilities.entries.find((e) => e.tag === "poison").value === 2 && MONSTERS.find((m) => m.key === "giant-centipede").attack.damage.dice === 0, "poison save modifiers; the centipede's bite does no damage itself");
   ok(MONSTERS.every((m) => Number.isInteger(m.size) && m.size >= 1 && m.size <= 4), "every monster has a grid size");

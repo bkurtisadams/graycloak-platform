@@ -27,8 +27,7 @@ import { restoreDefenders } from "./aftermath.mjs";
 // the players; light is tracked voluntarily; the leader's player walks the party and the referee may.
 // Pass 19 (Kurt: always, and the referee can step in): a meeting that comes to blows is opened by the game itself as
 // the campaign's live fight, on that part of the level (delve.fightSetup), the monsters run by the game. A stand,
-// a flight that is caught, and a hostile reaction all open it. A monster with no record (the tables' classed men,
-// Thouls) still waits on the referee.
+// a flight that is caught, and a hostile reaction all open it. Unknown custom records still need the referee.
 // Traps: the spring roll is made and the trap's text told; its harm is the referee's to apply. One-way doors open
 // from either side for now (the level doesn't record which way they face).
 
@@ -306,6 +305,13 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       return done({ party: g.party });
     }
 
+    // Preserve rolls from the tables. Older meetings only stored the range
+    // in the title, so use its lower bound until a new encounter is rolled.
+    const headsOf = monster => {
+      const range=rowOf(monster.name ?? monster.kind)?.heads ?? [5,12];
+      return Number.isInteger(monster.heads) && monster.heads>=range[0] && monster.heads<=range[1]
+        ? monster.heads : range[0]===5 ? 6 : range[0];
+    };
     /** A meeting: who is surprised, how far off, how many. */
     const meet = (state, monster, source, room = null) => {
       const m = monsterOf(monster), key = room ? room.id : null;
@@ -325,7 +331,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const forcers = (state.forcers ?? []).filter((id) => pt.members.some((c) => c.id === id)), wasted = rolled === "monsters" && forcers.length > 0 && forcers.length >= pt.members.length;
       const surprise = wasted ? null : rolled;
       const sight = U.sightingFeet(rng, surprise === "party"), feetOff = room ? Math.min(sight, Math.max(room.w, room.h) * 10) : sight;
-      const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, monsterKey: m?.key ?? monster.key ?? null, number, max: number, feet: feetOff, yards: null, surprise,
+      const e = clean({ underground: true, lid, type: source, canTalk:rules.talksAtAll(m?.mind?.intelligence ?? (man ? "intelligent" : "unknown")), kind: monster.name, ...(m?.key==="hydra"?{heads:headsOf(monster)}:{}), monsterKey: m?.key ?? monster.key ?? null, number, max: number, feet: feetOff, yards: null, surprise,
         forcers: forcers.length ? forcers : null, room: key, turn: state.turn, monsterMove: m?.move?.ground ?? (man && man.cls !== "magic-user" ? 6 : 12), partyMove: rate, where: L.name, day: camp.day ?? 1, choice: null, outcome: null, log: [] });
       say(`${L.name}, turn ${state.turn}: ${who} ${source === "room" ? "came upon" : "met wandering"} ${monster.name} (${number}) at ${feetOff} feet. ${surprise === "party" ? "The party is surprised." : surprise === "monsters" ? "The party surprised them." : wasted ? "They were surprised, but the party was at the door and could not use it." : "Neither side is surprised."}`, null, "meeting");
       return e;
@@ -338,20 +344,31 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     const toBlows = (state, e) => {
       const m = monsterOf({ key: e.monsterKey, name: e.kind }), n = Math.max(0, Math.min(40, Math.trunc(Number(e.number)) || 0));
       const fighters = marching(pt.members).filter((c) => (c.hp ?? 1) > 0);
-      // v1.581.00: a man of a class and level fights as a character of that class; a Magic-User's spells are the referee's to run
+      // v1.581.00: a man of a class and level fights as a character of that class; casters use their class weapons until spell automation
       const man = m ? null : npcOf({ name: e.kind }), caster = man?.cls === "magic-user";
-      const men2 = man && !caster && W.classedNpc ? Array.from({ length: n }, (_, i) => W.classedNpc(man, { roll: rollDie, hitDiceFor: rules.hitDiceFor, name: n > 1 ? `${oneOf(e.kind)} ${i + 1}` : oneOf(e.kind) })) : [];
-      why = !openFightIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : caster ? `${e.kind} are Magic-Users, and their spells are the referee's to run` : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
+      const men2 = man && W.classedNpc ? Array.from({ length: n }, (_, i) => W.classedNpc(man, { roll: rollDie, hitDiceFor: rules.hitDiceFor, name: n > 1 ? `${oneOf(e.kind)} ${i + 1}` : oneOf(e.kind) })) : [];
+      why = !openFightIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
       if (why) return null;
       // his hired men (v1.575.00) stand behind the characters, each a normal man in his type's kit, moved by his master's player
       const men = M ? fighters.flatMap((c) => M.soldiersOf(c.troops).map((rec) => ({ rec, by: c }))) : [];
       // Preserve legacy room openings until the party explicitly sets a formation.
-      const lay = D.fightSetup(L, { abreast:pt.leader.abreast, at: { x: state.x, y: state.y }, trail: (state.trail ?? []).map(([x, y]) => ({ x, y })), feet: e.feet ?? 60, room: e.room ? (L.rooms ?? []).find((r) => r.id === e.room) ?? null : null, found, seen: doc.seen, party: [...fighters, ...men].map(() => 1), monsters: Array(n).fill(m?.size ?? 1) });
+      const layout = size => D.fightSetup(L, { abreast:pt.leader.abreast, at: { x: state.x, y: state.y }, trail: (state.trail ?? []).map(([x, y]) => ({ x, y })), feet: e.feet ?? 60, room: e.room ? (L.rooms ?? []).find((r) => r.id === e.room) ?? null : null, found, seen: doc.seen, party: [...fighters, ...men].map(() => 1), monsters: Array(n).fill(size) });
+      let footprint=m?.size ?? 1, lay=layout(footprint);
+      // A worm can extend lengthwise down a 10-foot passage. Keep the
+      // full footprint wherever possible and never place it through walls.
+      if(m?.key==="purple-worm" && !lay.monsters.some(Boolean)){
+        footprint=D.CELLS_PER_SQUARE;
+        lay=layout(footprint);
+      }
       const figures = []; let id = 1;
       fighters.forEach((c, i) => { const at = lay.party[i], f = roster.toFigure(c, { id: id++, side: "A" }); figures.push({ ...f, ...(at ? { x: at.x, y: at.y, facing: at.facing, placed: true } : { placed: false }) }); });
       men.forEach(({ rec, by }, i) => { const at = lay.party[fighters.length + i], f = roster.toFigure(rec, { id: id++, side: "A" }); figures.push({ ...f, hpSet: false, hiredBy: by.id, troop: rec.troop, ...(at ? { x: at.x, y: at.y, facing: at.facing, placed: true } : { placed: false }) }); });
       if (!m) lay.monsters.forEach((at, i) => { if (at) { const f = roster.toFigure(men2[i], { id: id++, side: "B" }); figures.push({ ...f, charId: null, npc: true, magic: men2[i].magic, x: at.x, y: at.y, facing: at.facing, placed: true }); } });
-      else lay.monsters.forEach((at, i) => { if (at) figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, name: `${m.name} ${i + 1}`, ac: m.ac, size: m.size ?? 1, stance: "attack", target: null, action: "melee", x: at.x, y: at.y, facing: at.facing, placed: true }); });
+      else lay.monsters.forEach((at, i) => {
+        if(!at) return;
+        const heads=m.key==="hydra" ? headsOf(e) : null;
+        figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, name: heads ? heads+"-headed Hydra "+(i+1) : `${m.name} ${i + 1}`,
+          ...(heads ? {heads,hp:heads*6,maxHp:heads*6,hpSet:true} : {}), ac: m.ac, size: footprint, stance: "attack", target: null, action: "melee", x: at.x, y: at.y, facing: at.facing, placed: true }); });
       if (!figures.some((f) => f.side === "B") || !figures.some((f) => f.side === "A" && f.placed)) { why = "there is no room to stand them on the map here"; return null; }
       restoreDefenders(doc,e.room,figures);
       if(e.returning){
@@ -369,10 +386,11 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       }));
       const fid = `delve-${now().toString(36)}-${rollDie(1000000).toString(36)}`;
       const r = openFightIn(tx, { cid, fid, title: `${e.kind} \u00b7 ${L.name} \u00b7 turn ${state.turn}`, uid, camp, control, extra: { delve: { lid, room: e.room ?? null, ...(e.room?{}:{origin:D.key(state.x,state.y),
-          returning:e.returning??null, kind:e.kind, monsterKey:e.monsterKey??null, number:n }) } },
+          returning:e.returning??null, kind:e.kind, monsterKey:m?.key??e.monsterKey??null, ...(m?.key==="hydra"?{heads:headsOf(e)}:{}), number:n }) } },
         state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
       if (!r.ok) { why = r.error ?? "the fight couldn't be opened"; return null; }
       tx.set(`oddCampaigns/${cid}`, clean({ ...camp, live: { fid, at: now() } }));
+      if(caster) say(e.kind+" fight with daggers. Automated spellcasting is unavailable.",null,"meeting");
       const armed = figures.filter((f) => f.npc && f.magic?.length);
       if (armed.length) say(`${armed.map((f) => `${f.name} (${roster.CLASS_LABEL?.[f.cls] ?? f.cls} ${f.level}) has magic: ${f.magic.join(", ")}`).join("; ")}. Book II's 5% a level; which item, and what it does in the fight, is the referee's to apply.`, [], "ruling");
       return fid;
@@ -619,7 +637,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
         if (mon && !doc.cleared[room.id] && !doc.peace?.[room.id]) { met = meet(next, mon, "room", room); stop = true; }
         const location=D.key(c.x,c.y), band=doc.roam?.[location];
         if(!met && band?.number>0) {
-          met={...meet(next,{name:band.kind,key:band.monsterKey,number:band.number},"returning"),
+          met={...meet(next,{name:band.kind,key:band.monsterKey,heads:band.heads,number:band.number},"returning"),
             returning:location,bandId:band.fid};
           stop=true;
         }

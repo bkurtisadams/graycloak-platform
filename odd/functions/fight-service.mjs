@@ -277,7 +277,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const chars = [];
     for (const f of party) { const ch = await tx.get(`oddCampaigns/${cid}/characters/${f.charId}`); if (ch) chars.push({ f, ch }); }
     const down = (f) => f.hp != null && f.hp <= 0;
-    const monsters = state.figures.filter((f) => (f.origSide ?? f.side) === "B" && f.monsterKey && down(f)).map((f) => { const m = rules.MONSTERS.find((x) => x.key === f.monsterKey); return m ? { count: m.hd.count, bonus: m.hd.bonus ?? 0 } : null; }).filter(Boolean)
+    const monsters = state.figures.filter((f) => (f.origSide ?? f.side) === "B" && f.monsterKey && down(f)).map((f) => { const m = rules.MONSTERS.find((x) => x.key === f.monsterKey); return m ? { count: m.key==="hydra" && f.heads ? f.heads : m.hd.count, bonus: m.hd.bonus ?? 0 } : null; }).filter(Boolean)
       .concat(state.figures.filter((f) => (f.origSide ?? f.side) === "B" && f.npc && !f.monsterKey && down(f)).map((f) => ({ count: f.level ?? 1, bonus: 0 }))); // a man of a class and level counts as a monster of his level (Book I)
     // Resolve the room once with the fight. A defeat, a retreat or a reserve
     // behind a narrow doorway must not remove surviving occupants.
@@ -311,7 +311,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         if(h.returning) delete roam[h.returning];
         if(number && (h.returning || party.some(f=>f.escapeAt))){
           const wounds=defendRoom({wounds:{band:old?.wounds??[]}},"band",enemies,removed);
-          roam[h.origin]={fid,number,wounds,kind:h.kind,monsterKey:h.monsterKey};
+          roam[h.origin]={fid,number,wounds,kind:h.kind,monsterKey:h.monsterKey,...(h.heads?{heads:h.heads}:{})};
         }
         tx.set(path,clean({...doc,roam,updatedAt:now()}));
       }

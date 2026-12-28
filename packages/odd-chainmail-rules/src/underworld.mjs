@@ -125,7 +125,7 @@ export const MONSTER_LEVEL_TABLES = Object.freeze({
   2: { die: 10, rows: [
     { name: "Hobgoblins", key: "hobgoblin" }, { name: "Zombies", key: "zombie" }, { name: "Lizards", options: ["lizard-giant", "lizard-subterranean"] },
     { name: "Warriors", npc: fm(2) }, { name: "Conjurers", npc: mu(3) }, { name: "Gnolls", key: "gnoll" },
-    { name: "Thouls" }, { name: "Ghouls", key: "ghoul" }, { name: "Berserkers", key: "berserker" },
+    { name: "Thouls", key: "thoul" }, { name: "Ghouls", key: "ghoul" }, { name: "Berserkers", key: "berserker" },
     { name: "Theurgists", npc: mu(4) }] },
   3: { die: 10, rows: [
     { name: "Wights", key: "wight" }, { name: "Heroes", npc: fm(4) }, { name: "Giant Hogs", key: "boar-giant" }, { name: "Giant Ants", key: "giant-ant" },

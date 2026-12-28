@@ -235,12 +235,12 @@ test("a meeting stood before the game opened fights itself can be stood again, a
   k.setDice(2); const lz = await k.call("bob", { op: "delveStand", id: b3 });
   assert.ok(lz.fid, lz.text);
   assert.match(rules.fightStore.fromStored(k.store.docs.get(fightPaths("c1", lz.fid).state)).figures.find((f) => f.side === "B").monsterKey, /^lizard-(giant|subterranean)$/);
-  const p2 = h.p.character(b2); h.store.docs.set(p2, { ...h.store.docs.get(p2), encounter: { ...h.store.docs.get(p2).encounter, kind: "Thouls", monsterKey: null } });
+  const p2 = h.p.character(b2); h.store.docs.set(p2, { ...h.store.docs.get(p2), encounter: { ...h.store.docs.get(p2).encounter, kind: "Unknown beasts", monsterKey: null } });
   const t = await h.call("bob", { op: "delveStand", id: b2 });
-  assert.equal(t.fid, null); assert.match(t.text, /Thouls have no fighting statistics yet/);
+  assert.equal(t.fid, null); assert.match(t.text, /Unknown beasts have no fighting statistics yet/);
   // v1.563.00: stood again with nothing changed, the chat isn't told again; one man stands, he doesn't "stand"
   assert.equal((await h.call("bob", { op: "delveStand", id: b2 })).fid, null);
-  const said = [...h.store.docs.entries()].filter(([k2]) => k2.startsWith("oddCampaigns/c1/chat/referee/")).map(([, v]) => v).filter((e) => /to meet the Thouls/.test(e.text));
+  const said = [...h.store.docs.entries()].filter(([k2]) => k2.startsWith("oddCampaigns/c1/chat/referee/")).map(([, v]) => v).filter((e) => /to meet the Unknown beasts/.test(e.text));
   assert.equal(said.length, 1, said.map((e) => e.text).join(" | ")); assert.match(said[0].text, /^\S+ stands to meet/); assert.equal(said[0].kind, "meeting");
 });
 
@@ -377,7 +377,7 @@ test("hired men stand in the dungeon fight as normal men, and the dead come off 
   assert.match(said, /Brom: hp \d+\/\d+(, \+\d+ xp)?, 2 of his men-at-arms slain/);
 });
 
-test("a man met by his title fights as a character of his class and level; a Magic-User waits on the referee (v1.581.00)", async () => {
+test("a man met by his title fights as a character of his class and level; Magic-Users fight with daggers (v1.581.00)", async () => {
   const g = await game(); const brom = await g.make("bob", "Brom"); await down(g, brom);
   g.setDice(6, 1, 1, 4, 5, 5); await g.call("bob", { op: "delveEnd", id: brom });
   const path = g.p.character(brom), old = g.store.docs.get(path);
@@ -405,14 +405,15 @@ test("a man met by his title fights as a character of his class and level; a Mag
   const raw = g.store.docs.get(fp.state); g.store.docs.set(fp.state, { ...raw, phase: "over", winner: "A", figures: raw.figures.map((f) => (f.side === "B" ? { ...f, hp: 0 } : f.side === "A" ? { ...f, hp: Math.max(1, f.hp ?? 1) } : f)) });
   const before = g.ch(brom).xp ?? 0, out = await act("bob", { type: "settle" });
   assert.equal(out.ok, true, out.error); assert.ok((g.ch(brom).xp ?? 0) > before, "experience for a 5th-level man");
-  // Evil Priests fight (a cleric); Conjurers wait on the referee
-  for (const [kind, want] of [["Evil Priests", "cleric"], ["Conjurers", null]]) {
+  // Evil Priests fight (a cleric); Conjurers use their class kit
+  for (const [kind, want] of [["Evil Priests", "cleric"], ["Conjurers", "magic-user"]]) {
     const h = await game(); const b = await h.make("bob", "Brom"); await down(h, b);
     h.setDice(6, 1, 1, 4, 5, 5); await h.call("bob", { op: "delveEnd", id: b });
     const pb = h.p.character(b); h.store.docs.set(pb, { ...h.store.docs.get(pb), encounter: { ...h.store.docs.get(pb).encounter, kind, monsterKey: null, number: 1, choice: null, outcome: null } });
     h.setDice(); const r = await h.call("bob", { op: "delveStand", id: b });
-    if (want) { const f = rules.fightStore.fromStored(h.store.docs.get(fightPaths("c1", r.fid).state)).figures.find((x) => x.side === "B"); assert.deepEqual([f.cls, f.level, f.alignment, f.weaponId], [want, 4, "chaos", "mace"]); }
-    else { assert.equal(r.fid, null); assert.match(r.text, /Conjurers are Magic-Users, and their spells are the referee's to run/); }
+    assert.ok(r.fid,r.text);
+    const f=rules.fightStore.fromStored(h.store.docs.get(fightPaths("c1",r.fid).state)).figures.find(x=>x.side==="B");
+    assert.deepEqual([f.cls,f.level,f.alignment,f.weaponId],want==="cleric" ? [want,4,"chaos","mace"] : [want,3,"neutral","dagger"]);
   }
 });
 
@@ -1275,4 +1276,77 @@ test("M1 · a saved room population survives a campaign mode change",async()=>{
   await g.call("bob",{op:"delveDoor",id,at:{x:8,y:1},act:"force"});
   await g.call("bob",{op:"delveMove",id,to:{x:9,y:1}});
   assert.equal(g.ch(id).encounter.number,9);
+});
+
+test("M2 · every Book III dungeon table row and subtype can open a game-controlled fight",async()=>{
+  for(const t of Object.values(rules.underworld.MONSTER_LEVEL_TABLES)){
+    for(const row of t.rows)for(const key of row.options??[row.key]){
+      const g=await game(),id=await g.make("bob","Brom");
+      await down(g,id);
+      const enc={underground:true,lid:"fosscraig-1",type:"wandering",kind:row.name,
+        monsterKey:key??null,number:1,feet:40};
+      if(row.heads)enc.heads=row.heads[1];
+      g.ch(id).encounter=enc;
+      const r=await g.call("bob",{op:"delveStand",id});
+      assert.ok(r.fid,row.name+" "+key+" "+r.text);
+      const st=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",r.fid).state));
+      const f=st.figures.find(x=>x.side==="B");
+      assert.equal(st.control[f.id],"game");
+      assert.ok(f.hp>0 && f.placed,row.name);
+      if(row.npc)assert.deepEqual([f.cls,f.level],[row.npc.cls,row.npc.level]);
+      else assert.equal(f.monsterKey,key);
+      if(row.heads){
+        assert.equal(f.maxHp,6*enc.heads);
+        assert.equal(rules.melee.hdOf(f),enc.heads);
+        assert.equal(rules.melee.combatProfile({...f,hp:f.hp-6}).dice,enc.heads-1);
+      }
+    }
+  }
+});
+
+test("M2 · old pending Thouls resume without a referee and only living wounded Thouls heal",async()=>{
+  const g=await game(),id=await g.make("bob","Mug");
+  await down(g,id);
+  g.ch(id).encounter={underground:true,lid:"fosscraig-1",type:"wandering",kind:"Thouls",
+    monsterKey:null,choice:"stand",fid:null,number:1,feet:40};
+  const r=await g.call("bob",{op:"delveStand",id});
+  assert.ok(r.fid,r.text);
+  const state=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",r.fid).state));
+  const f=state.figures.find(x=>x.side==="B");
+  assert.equal(f.monsterKey,"thoul");
+  f.hp=f.maxHp-2;
+  rules.melee.regenerate(state);
+  assert.equal(f.hp,f.maxHp-1);
+  f.hp=0;
+  rules.melee.regenerate(state);
+  assert.equal(f.hp,0);
+});
+
+test("M2 · hostile parley and failed evasion open automatic fights for formerly blocked opponents",async()=>{
+  for(const [kind,op,outcome] of [["Thouls","delveParley","attacked"],["Wizards","delveEvade","caught"]]){
+    const g=await game(),id=await g.make("bob","Brom");
+    await down(g,id);
+    g.ch(id).encounter={underground:true,lid:"fosscraig-1",type:"wandering",kind,
+      monsterKey:null,number:1,feet:10,surprise:"party"};
+    g.setDice(1,1);
+    const r=await g.call("bob",{op,id});
+    assert.equal(r.outcome,outcome,r.text);
+    assert.ok(r.fid);
+    assert.equal(g.ch(id).encounter.fid,r.fid);
+    assert.equal(g.store.docs.get(g.p.campaign).live.fid,r.fid);
+  }
+});
+
+test("M2 · a wandering hydra retains the table roll on the way into battle",async()=>{
+  const level=LEVEL();
+  level.level=2;
+  const g=await game({level}),id=await g.make("bob","Mug");
+  await down(g,id);
+  // Check, Level 2 matrix (6), Table 5 (11), 6–8 heads (2).
+  g.setDice(6,990000,850000,500000,6,6);
+  await g.call("bob",{op:"delveEnd",id});
+  assert.equal(g.ch(id).encounter.heads,7);
+  const r=await g.call("bob",{op:"delveStand",id});
+  const st=rules.fightStore.fromStored(g.store.docs.get(fightPaths("c1",r.fid).state));
+  assert.equal(st.figures.find(f=>f.side==="B").hp,42);
 });

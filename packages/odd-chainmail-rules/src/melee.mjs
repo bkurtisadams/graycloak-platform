@@ -33,7 +33,12 @@ import {
 import { alive, present, active, helpless, adjacent, centre, sz, takeDamage, lineOfSight, GONE } from "./board.mjs";
 import { moveInches } from "./movement.mjs";
 
-export const mon = (f) => (f.kind === "monster" ? MONSTERS.find((m) => m.key === f.monsterKey) : null);
+export function mon(f) {
+  if(f.kind!=="monster") return null;
+  const m=MONSTERS.find(m=>m.key===f.monsterKey);
+  // Starting heads determine HD and saves. Current HP determines attacks.
+  return m?.key==="hydra" && f.heads ? {...m,hd:{...m.hd,count:f.heads}} : m;
+}
 export const MEN_KEYS = Object.freeze(["bandit", "berserker", "brigand", "caveman", "merman"]);
 export const isMan = (f) => f.kind === "pc" || MEN_KEYS.includes(f.monsterKey);
 export const isEvil = (f) => f.kind === "monster" && mon(f)?.alignment === "chaos";
@@ -137,8 +142,8 @@ export function afterStrike(ctx, atk, tgt, res) {
   }
   if (abilityOf(m, "paralysis") && tgt.status !== "held" && tgt.pendingStatus !== "held") {
     const g = ghoulTouch(savesOf(tgt), rng, { elf: tgt.monsterKey === "elf" || tgt.race === "elf", mod: svMod });
-    if (g.immune) notes.push(`${tgt.name} is an elf: immune to the ghoul's touch.`);
-    else { notes.push(`Ghoul's touch: save vs paralyzation d20 ${g.roll}${svMod ? " +1" : ""} vs ${g.need}: ${g.saved ? "saved" : `held for ${g.turns} turns`}.`); if (g.held) tgt.pendingStatus = "held"; }
+    if (g.immune) notes.push(`${tgt.name} is an elf: immune to the ${m.name.toLowerCase()}'s touch.`);
+    else { notes.push(`${m.name}'s touch: save vs paralyzation d20 ${g.roll}${svMod ? " +1" : ""} vs ${g.need}: ${g.saved ? "saved" : `held for ${g.turns} turns`}.`); if (g.held) tgt.pendingStatus = "held"; }
   }
   if (abilityOf(m, "petrify") && ["cockatrice", "basilisk"].includes(m.key)) {
     const sv = petrifySave(savesOf(tgt), rng, svMod);
@@ -166,6 +171,11 @@ export function afterStrike(ctx, atk, tgt, res) {
 export function regenerate(state) {
   const out = [];
   for (const f of state.figures) {
+    if(f.monsterKey==="thoul" && f.placed && !GONE.includes(f.status) && f.hp>0 && f.hp<f.maxHp){
+      f.hp++;
+      out.push({text:f.name+" regenerates 1 hit point ("+f.hp+"/"+f.maxHp+").",pub:f.name+" begins to heal."});
+      continue;
+    }
     if (!["troll", "vampire"].includes(f.monsterKey) || f.firstHitRound == null || !f.placed || GONE.includes(f.status)) continue;
     if (f.monsterKey === "vampire" && f.hp <= 0) { f.status = "gaseous"; f.target = null; out.push(`${f.name} turns to gas and escapes to its coffin.`); continue; }
     if (f.monsterKey === "troll") {
