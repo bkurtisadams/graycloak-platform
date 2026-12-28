@@ -68,20 +68,36 @@ export function distIn(a, b) {
   const ca = centre(a), cb = centre(b);
   return Math.round((Math.hypot(ca.x - cb.x, ca.y - cb.y) / CELLS_PER_INCH) * 10) / 10;
 }
-/** Line of sight between footprint centres: no wall cell on the line between them. */
-export function lineOfSight(state, a, b) {
-  let x0 = Math.round(centre(a).x), y0 = Math.round(centre(a).y); const x1 = Math.round(centre(b).x), y1 = Math.round(centre(b).y);
-  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-  let err = dx + dy;
-  while (!(x0 === x1 && y0 === y1)) {
-    const e2 = 2 * err; if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; }
-    if (!(x0 === x1 && y0 === y1) && isWall(state, x0, y0)) return false;
+// An open diagonal requires both orthogonal neighbours to be clear.
+// Use the touching corners of large footprints, not their centres.
+export function meleeContact(state,a,b) {
+  if(!adjacent(a,b))return false;
+  const ax=Math.max(a.x,Math.min(b.x,a.x+sz(a)-1));
+  const ay=Math.max(a.y,Math.min(b.y,a.y+sz(a)-1));
+  const bx=Math.max(b.x,Math.min(a.x,b.x+sz(b)-1));
+  const by=Math.max(b.y,Math.min(a.y,b.y+sz(b)-1));
+  return ax===bx || ay===by || !state.walls ||
+    (!isWall(state,ax,by) && !isWall(state,bx,ay));
+}
+
+// Walk the cells crossed by a centre ray. At exact grid vertices both
+// side cells count, so reversing the shot gives the same result.
+export function lineOfSight(state,a,b) {
+  let x=Math.round(centre(a).x),y=Math.round(centre(a).y);
+  const tx=Math.round(centre(b).x),ty=Math.round(centre(b).y);
+  const nx=Math.abs(tx-x),ny=Math.abs(ty-y),sx=Math.sign(tx-x),sy=Math.sign(ty-y);
+  for(let i=0,j=0;i<nx || j<ny;){
+    const d=(2*i+1)*ny-(2*j+1)*nx;
+    if(!d && (isWall(state,x+sx,y)||isWall(state,x,y+sy)))return false;
+    if(d<=0){x+=sx;i++;}
+    if(d>=0){y+=sy;j++;}
+    if((x!==tx || y!==ty) && isWall(state,x,y))return false;
   }
   return true;
 }
 /** Locked in melee: adjacent to an active enemy with either targeting the other. */
 export function inMelee(state, f) {
-  return state.figures.some((e) => active(e) && e.side !== f.side && adjacent(e, f) && (e.target === f.id || f.target === e.id));
+  return state.figures.some((e) => active(e) && e.side !== f.side && meleeContact(state,e, f) && (e.target === f.id || f.target === e.id));
 }
 const AROUND = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 /** Every active figure in the group is boxed in by walls or figures on all eight sides. */

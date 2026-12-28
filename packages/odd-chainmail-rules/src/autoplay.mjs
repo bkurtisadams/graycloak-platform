@@ -8,7 +8,7 @@
  * another way to attack (a shot he could take now, or a combat spell): then
  * the player is asked once, and may let him stand.
  */
-import { present, active, adjacent, distIn } from "./board.mjs";
+import { present, active, meleeContact, distIn } from "./board.mjs";
 import { firePreview } from "./missiles.mjs";
 import { combatSpellsFor } from "./casting.mjs";
 
@@ -16,7 +16,7 @@ const foesOf = (state, f) => state.figures.filter((e) => e.side !== f.side && e.
 const nearestFirst = (f) => (a, b) => distIn(f, a) - distIn(f, b) || a.id - b.id;
 
 /** The enemies in contact with a figure. */
-export const inContact = (state, f) => foesOf(state, f).filter((e) => adjacent(e, f));
+export const inContact = (state, f) => foesOf(state, f).filter((e) => meleeContact(state,e, f));
 
 /** Another way to attack for a figure with no one in reach: { fire: id } (the nearest enemy he can shoot now), { cast: true }, or null. */
 export function otherAttack(state, f) {
@@ -42,7 +42,7 @@ export function closeOrders(state, ids) {
     if ((f.action ?? "melee") !== "melee" || f.stance === "parry" || (f.moved ?? 0) > 0) continue;
     if (f.missile || String(f.cls ?? "").toLowerCase() === "magic-user") continue;
     const foes = foesOf(state, f);
-    if (!foes.length || foes.some((e) => adjacent(e, f))) continue;
+    if (!foes.length || foes.some((e) => meleeContact(state,e, f))) continue;
     const own = foes.find((e) => e.id === f.target);
     out.push({ id: f.id, targetId: (own ?? foes.sort(nearestFirst(f))[0]).id });
   }

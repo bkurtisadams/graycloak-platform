@@ -26,7 +26,7 @@ import { hdValue, isPerson } from "./casting.mjs";
 import { avoidsForce } from "./reactions.mjs";
 import { moveBudget, dir8 } from "./engagement.mjs";
 import { opponent } from "./turn-sequence.mjs";
-import { present, active, sz, centre, adjacent, distIn, lineOfSight } from "./board.mjs";
+import { present, active, sz, centre, meleeContact, distIn, lineOfSight } from "./board.mjs";
 import { reachFor, moveInches, moveFigure, mayCharge as mayChargeNow } from "./movement.mjs";
 
 export const PURSUIT_INCHES = 9; // Book III: pursuit goes on while not more than 90 feet separate them (1" = 10 feet underground)
@@ -43,7 +43,7 @@ export const lairOf = (state, f) => (f.kind === "monster" ? (state.chests ?? [])
 export const isCaster = (f) => f.kind === "pc" && ["magic-user", "cleric"].includes(f.cls);
 export const woundFrac = (e) => (e.maxHp ? Math.max(0, e.hp) / e.maxHp : 1);
 export const leaderOf = (state, side) => state.figures.filter((e) => e.side === side && present(e) && e.kind === "pc").sort((a, b) => b.level - a.level)[0] ?? null;
-export const engagedByAlly = (state, f, t) => state.figures.some((a) => a !== f && a.side === f.side && active(a) && a.target === t.id && adjacent(a, t));
+export const engagedByAlly = (state, f, t) => state.figures.some((a) => a !== f && a.side === f.side && active(a) && a.target === t.id && meleeContact(state,a, t));
 /** Best reachable cell toward t. charge: only cells in contact. maxCost in half-cells. */
 export function approach(state, f, t, { charge = false, maxCost = Infinity } = {}) {
   const was = f.charging; f.charging = charge;
@@ -51,7 +51,7 @@ export function approach(state, f, t, { charge = false, maxCost = Infinity } = {
   let best = null;
   for (const n of reach.values()) {
     if (n.passOnly || n.cost === 0 || n.cost > maxCost) continue;
-    const probe = { x: n.x, y: n.y, size: sz(f) }; const touch = adjacent(probe, t);
+    const probe = { x: n.x, y: n.y, size: sz(f) }; const touch = meleeContact(state,probe, t);
     if (charge && !touch) continue;
     const c = centre(probe), d = Math.hypot(c.x - centre(t).x, c.y - centre(t).y);
     const score = (touch ? 0 : 1000) + d * 10 + n.cost / 100;
@@ -82,7 +82,7 @@ export function hostileOrder(state,f) {
   if(!f.hostileCaster || state.control?.[f.id]!=="game" || !active(f) || !f.placed ||
      f.moved>0 || f.charging || f.status==="paralyzed" || f.side!=="B") return null;
   const foes=state.figures.filter(e=>e.side!==f.side && e.placed && active(e));
-  if(!foes.length || foes.some(e=>adjacent(f,e))) return null;
+  if(!foes.length || foes.some(e=>meleeContact(state,f,e))) return null;
   const visible=foes.filter(e=>lineOfSight(state,f,e)).sort((a,b)=>distIn(f,a)-distIn(f,b));
   if(!visible.length) return null;
   const spells=spellsFor(f);
@@ -131,7 +131,7 @@ export function decide(state, f, events = []) {
   let foes = state.figures.filter((e) => e.side !== f.side && present(e) && e.placed);
   if (!foes.length) return null;
   if (f.kind === "monster" && !state.outdoors && foes.every((e) => distIn(f, e) > PURSUIT_INCHES)) { f.action = "hold"; f.target = null; return `${n} lets them go: more than 90 feet between them (Book III)`; }
-  if (f.kind === "monster" && avoidsForce(m.mind.intelligence, forceOf(state, f)) && !foes.some((e) => adjacent(f, e))) {
+  if (f.kind === "monster" && avoidsForce(m.mind.intelligence, forceOf(state, f)) && !foes.some((e) => meleeContact(state,f, e))) {
     const fc = forceOf(state, f), why = `${fc.foeCount} against ${fc.ownCount}, ${Math.round(fc.foeHd * 10) / 10} HD against ${Math.round(fc.ownHd * 10) / 10}`;
     f.target = null; f.action = "hold";
     const back = retreat(state, f, foes);
@@ -145,9 +145,9 @@ export function decide(state, f, events = []) {
   if (f.breathLeft !== 0 && (m?.key.startsWith("dragon-") || m?.key === "chimera")) special = `, breath ready (${f.breathLeft ?? 3} left)`;
   const dist = (e) => distIn(f, e);
   const half = Math.floor(moveBudget(moveInches(f)) / 2) - (f.moved ?? 0);
-  const canTouch = (e) => adjacent(f, e) || !!approach(state, f, e)?.touch;
-  const chargeTo = (e) => (prof !== "mindless" && !adjacent(f, e) && mayCharge(f) ? approach(state, f, e, { charge: true }) : null);
-  const onMe = foes.find((e) => e.target === f.id && adjacent(e, f) && active(e));
+  const canTouch = (e) => meleeContact(state,f, e) || !!approach(state, f, e)?.touch;
+  const chargeTo = (e) => (prof !== "mindless" && !meleeContact(state,f, e) && mayCharge(f) ? approach(state, f, e, { charge: true }) : null);
+  const onMe = foes.find((e) => e.target === f.id && meleeContact(state,e, f) && active(e));
   const byDist = foes.slice().sort((a, b) => dist(a) - dist(b));
   let t = byDist[0], why = "nearest";
   if (prof !== "mindless" && !canTouch(t)) {
@@ -161,7 +161,7 @@ export function decide(state, f, events = []) {
   } else if (prof === "cunning") {
     if (onMe) { t = onMe; why = "it is attacking him"; }
     else {
-      const gang = foes.filter((e) => engagedByAlly(state, f, e) && (adjacent(f, e) || approach(state, f, e, { maxCost: half })?.touch));
+      const gang = foes.filter((e) => engagedByAlly(state, f, e) && (meleeContact(state,f, e) || approach(state, f, e, { maxCost: half })?.touch));
       if (gang.length) { t = gang.sort((a, b) => dist(a) - dist(b))[0]; why = "ganging up with allies"; }
     }
   } else if (prof === "intelligent") {
@@ -172,7 +172,7 @@ export function decide(state, f, events = []) {
   }
   why += special;
   f.stance = "attack"; f.action = "melee"; f.target = t.id;
-  if (adjacent(f, t)) { f.facing = dir8(centre(t).x - centre(f).x, centre(t).y - centre(f).y) ?? f.facing; return `${n} fights ${t.name}: adjacent, ${why}`; }
+  if (meleeContact(state,f, t)) { f.facing = dir8(centre(t).x - centre(f).x, centre(t).y - centre(f).y) ?? f.facing; return `${n} fights ${t.name}: adjacent, ${why}`; }
   const walk = approach(state, f, t);
   if (walk?.touch) { moveTo(f, walk.n.x, walk.n.y); f.target = t.id; return `${n} closes on ${t.name}: ${why}`; }
   const ch = chargeTo(t);
@@ -226,7 +226,7 @@ function runSelfTests() {
     ok(Math.hypot(hoard.figures[1].x - 30, hoard.figures[1].y - 5) / 3 > 6, "lair defenders aren't leashed to the hoard: the orc goes past the old 6\"");
     const s2 = st([pc(1, 10, 5), mo(3, "orc", 14, 5)]);
     const line = behave(s2, "B").find((e) => e.type === "behaviour").lines[0].text;
-    ok(/closes on F1/.test(line) && adjacent(s2.figures[1], s2.figures[0]), "orc closes when it can touch");
+    ok(/closes on F1/.test(line) && meleeContact(s2,s2.figures[1], s2.figures[0]), "orc closes when it can touch");
   }
   // Bestial: most wounded in reach.
   {

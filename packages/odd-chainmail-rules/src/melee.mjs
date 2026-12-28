@@ -32,7 +32,7 @@ import {
   abilityOf, drainLevels, risesAs, ghoulTouch, petrifySave, poisonBite, wyvernStings, swallows, hydraHeads, CLUMSY_BIG,
   trollRound, regenAmount, TROLL_RISES_AT, stopsRegeneration, breathOrBite, BREATH, inBreath, gazeCheck, reflectedGaze, BLIND
 } from "./specials.mjs";
-import { alive, present, active, helpless, adjacent, centre, sz, takeDamage, lineOfSight, GONE } from "./board.mjs";
+import { alive, present, active, helpless, adjacent, meleeContact, centre, sz, takeDamage, lineOfSight, GONE } from "./board.mjs";
 import { moveInches } from "./movement.mjs";
 
 export function mon(f) {
@@ -228,7 +228,7 @@ export function monsterPowers(state, rng) {
     if (m.key === "gorgon" && t && present(t)) {
       const bb = breathOrBite(99, rng); if (!bb.breathes) continue;
       d.acted = state.round;
-      const caught = state.figures.filter((e) => e.side !== d.side && present(e) && adjacent(d, e) && attackFacing(centre(d), d.facing, centre(e)) === "front");
+      const caught = state.figures.filter((e) => e.side !== d.side && present(e) && meleeContact(state,d, e) && attackFacing(centre(d), d.facing, centre(e)) === "front");
       const items = caught.map((e) => { const sv = saveVsSpellsLike(e, "stone", rng); if (!sv.saved) { e.status = "petrified"; e.target = null; } return { text: `${e.name}: save vs stone d20 ${sv.roll} vs ${sv.need}: ${sv.saved ? "saved" : "turned to stone"}`, hit: !sv.saved }; });
       cards.push({ title: [{ fig: d.id }, { text: " breathes its petrifying breath (6')" }], items: items.length ? items : [{ text: "No one in front of it." }] });
       continue;
@@ -275,8 +275,8 @@ export function resolveMeleeRound(state, rng) {
   for (const f of state.figures) {
     if (!active(f) || spent(f)) continue;
     const cur = f.target != null ? byId(f.target) : null;
-    if (cur && present(cur) && adjacent(f, cur)) continue;
-    const foes = state.figures.filter((e) => active(e) && !spent(e) && e.side !== f.side && e.target === f.id && adjacent(e, f));
+    if (cur && present(cur) && meleeContact(state,f, cur)) continue;
+    const foes = state.figures.filter((e) => active(e) && !spent(e) && e.side !== f.side && e.target === f.id && meleeContact(state,e, f));
     if (!foes.length) continue;
     const foe = foes.sort((a, b) => (a.moveSeq ?? 0) - (b.moveSeq ?? 0))[0];
     f.target = foe.id; f.facing = dir8(centre(foe).x - centre(f).x, centre(foe).y - centre(f).y) ?? f.facing;
@@ -288,7 +288,7 @@ export function resolveMeleeRound(state, rng) {
     if (f.kind === "pc" && f.weaponId === null) { note(f.name + " is unarmed and cannot strike or parry."); continue; }
     const t = byId(f.target);
     if (!t || !present(t)) continue;
-    if (!adjacent(f, t)) { note(`${f.name} targets ${t.name} but isn't adjacent: no attack.`); continue; }
+    if (!meleeContact(state,f, t)) { note(adjacent(f,t) ? `A corner blocks ${f.name} from striking ${t.name}.` : `${f.name} targets ${t.name} but isn't adjacent: no attack.`); continue; }
     if (f.stance === "parry" && t.target !== f.id) continue;
     const priorContact = state.contacts.get(pairKey(f.id, t.id))?.lastRound === state.round - 1;
     if (!priorContact && t.target !== f.id && !helpless(t) && inMeleeLastRound(state, t, f.id) && !canJoinMelee(f.moved, moveInches(f))) {
@@ -444,6 +444,13 @@ function runSelfTests() {
   }
   ok(combatant(pc(1, "A", 0, 0, { weaponBroken: true })).thrown === 0, "a broken weapon gives no attack dice");
 
+  {
+    const a=pc(1,"A",5,5,{target:2}), b=orc(2,6,6,{target:1});
+    const s=st([a,b]);
+    s.walls[6][5]=true;
+    resolveMeleeRound(s,()=>0.99);
+    ok(a.hp===6 && b.hp===6 && !s.contacts.size,"a wall prevents both attacks around a corner");
+  }
   // Exchange: two figures fighting each other.
   {
     const a = pc(1, "A", 5, 5, { target: 2 }), b = orc(2, 6, 5, { target: 1 });

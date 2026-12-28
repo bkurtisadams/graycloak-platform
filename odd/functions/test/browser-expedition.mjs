@@ -588,11 +588,26 @@ try {
   for (const page of [phone,desktop]) {
     await page.locator("#prepareTrip").click();
     const prep=page.locator("#expeditionPrep");
+    await prep.locator("summary").first().click();
+    await prep.locator("#hqDays").fill("0");
+    assert.ok(await prep.locator("#hqRest").isDisabled());
+    await prep.locator("#hqFull").click();
+    assert.ok(await prep.locator("#hqRest").isEnabled());
+    await prep.locator("summary").last().click();
+    await prep.locator("[data-supply=torches]").check();
+    assert.match(await prep.locator("#hqQuote").innerText(),/gp left/);
     assert.match(await prep.innerText(),/turns of light/);
     assert.equal(await prep.locator(".prep-row").count(),2);
     assert.equal(await prep.locator("[data-prep=road]").count(),page===phone?0:1);
     assert.ok(await prep.evaluate(el=>el.scrollWidth<=el.clientWidth));
-    if(page===desktop)await page.locator("#dlgClose").click();
+    if(page===desktop){
+      await prep.locator("#hqBuy").click();
+      await prep.getByText(/bought .*Torches/i).first().waitFor();
+      await prep.locator("summary").first().click();
+      await prep.locator("#hqRest").click();
+      await prep.getByText(/Rested at/i).first().waitFor();
+      await prep.locator("[data-prep=close]").click();
+    }
   }
   await phone.locator("[data-prep=market]").click();
   await phone.locator(".tr-panel [data-visit=inn]").click();

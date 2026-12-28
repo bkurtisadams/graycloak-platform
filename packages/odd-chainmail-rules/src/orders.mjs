@@ -14,7 +14,7 @@
  *              troll burned or put in acid will not rise)
  *   A gaze defence (averting the eyes, holding up a mirror) is an order too.
  */
-import { present, active, adjacent, centre, isWall, distIn, released } from "./board.mjs";
+import { present, active, meleeContact, centre, isWall, distIn, released } from "./board.mjs";
 import { dir8, moveBudget } from "./engagement.mjs";
 import { moveInches, allowanceOf } from "./movement.mjs";
 import { combatSpellsFor, HOLD_PERSON_MAX } from "./casting.mjs";
@@ -119,7 +119,7 @@ export function setOrders(state, f, o = {}) {
       if (!has("action")) {
         if (f.action === "hold") f.action = "melee";
         if (f.kind === "pc" && !f.action?.startsWith?.("cast:")) {
-          if (adjacent(f, t)) f.action = "melee";
+          if (meleeContact(state,f, t)) f.action = "melee";
           else if (f.missile && missileBand(distIn(f, t), missileRange(f.missile))) f.action = "fire";
         }
       }

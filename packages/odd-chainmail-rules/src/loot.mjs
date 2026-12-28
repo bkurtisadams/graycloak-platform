@@ -13,7 +13,7 @@ import { WEAPON_LABEL } from "./orders.mjs";
 import { EQUIPMENT_BY_KEY } from "./equipment.mjs";
 import { isPerson } from "./casting.mjs";
 import { emptyInventory, transferItem, transferCoins, isEmpty, coinCount } from "./inventory.mjs";
-import { alive, active, adjacent } from "./board.mjs";
+import { alive, active, meleeContact } from "./board.mjs";
 
 export const MISSILE_LABEL = Object.freeze({ shortbow: "Short bow", longbow: "Long bow", lightcrossbow: "Light crossbow", heavycrossbow: "Heavy crossbow", sling: "Sling" });
 /** Armour a figure's AC implies, for what it leaves when it falls. */
@@ -46,8 +46,8 @@ export const hasLoot = (f) => (f.remains ? !isEmpty(f.remains) : coinCount(f.inv
 export function searchable(state, pc) {
   const out = [];
   if (!pc || pc.kind !== "pc" || !active(pc)) return out;
-  for (const f of state.figures) if (f !== pc && f.placed && !alive(f) && f.hp != null && adjacent(pc, f) && !(f.monsterKey === "troll" && !f.burned)) out.push({ id: `fig-${f.id}`, label: `${f.name} (fallen)` });
-  for (const c of state.chests ?? []) if (adjacent(pc, { x: c.x, y: c.y, size: 1 })) out.push({ id: `chest-${c.id}`, label: c.label });
+  for (const f of state.figures) if (f !== pc && f.placed && !alive(f) && f.hp != null && meleeContact(state,pc, f) && !(f.monsterKey === "troll" && !f.burned)) out.push({ id: `fig-${f.id}`, label: `${f.name} (fallen)` });
+  for (const c of state.chests ?? []) if (meleeContact(state,pc, { x: c.x, y: c.y, size: 1 })) out.push({ id: `chest-${c.id}`, label: c.label });
   return out;
 }
 function source(state, id, touch) {

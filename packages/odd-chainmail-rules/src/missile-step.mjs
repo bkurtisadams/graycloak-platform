@@ -17,7 +17,7 @@ import { MONSTERS } from "./monsters.mjs";
 import { missileBand, missileRange } from "./tables.mjs";
 import { fireVolley, dexOf } from "./missiles.mjs";
 import { savesOf, hdOf, baneHit, monsterPowers } from "./melee.mjs";
-import { alive, present, active, adjacent, distIn, lineOfSight, inMelee, isWall, sz, takeDamage, wonOver } from "./board.mjs";
+import { alive, present, active, meleeContact, distIn, lineOfSight, inMelee, isWall, sz, takeDamage, wonOver } from "./board.mjs";
 import { footCells } from "./movement.mjs";
 import { BLIND } from "./specials.mjs";
 
@@ -125,7 +125,7 @@ export function resolveMissileStep(state, rng) {
       if (inMelee(state, f)) { note(`${f.name} is in melee and can't fire.`); continue; }
       if (inMelee(state, t)) { note(`${f.name} holds fire: ${t.name} is in a melee.`); continue; }
       if (!lineOfSight(state, f, t)) { note(`${f.name} has no line of sight to ${t.name}.`); continue; }
-      if (f.averted && BLIND.missileAdjacentOnly && !adjacent(f, t)) { note(`${f.name} is averting his eyes: missiles only at an adjacent target.`); continue; }
+      if (f.averted && BLIND.missileAdjacentOnly && !meleeContact(state,f, t)) { note(`${f.name} is averting his eyes: missiles only at an adjacent target.`); continue; }
       if (!missileBand(d, missileRange(f.missile))) { note(`${t.name} is out of range (${d}" of ${missileRange(f.missile)}").`); continue; }
       plans.push({ f, t, kind: "fire" });
     } else if (f.action.startsWith("cast:")) {

@@ -1,4 +1,4 @@
-import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.46.1";
+import {actionGuide,townGuide} from "./player-controls.mjs?v=1.1038.47";
 // village-ui.mjs — the settlement scene's drawing and markup, with no page state (v1.572.00, 25 Nov 2026).
 // combat-grid.html keeps the state, the requests and the event binding; it hands these functions the place, the
 // characters and what the viewer may do (env), and gets strings back. Moved out of the page unchanged:
@@ -241,10 +241,10 @@ export function readiness(group,travel,rs) {
   return {rows,torches,oil,rations,soldiers,unknown,warnings};
 }
 
-export function preparationHtml(report,travel,place,name,mayOpen) {
+export function preparationHtml(report,travel,place,name,mayOpen,services="") {
   const {rows,warnings,torches,oil,rations,soldiers,unknown}=report;
   const leader=rows.find(m=>m.id===travel?.id);
-  return `<section id="expeditionPrep">
+  return `<section id="expeditionPrep">${services}
     <strong>${esc(name)} · ${rows.length} in formation · ${soldiers}${unknown?"+":""} soldiers</strong>
     <div>${leader?esc(leader.name)+" leads · ":""}${travel?.abreast??3} abreast</div>
     ${rows.map((m,i)=>`<div class="prep-row"><span>${i+1}. ${esc(m.name)} · ${m.hp==null?"HP unknown":esc(m.hp)+"/"+esc(m.maxHp)+" HP"} · ${m.hidden?"Private pack":esc(m.pace)+"″"}</span>
@@ -283,7 +283,7 @@ export function villageDockHtml(env, c, g, placeName) {
     const follows=leader && !env.travel.walks;
     return `<div class="ps-strip dv-dock vg-dock">${chips}${env.view.at ? "" :
       `<span class="dv-note">${actionGuide("town",guide,placeName+" · Day "+env.dayOf(c))}</span>
-      ${free ? `<span class="dv-acts action-options" role="group" aria-label="Town actions"><button type="button" id="prepareTrip">Prepare${checks.warnings.length?" · "+checks.warnings.length+" to review":""}</button>${visits}${follows?'<button type="button" id="wStay">Stay in town</button>':""}<button type="button" class="${guide.primary==="leave"?"done":""}" id="wLeaveScene">${follows?"Leave party and travel alone":env.travel?.members.length>1?"Travel with party":"Leave by the road"}</button></span>` : ""}`}</div>`;
+      ${free ? `<span class="dv-acts action-options" role="group" aria-label="Town actions"><button type="button" id="prepareTrip">Headquarters${checks.warnings.length?" · "+checks.warnings.length+" to review":""}</button>${visits}${follows?'<button type="button" id="wStay">Stay in town</button>':""}<button type="button" class="${guide.primary==="leave"?"done":""}" id="wLeaveScene">${follows?"Leave party and travel alone":env.travel?.members.length>1?"Travel with party":"Leave by the road"}</button></span>` : ""}`}</div>`;
   }
   return `<div class="ps-strip dv-dock vg-dock">${chips}<span class="dv-note">${fosscraigLead}${note}</span><span class="dv-acts"><button type="button" id="wLeaveScene" title="Out of ${esc(placeName)}, onto the kingdom map" ${env.busy ? "disabled" : ""}>Leave by the road</button></span></div>`;
 }
@@ -295,6 +295,11 @@ export const VILLAGE_CSS = `
 #expeditionPrep .prep-row,#expeditionPrep .prep-actions{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 #expeditionPrep .prep-row{border-bottom:1px solid #acb4ba;padding-bottom:4px}
 #expeditionPrep ul{margin:0;padding:8px 8px 8px 25px;border-left:3px solid #bc852c;background:#bc852c15}
+#expeditionPrep details{border:1px solid #acb4ba;border-radius:6px;padding:8px}
+#expeditionPrep summary{cursor:pointer;font-weight:bold;padding:5px}
+#expeditionPrep label{display:flex;gap:6px;align-items:center;min-height:36px}
+#expeditionPrep input[type=checkbox]{width:18px;height:18px;flex:none}
+#expeditionPrep select,#hqDays{min-width:0;max-width:75%;padding:6px}
 #expeditionPrep button{min-height:40px}
 #expeditionPrep .prep-actions button{flex:1}
 
@@ -384,4 +389,54 @@ export function recruitmentHtml(board,rs){
     <button id="refreshRecruits" type="button">Refresh availability</button>
     ${cards||"<p>No candidates left this week. Use Seek at the inn to search for a specific class.</p>"}
   </div>`;
+}
+
+export function headquarters(env,people,place,message){
+  const rest=place.inn?`<details data-hq><summary>Rest &amp; heal · ${esc(place.inn)}</summary>
+    <p>1 HP per two consecutive days. Rest restores spent spells and ends the current expedition for those selected.</p>
+    <label>Days <input type="number" min="1" max="60" value="2" id="hqDays"></label>
+    <button id="hqFull">Until healed</button>
+    ${people.map((m,i)=>`<label><input type="checkbox" checked data-rest-member="${i}"> <span></span></label>`).join("")}
+    <button id="hqRest" class="done">Rest selected</button></details>`:"";
+  const market=place.market?`<details data-hq><summary>Resupply · Market</summary>
+    <label>Buyer <select id="hqBuyer">${people.map((m,i)=>`<option value="${i}">${esc(m.name)} · ${m.coins?.gp??0} gp</option>`).join("")}</select></label>
+    ${env.rs.supplies.map(e=>`<label><input type="checkbox" data-supply="${e.key}"> ${esc(e.name)} · ${e.cost} gp</label>`).join("")}
+    <p id="hqQuote" role="status"></p><button class="done" id="hqBuy">Buy supplies</button></details>`:"";
+  return `<div class="prep-actions"><strong role="status">${esc(message)}</strong><button data-prep="close">Close</button></div>`+
+    (people.length?rest+market:"");
+}
+
+export function bindHeadquarters(root,env,people,submit){
+  const find=s=>root.querySelector(s), days=find("#hqDays"), buyer=find("#hqBuyer");
+  const boxes=[...root.querySelectorAll("[data-rest-member]")];
+  const selected=()=>people.filter((_,i)=>boxes[i]?.checked);
+  const keys=()=>[...root.querySelectorAll("[data-supply]:checked")].map(b=>b.dataset.supply);
+  function preview(){
+    if(days){
+      const n=days.valueAsNumber, valid=days.checkValidity() && Number.isInteger(n);
+      boxes.forEach((box,i)=>{
+        const m=people[i], pay=valid && m.troops && M.settlePay(m.troops,m.coins?.gp??0,env.dayOf(m)+n);
+        box.nextElementSibling.textContent=valid?restEstimate(env,m,n)+(m.spellsSpent?" · spells restored":"")+
+          (pay?.left?" · unpaid troops will leave":pay?.paid?" · wages "+pay.paid+" gp":""):m.name;
+      });
+      find("#hqRest").disabled=!valid||!selected().length;
+      find("#hqFull").disabled=!selected().length;
+    }
+    if(buyer){
+      const q=env.rs.resupply(people[buyer.value],keys());
+      find("#hqBuy").disabled=!q.ok;
+      find("#hqQuote").textContent=q.ok?q.cost+" gp · "+q.ch.coins.gp+" gp left · move "+q.move+"″":q.error;
+    }
+  }
+  root.addEventListener("input",preview);
+  if(days){
+    find("#hqFull").onclick=()=>{
+      let n=1;
+      while(n<60 && selected().some(c=>env.heal(c,n)<c.maxHp-c.hp))n++;
+      days.value=n;preview();
+    };
+    find("#hqRest").onclick=()=>submit("companyRest",selected(),{ids:selected().map(c=>c.id),days:days.valueAsNumber});
+  }
+  if(buyer)find("#hqBuy").onclick=()=>submit("resupply",[people[buyer.value]],{id:people[buyer.value].id,keys:keys()});
+  preview();
 }

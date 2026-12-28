@@ -57,7 +57,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
   function aftermath(state, header) {
     if (state.force?.reserve || !header?.auto || !header.delve?.room || state.phase !== "fight" ||
         !["elect","move-A","orders"].includes(state.step)) return null;
-    const { present, active, helpless, adjacent } = rules.board;
+    const { present, active, helpless } = rules.board;
     if (state.figures.some(f => (f.origSide && f.origSide !== f.side) ||
         (f.monsterKey === "troll" && f.firstHitRound != null && !f.burned))) return null;
     const live = state.figures.filter(present);
@@ -65,7 +65,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const party = live.filter(f => f.side === "A" && active(f) && !helpless(f) && f.placed);
     if (!party.length || !foes.length || foes.some(f => !f.placed || !helpless(f) ||
         f.charId || state.control[f.id] !== "game")) return null;
-    const reach = foes.every(t => party.some(f => adjacent(t,f)));
+    const reach = foes.every(t => party.some(f => rules.board.meleeContact(state,t,f)));
     return { caller:rules.readiness.callerOf(state,"A"), count:foes.length,
       bind:reach, dispatch:reach && foes.every(t=>t.status==="asleep" && !t.invulnerable),
       party, foes };
@@ -101,7 +101,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         if (!now?.[choice] || state.step!=="orders") return blocked();
         const assigned = new Set();
         for (const f of now.party) {
-          const t = now.foes.find(g=>!assigned.has(g.id) && rules.board.adjacent(f,g));
+          const t = now.foes.find(g=>!assigned.has(g.id) && rules.board.meleeContact(state,f,g));
           if (t) assigned.add(t.id);
           if (choice==="bind") {
             if (t) { t.status="surrendered"; t.bound=true; t.target=null; }

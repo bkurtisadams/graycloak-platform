@@ -395,3 +395,21 @@ if (typeof process !== "undefined" && process.argv?.[1]) {
   const norm = (p) => decodeURIComponent(p).replace(/\\/g, "/").replace(/^\/(?=[A-Za-z]:)/, "").toLowerCase();
   if (norm(new URL(import.meta.url).pathname) === norm(process.argv[1])) runSelfTests();
 }
+
+// Headquarters quotes and commits use the same shop prices and pack rules.
+export const supplies = SHOP.filter(e=>["torches","lantern","oil","rations","ironration","rope","spikes","quiver20"].includes(e.key));
+export const townSnapshot = c => JSON.stringify([c.id,c.day,c.hp,c.coins?.gp,c.updatedAt,c.party]);
+export function resupply(ch,keys) {
+  if(!Array.isArray(keys)||!keys.length||keys.length>supplies.length||new Set(keys).size!==keys.length)
+    return {ok:false,error:"Choose one pack of each supply you need."};
+  let next=ch;
+  for(const key of keys){
+    if(!supplies.some(e=>e.key===key))return {ok:false,error:"Unknown supply."};
+    const out=buy(next,key,{town:true});
+    if(!out.ok)return out;
+    next=out.ch;
+  }
+  const move=sheetFor(next).move;
+  if(!move)return {ok:false,error:"Too heavy. Choose fewer supplies or store gear at the inn."};
+  return {ok:true,ch:next,move,cost:ch.coins.gp-next.coins.gp};
+}

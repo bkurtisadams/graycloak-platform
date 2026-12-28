@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1038.46.1">
-<link rel="stylesheet" href="./exploration.css?v=1.1038.46.1">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.46.1">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1038.46.1">
+<link rel="stylesheet" href="./table-shell.css?v=1.1038.47">
+<link rel="stylesheet" href="./exploration.css?v=1.1038.47">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1038.47">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1038.47">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1038.46.1">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1038.47">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -253,28 +253,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1038.46.1";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.46.1";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.46.1";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.46.1";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.46.1";
+import { esc } from "./ui-text.mjs?v=1.1038.47";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1038.47";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1038.47";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1038.47";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1038.47";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
-import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.46.1";
+import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1038.47";
 import {bindCamera, mapPoint, fingers} from "./map-camera.mjs?v=1.1038.05";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.46.1";
-import {openHistory} from "./battle-history.mjs?v=1.1038.46.1";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1038.47";
+import {openHistory} from "./battle-history.mjs?v=1.1038.47";
 import { connectOnline } from "./online.mjs";
-import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.46.1";
-import { compareBuild } from "./build-version.mjs?v=1.1038.46.1";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.46.1";
+import {roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1038.47";
+import { compareBuild } from "./build-version.mjs?v=1.1038.47";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1038.47";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1038.46.1";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.46.1";
+import * as dmap from "./dungeon-map.mjs?v=1.1038.47";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1038.47";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1038.46.1";
+import * as vg from "./village-ui.mjs?v=1.1038.47";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -363,11 +363,7 @@ const covers = (f, x, y) => x >= f.x && x < f.x + sz(f) && y >= f.y && y < f.y +
 const occupant = (x, y, except) => state.figures.find((f) => f !== except && f.placed && present(f) && covers(f, x, y));
 const centre = (f) => ({ x: f.x + (sz(f) - 1) / 2, y: f.y + (sz(f) - 1) / 2 });
 /** Footprint adjacency: touching edge or corner, not overlapping. */
-function adjacent(a, b) {
-  const dx = Math.max(b.x - (a.x + sz(a) - 1), a.x - (b.x + sz(b) - 1), 0);
-  const dy = Math.max(b.y - (a.y + sz(a) - 1), a.y - (b.y + sz(b) - 1), 0);
-  return Math.max(dx, dy) === 1;
-}
+function adjacent(a,b) { return bd.meleeContact({walls:state.walls,width:W,height:H},a,b); }
 const attackFacing = (defPos, defFacing, atkPos) => attackFacingCells(defPos, defFacing, atkPos);
 const mon = (f) => (f.kind === "monster" ? MONSTERS.find((m) => m.key === f.monsterKey) : null);
 
@@ -1868,9 +1864,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1038.46.1";
+const BUILD = "v1.1038.47";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1038.46.1";
+const SERVER_NEEDED = "v1.1038.47";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -2046,17 +2042,36 @@ async function openRecruitment(id,message=""){
     await openRecruitment(id,outcome);
   };
 }
-function prepareTrip(c,uid){
+function prepareTrip(c,uid,message=""){
   const place=c.where??world.home, travel=partyFor(c.id);
   const group=townParty(c,place)?.members??villageGroup(c,uid,place);
   const report=vg.readiness(group,travel,rs);
   const current=play.guard();
   dlg.kind="preparation";
-  openDialog("Expedition readiness",vg.preparationHtml(report,travel,world.places[place]??{},place,
-    id=>!!charOf(id) && villageEnv(uid).may(charOf(id))));
-  $("#expeditionPrep").onclick=e=>{
+  const env=villageEnv(uid), site=world.places[place]??{};
+  const people=group.filter(m=>!m.summaryOnly && env.may(m) && m.doing==="town" && m.hp>0);
+  const services=vg.headquarters(env,people,site,message);
+  openDialog("Settlement headquarters",vg.preparationHtml(report,travel,site,place,
+    id=>!!charOf(id) && env.may(charOf(id)),services));
+  const panel=$("#expeditionPrep");
+  vg.bindHeadquarters(panel,env,people,async(op,chosen,data)=>{
+    if(world.busy || !current() || !chosen.length)return;
+    panel.querySelectorAll("[data-hq] button").forEach(b=>b.disabled=true);
+    const r=await worldOp(op,{...data,place,expected:chosen.map(rs.townSnapshot)});
+    if(r.ok && r.characters){
+      for(const m of r.characters){
+        const i=table.chars.findIndex(x=>x.id===m.id);
+        if(i>=0)table.chars[i]=m;
+      }
+      renderLobbyStage();
+    }
+    const actor=charOf(c.id);
+    if(current() && panel.isConnected && !$("#dlgWin").hidden && actor?.doing==="town" && lobby.view?.id===c.id)
+      prepareTrip(actor,uid,r.ok?r.text:r.error);
+  });
+  panel.onclick=e=>{
     const button=e.target.closest("button");
-    if(!button)return;
+    if(!button || button.closest("[data-hq]"))return;
     $("#dlgWin").hidden=true;dlg.kind=null;
     const actor=charOf(c.id);
     if(!current() || world.busy || !actor || actor.doing!=="town" || (actor.where??world.home)!==place || lobby.view?.id!==c.id)return;
@@ -4415,16 +4430,7 @@ function finishPhase(label) {
 
 /* ---------- missiles and spells (Dexterity order) ---------- */
 const distIn = (a, b) => { const ca = centre(a), cb = centre(b); return Math.round((Math.hypot(ca.x - cb.x, ca.y - cb.y) / 3) * 10) / 10; };
-function lineOfSight(a, b) {
-  let x0 = Math.round(centre(a).x), y0 = Math.round(centre(a).y); const x1 = Math.round(centre(b).x), y1 = Math.round(centre(b).y);
-  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-  let err = dx + dy;
-  while (!(x0 === x1 && y0 === y1)) {
-    const e2 = 2 * err; if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; }
-    if (!(x0 === x1 && y0 === y1) && isWall(x0, y0)) return false;
-  }
-  return true;
-}
+function lineOfSight(a,b) { return bd.lineOfSight({walls:state.walls,width:W,height:H},a,b); }
 const inMelee = (f) => state.figures.some((e) => active(e) && e.side !== f.side && adjacent(e, f) && (e.target === f.id || f.target === e.id));
 const savesOf = ml.savesOf;
 const hdOf = ml.hdOf;

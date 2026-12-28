@@ -15,7 +15,7 @@ import { EQUIPMENT_BY_KEY } from "./equipment.mjs";
 import { encumbranceFor } from "./encumbrance.mjs";
 import { inventoryWeight } from "./inventory.mjs";
 import { reachable, moveBudget, chargeAllowance, canCharge, dir8, halfCellsToInches } from "./engagement.mjs";
-import { present, active, sz, covers, centre, isWall, occupant, adjacent } from "./board.mjs";
+import { present, active, sz, covers, centre, isWall, occupant, meleeContact } from "./board.mjs";
 
 /** Armour the tester's characters can wear: Book I AC, and weight in coins. */
 export const ARMOR = Object.freeze([
@@ -55,7 +55,7 @@ export function mayCharge(state, f) {
   return state.phase === "fight" && canMoveNow(state, f) && canCharge(f.chargedRound, state.round) && chargeInches(f) > moveInches(f);
 }
 export function enemyAdjacentAt(state, f, x, y) {
-  return state.figures.find((e) => e.side !== f.side && present(e) && e.placed && adjacent({ x, y, size: sz(f) }, e));
+  return state.figures.find((e) => e.side !== f.side && present(e) && e.placed && meleeContact(state,{ x, y, size: sz(f) }, e));
 }
 export function fits(state, f, x, y) {
   return footCells(x, y, sz(f)).every(([cx, cy]) => !isWall(state, cx, cy) && !occupant(state, cx, cy, f));
@@ -98,7 +98,7 @@ export function moveFigure(state, f, x, y) {
   if (f.charging) {
     const beyondNormal = (f.moved ?? 0) + node.cost > moveBudget(moveInches(f));
     const tt = f.target != null ? state.figures.find((e) => e.id === f.target) : null;
-    const foe = tt && present(tt) && adjacent({ x, y, size: sz(f) }, tt) ? tt : enemyAdjacentAt(state, f, x, y);
+    const foe = tt && present(tt) && meleeContact(state,{ x, y, size: sz(f) }, tt) ? tt : enemyAdjacentAt(state, f, x, y);
     if (!foe && beyondNormal) return { ok: false, events, error: "A charge must end in contact with an enemy (Chainmail: charge only when melee contact is expected)." };
     if (foe) { f.chargedRound = state.round; f.target = foe.id; f.action = "melee"; events.push({ type: "charge", id: f.id, name: f.name, targetId: foe.id, target: foe.name }); }
     else f.charging = false;
@@ -124,7 +124,7 @@ export function closeOn(state, f, t, { charge = false } = {}) {
   for (const n of reach.values()) {
     if (n.passOnly || n.cost === 0) continue;
     const probe = { x: n.x, y: n.y, size: sz(f) };
-    const touch = adjacent(probe, t);
+    const touch = meleeContact(state,probe, t);
     if (charge && !touch) continue;
     const c = centre(probe), d = Math.hypot(c.x - centre(t).x, c.y - centre(t).y);
     const score = (touch ? 0 : 1000) + d * 10 + n.cost / 100;
@@ -198,7 +198,7 @@ function runSelfTests() {
   const far = moveFigure(s, c, 32, 5);
   ok(!far.ok && /contact/.test(far.error), "charge beyond normal move without contact refused");
   const hit = closeOn(s, c, e, { charge: true });
-  ok(hit.ok && hit.events[0]?.type === "charge" && c.chargedRound === 1 && adjacent(c, e), "charge into contact records the charge");
+  ok(hit.ok && hit.events[0]?.type === "charge" && c.chargedRound === 1 && meleeContact(s,c, e), "charge into contact records the charge");
   s.round = 2; c.moved = 0;
   ok(!mayCharge(s, c), "no charging two turns running");
   // walls and friends

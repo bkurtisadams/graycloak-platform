@@ -18,7 +18,7 @@ import { missileBand, missileRange } from "./tables.mjs";
 import { missileMod } from "./derivations.mjs";
 import { BLIND } from "./specials.mjs";
 import { attackFacing, moveBudget, halfCellsToInches } from "./engagement.mjs";
-import { present, active, adjacent, distIn, lineOfSight, inMelee, sz, takeDamage } from "./board.mjs";
+import { present, active, meleeContact, distIn, lineOfSight, inMelee, sz, takeDamage } from "./board.mjs";
 import { moveInches } from "./movement.mjs";
 
 /** OPEN: monsters have no Dexterity in Books I-III; they shoot and act as Dex 10. */
@@ -61,7 +61,7 @@ export function canShoot(state, f, t, at = t) {
   if (inMelee(state, f)) return { ok: false, why: `${f.name} is in melee and can't fire` };
   if (inMelee(state, t)) return { ok: false, why: `${t.name} is in a melee` };
   if (!lineOfSight(state, f, at)) return { ok: false, why: `${f.name} has no line of sight to ${t.name}` };
-  if (f.averted && BLIND.missileAdjacentOnly && !adjacent(f, at)) return { ok: false, why: `${f.name} is averting his eyes: missiles only at an adjacent target` };
+  if (f.averted && BLIND.missileAdjacentOnly && !meleeContact(state,f, at)) return { ok: false, why: `${f.name} is averting his eyes: missiles only at an adjacent target` };
   const d = distIn(f, at), range = missileRange(f.missile);
   if (!missileBand(d, range)) return { ok: false, why: `${t.name} is out of range (${d}" of ${range}")` };
   return { ok: true, d };

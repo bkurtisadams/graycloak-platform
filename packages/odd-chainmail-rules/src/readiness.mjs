@@ -11,7 +11,7 @@
  *                    ready on its own, so nobody clicks through empty turns)
  * Figures the game runs never need a mark.
  */
-import { present, active, adjacent, distIn } from "./board.mjs";
+import { present, active, meleeContact, distIn } from "./board.mjs";
 import { moverOf, Step } from "./runner.mjs";
 import { missileRange } from "./tables.mjs";
 import { combatSpellsFor } from "./casting.mjs";
@@ -24,7 +24,7 @@ export const stepKey = (state) => `${state.round}:${state.step}`;
 export function hasChoice(state, f) {
   const foes = state.figures.filter((g) => g.side !== f.side && present(g));
   if (!foes.length) return false;
-  if (foes.some((g) => adjacent(f, g))) return true;
+  if (foes.some((g) => meleeContact(state,f, g))) return true;
   if (f.missile) { const max = missileRange(f.missile); if (foes.some((g) => distIn(f, g) <= max)) return true; }
   if (f.kind === "pc" && combatSpellsFor(f.cls, f.slotsLeft ?? [], f.remembered).length) return true;
   return false;

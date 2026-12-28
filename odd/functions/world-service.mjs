@@ -69,7 +69,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.46.1";
+export const SERVER_BUILD = "v1.1038.47";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -418,10 +418,10 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         company={path,record:{revision,name,abreast,ids:selected,...(order?{order}:{})},movers:[...new Set([...selected,...followers])]};
       }
       // the characters this op is about
-      const many = ["move", "camp", "evade", "stand", "party"].includes(op);
+      const many = ["companyRest", "move", "camp", "evade", "stand", "party"].includes(op);
       const ids = company ? company.movers : many && Array.isArray(data.ids) ? [...new Set(data.ids.filter((x) => ID.test(x ?? "")))].slice(0, 12) : ID.test(data.id ?? "") ? [data.id] : [];
       if (!ids.length) return refuse("bad-request", "which character?");
-      const own = ["rest", "rumour", "shop", "give", "party", "stow", "fetch", "heir", "notice", "hire", "dismiss", "seek", "offer", "recruits", "recruit", "release"].includes(op);
+      const own = ["companyRest", "resupply", "rest", "rumour", "shop", "give", "party", "stow", "fetch", "heir", "notice", "hire", "dismiss", "seek", "offer", "recruits", "recruit", "release"].includes(op);
       for (const id of ids) {
         const ch = byId(id); if (!ch) return refuse("not-found", "no such character");
         if (own && !ref && !owns(ch, uid)) return refuse("forbidden", "not your character");
@@ -559,6 +559,37 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         }
         for (const ch of who) put(ch.id, data.place === "road" ? { ...ch, hex: h, where: place ?? W.TERRAIN[map.hexes[W.key(h.q, h.r)]?.t ?? "clear"].label, doing: "road" } : { ...ch, hex: h, where: place, doing: "town" });
         return done({ ok: true });
+      }
+
+      if(op==="companyRest" || op==="resupply"){
+        const first=byId(ids[0]), group=partyHolding(first.id), place=placeAt(map.hexes,hexOf(first));
+        const resting=op==="companyRest", info=place && placeInfo(place);
+        if(!info || data.place!==place || !(resting?info.inn:info.market) ||
+           (resting && (!Array.isArray(data.ids)||data.ids.length!==ids.length)))
+          return refuse("bad-request","Check the settlement and selected characters.");
+        const selected=ids.map(byId);
+        if(selected.some((c,i)=>c.doing!=="town" || !(c.hp>0) || !group?.members.some(m=>m.id===c.id) ||
+          placeAt(map.hexes,hexOf(c))!==place || data.expected?.[i]!==roster.townSnapshot(c)))
+          return refuse("stale","Company changed. Reopen headquarters to review.");
+        if(!resting){
+          const quote=roster.resupply(first,data.keys);
+          if(!quote.ok)return refuse("bad-request",quote.error);
+          put(first.id,quote.ch);
+          const text=first.name+" bought "+data.keys.map(k=>roster.supplies.find(e=>e.key===k).name).join(", ")+" for "+quote.cost+" gp.";
+          log(tx,p,camp,text,first.owner?[first.owner]:null);
+          return done({ok:true,text,character:byId(first.id)});
+        }
+        const days=data.days;
+        if(!Number.isInteger(days)||days<1||days>60)return refuse("bad-request","Choose 1–60 whole days.");
+        const results=selected.map(ch=>{
+          const start=Math.max(ch.day??day0,day0),day=start+days;
+          const {healed,recovery}=innRest(ch,days,start);
+          put(ch.id,{...pay(ch,day),day,daysWalked:0,dayMoved:0,...recovery,hp:ch.hp+healed,expedition:null});
+          return ch.name+" +"+healed+" HP (day "+day+")";
+        });
+        const text="Rested at "+info.inn+" for "+days+" day"+(days===1?"":"s")+". "+results.join(", ")+".";
+        log(tx,p,camp,text,null,{kind:"travel"});
+        return done({ok:true,text,characters:ids.map(byId)});
       }
 
       if (op === "rest") {

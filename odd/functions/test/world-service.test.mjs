@@ -1106,3 +1106,46 @@ test("G1: regional swamp animals replace only the second undead result",()=>{
     }
   }
 });
+
+test("Headquarters restricts rest to controlled company members and rejects stale purchases",async()=>{
+  const g=game(), a=await brom(g), b=await brom(g,"bob","Bera"), guest=await brom(g,"ann","Ada");
+  const get=id=>g.store.docs.get(g.p.character(id));
+  const send=(ids,days)=>g.call("bob",{op:"companyRest",place:"Langstead",ids,days,expected:ids.map(id=>rules.roster.townSnapshot(get(id)))});
+  assert.equal((await send([a,b],2)).ok,false);
+  await g.call("bob",{op:"party",ids:[a,b]});
+  await g.call("ann",{op:"party",ids:[guest],with:a});
+  get(a).hp=1; get(a).spellsSpent=["sleep"];
+  assert.equal((await send([a,guest],2)).code,"forbidden");
+  assert.equal((await send([a],0)).ok,false);
+  assert.equal(get(a).hp,1);
+  const r=await send([a,b],2);
+  assert.ok(r.ok,r.error);
+  assert.equal(get(a).hp,2);assert.equal(get(b).day,3);
+  assert.deepEqual(get(a).remembered,["sleep"]);
+  const buy={op:"resupply",place:"Langstead",id:a,keys:["torches","oil"],expected:[rules.roster.townSnapshot(get(a))]};
+  const before=get(a).coins.gp;
+  assert.equal((await g.call("ann",buy)).code,"forbidden");
+  assert.equal((await g.call("bob",{...buy,keys:["oil","oil"]})).ok,false);
+  const order=await g.call("bob",buy);
+  assert.ok(order.ok,order.error);
+  assert.equal((await g.call("bob",buy)).code,"stale");
+  assert.equal(get(a).coins.gp,before-3);
+  get(a).coins.gp=1;
+  assert.equal((await g.call("bob",{...buy,expected:[rules.roster.townSnapshot(get(a))]})).ok,false);
+  assert.equal(get(a).coins.gp,1);
+});
+
+test("Hiro and Skeleton 2 cannot strike or shoot across a blocked diagonal",()=>{
+  const s={width:5,height:5,walls:Array.from({length:5},()=>Array(5).fill(false))};
+  const a={x:1,y:1},b={x:2,y:2};
+  for(const [x,y] of [[1,2],[2,1]]){
+    s.walls[y][x]=true;
+    for(const [f,t] of [[a,b],[b,a],[{x:0,y:0,size:2},b]]){
+      assert.equal(rules.board.meleeContact(s,f,t),false);
+      assert.equal(rules.board.lineOfSight(s,f,t),false);
+    }
+    s.walls[y][x]=false;
+  }
+  assert.ok(rules.board.meleeContact(s,a,b));
+  assert.ok(rules.board.lineOfSight(s,b,a));
+});

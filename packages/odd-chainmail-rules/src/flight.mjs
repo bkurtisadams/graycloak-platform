@@ -1,6 +1,6 @@
 // Dungeon withdrawal. Decisions and dice are authoritative and replayable.
 // Terrain uses local 10-foot squares. Figures use three tactical cells per square.
-import { present, active, helpless, distIn, adjacent, covers } from "./board.mjs";
+import { present, active, helpless, distIn, meleeContact, covers } from "./board.mjs";
 import { moveInches, reachFor } from "./movement.mjs";
 import { MONSTERS } from "./monsters.mjs";
 import { EQUIPMENT_BY_KEY } from "./equipment.mjs";
@@ -229,7 +229,7 @@ export function pursueDoors(s,events){
   if(!s.terrain?.route) return;
   for(const d of s.terrain.doors){
     if(!d.shut || d.open || d.spiked)continue;
-    if(foes(s).some(f=>active(f) && !helpless(f) && adjacent(f,{...d,size:3}))){
+    if(foes(s).some(f=>active(f) && !helpless(f) && meleeContact(s,f,{...d,size:3}))){
       d.open=true;d.shut=false;
       for(let y=d.y;y<d.y+3;y++)s.walls[y].fill(false,d.x,d.x+3);
       report(events,"The pursuers open the unspiked door.");
