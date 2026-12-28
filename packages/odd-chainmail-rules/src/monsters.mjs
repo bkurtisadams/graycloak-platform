@@ -40,7 +40,37 @@ const chainmail = (attacksAs = "", attackFigures = 0, defendsAs = "", defenseFig
  * Monsters never speak an alignment tongue (Kurt's ruling, Oct 2026).
  */
 const M = "mindless", B = "bestial", C = "cunning", I = "intelligent";
+// Westmark combat defaults where Book II leaves statistics to the referee.
+// Book III pp. 34–35 supplies aquatic AC, movement and hit dice where given.
+// key, name, AC, HD, movement, footprint, attack, damage dice, appearing, flight
+const fauna = [
+  ["giant-toad","Giant Toad",6,2,6,1,"Bite"],
+  ["lion","Lion",6,5,12,2,"Claws"],
+  ["giant-crab","Giant Crab",2,3,6,2,"Pincers",2],
+  ["giant-octopus","Giant Octopus",7,4,9,3,"Tentacles",2,"1d4"],
+  ["giant-squid","Giant Squid",7,6,12,3,"Tentacles",2,"1d4"],
+  ["sea-monster","Sea Monster",4,12,15,4,"Bite",3,"1"],
+  ["sea-snake","Giant Sea Snake",6,6,20,3,"Bite",2,"1d4"],
+  ["crocodile","Crocodile",5,3,9,2,"Bite"],
+  ["giant-leech","Giant Leech",8,2,6,1,"Blood drain"],
+  ["giant-fish","Giant Fish",6,5,30,2,"Bite"],
+  ["dragon-turtle","Dragon Turtle",2,11,3,4,"Bite",3,"1"],
+  ["cave-bear","Cave Bear",6,6,12,2,"Claws",2],
+  ["dire-wolf","Dire Wolf",6,3,18,1,"Bite"],
+  ["sabre-tooth","Sabre-Tooth Tiger",6,7,15,2,"Fangs",2],
+  ["mastodon","Mastodon",6,12,12,3,"Tusks",2],
+  ["spotted-lion","Spotted Lion",6,6,12,2,"Claws"],
+  ["woolly-rhino","Woolly Rhino",4,10,12,3,"Horn",2],
+  ["titanothere","Titanothere",5,12,12,3,"Trample",2],
+  ["mammoth","Mammoth",5,13,12,3,"Tusks",2],
+  ["tyrannosaurus","Tyrannosaurus Rex",5,15,15,4,"Bite",3],
+  ["pterodactyl","Pterodactyl",7,3,3,2,"Beak",1,"2d8",18],
+  ["triceratops","Triceratops",3,12,9,3,"Horns",2],
+  ["brontosaurus","Brontosaurus",5,20,6,4,"Trample",3],
+  ["stegosaurus","Stegosaurus",4,10,6,3,"Tail",2]
+];
 const MINDS = Object.freeze({
+  ...Object.fromEntries(fauna.map(([key])=>[key,[B]])),
   goblin: [C, "goblin"], kobold: [C, "kobold"], orc: [C, "orc"], hobgoblin: [C, "hobgoblin"], thoul: [C, "hobgoblin"], gnoll: [C, "gnoll"],
   ogre: [C, "ogre"], troll: [C, "troll"],
   skeleton: [M], zombie: [M], ghoul: [B], wight: [C], gargoyle: [B], minotaur: [B],
@@ -1310,7 +1340,11 @@ export const MONSTERS = Object.freeze([
     reference: { numberAppearing: "3d4", inLairPct: 0 },
     abilities: [ability("attack", "Acid cloud", "Attacked, 50% a round to fire an 8' cloud of acid vapour: 3\u201312 to all in it; the bang stuns (20%, 2\u20138 rounds) or deafens (20%, 2\u201312 rounds) within 16'. Every third round at most, twice in eight hours.")],
     description: "Four feet long, usually in woods above ground (Monster Manual)."
-  })
+  }),
+  ...fauna.map(([key,name,ac,count,ground,size,description,dice=1,numberAppearing="2d8",fly=0])=>
+    monster({key,name,folder:"fantastic-creatures",ac,hd:{count},move:{ground,fly},size,alignment:"neutral",
+      attack:{method:MonsterAttackMethod.PROFILE,description,weaponClass:4,damage:{dice,bonus:0}},
+      reference:{numberAppearing,inLairPct:0},description:"Westmark wilderness profile. Special actions require referee adjudication."}))
 ]);
 
 /** Convert a source record to a complete Foundry Actor source object. */
@@ -1357,7 +1391,7 @@ function runSelfTests() {
     pass++;
   };
 
-  ok(MONSTERS.length === 102, "Book II bestiary, twenty-one supplements and the Westmark Thoul");
+  ok(MONSTERS.length === 126, "Book II bestiary and Westmark supplements");
   for (const k of ["giant-rat", "giant-centipede", "spider-large", "spider-huge", "spider-giant", "giant-ant", "lizard-giant", "lizard-subterranean", "lizard-minotaur", "lizard-fire", "snake-poisonous", "snake-spitting", "snake-constrictor", "snake-amphisbaena", "boar-giant", "giant-weasel", "ape-carnivorous", "giant-scorpion", "beetle-fire", "beetle-boring", "beetle-bombardier"]) ok(MONSTERS.some((m) => m.key === k), `Monster Manual: ${k}`);
   ok(MONSTERS.find((m) => m.key === "spider-large").specialAbilities.entries.find((e) => e.tag === "poison").value === 2 && MONSTERS.find((m) => m.key === "giant-centipede").attack.damage.dice === 0, "poison save modifiers; the centipede's bite does no damage itself");
   ok(MONSTERS.every((m) => Number.isInteger(m.size) && m.size >= 1 && m.size <= 4), "every monster has a grid size");

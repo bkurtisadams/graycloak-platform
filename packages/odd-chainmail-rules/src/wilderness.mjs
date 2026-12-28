@@ -28,12 +28,12 @@ export const MOVE = Object.freeze({
 
 /** Terrain cost in movement factors per hex (Book III TERRAIN PENALTIES). Tracks: mountains 2, woods and swamp 1. */
 export const TERRAIN = Object.freeze({
-  clear: { label: "clear", cost: 1, lost: 0, encounter: 6 },
-  woods: { label: "woods", cost: 2, lost: 1, encounter: 5 },
-  river: { label: "river", cost: 3, lost: 2, encounter: 5 },      // crossing at a non-ford hex costs 3; a ford is a clear move
-  swamp: { label: "swamp", cost: 3, lost: 1, encounter: 4 },
-  mountains: { label: "mountains", cost: 3, lost: 3, encounter: 4 },
-  desert: { label: "desert", cost: 2, lost: 2, encounter: 5 },
+  clear: { label: "clear", cost: 1, lost: 1, encounter: 6 },
+  woods: { label: "woods", cost: 2, lost: 2, encounter: 5 },
+  river: { label: "river", cost: 3, lost: 1, encounter: 5 },      // crossing at a non-ford hex costs 3; a ford is a clear move
+  swamp: { label: "swamp", cost: 3, lost: 3, encounter: 4 },
+  mountains: { label: "mountains", cost: 3, lost: 2, encounter: 4 },
+  desert: { label: "desert", cost: 2, lost: 3, encounter: 5 },
   city: { label: "city", cost: 1, lost: 0, encounter: 6 },
   sea: { label: "sea", cost: Infinity, lost: 0, encounter: 6, impassable: true }, // the Grey Water: no crossing on foot (boats come later)
 });
@@ -46,7 +46,7 @@ export function hexCost(hex) {
   return t.cost;
 }
 
-/** Lost: a d6 at or under the terrain's number (clear and city never). */
+/** Lost: a d6 at or under the terrain's number (city never). */
 export function isLost(terrain, d6) { return d6 <= (TERRAIN[terrain]?.lost ?? 0); }
 /** Wandering monster at the end of the day: a d6 at or over the terrain's number. */
 export function hasEncounter(terrain, d6) { return d6 >= (TERRAIN[terrain]?.encounter ?? 6); }
@@ -155,11 +155,11 @@ export const ENCOUNTER_TYPE = Object.freeze({
   desert: ["men", "flyer", "giant", "men", "animals", "dragon", null, null],
   city: ["men", "undead", "undead", "men", null, null, null, null],
 });
-/** d12 for the kind within a type. Men by terrain column; animals: the basic column, with optional woods/swamp/mountains columns. */
+/** Roll among populated rows for the kind within a type. Men by terrain column; animals: the basic column, with optional woods/swamp/mountains columns. */
 export const MEN = Object.freeze({
   typical: ["Bandits", "Brigands", "Necromancer", "Wizard", "Bandits", "Berserkers", "Lord", "Superhero", "Brigands", "Bandits", "Evil High Priest", "Patriarch"],
   mountains: ["Bandits", "Berserkers", "Brigands", "Lord", "Wizard", "Superhero", "Cavemen", "Necromancer", "Evil High Priest", "Cavemen", "Patriarch", "Berserkers"],
-  desert: ["Nomads", "Dervishes", "Nomads", "Lord", "Wizard", "Nomads", "Nomads", "Nomads", "Nomads", "Nomads", "Nomads", "Nomads"],
+  desert: ["Nomads", "Dervishes", "Nomads", "Lord", "Wizard", "Nomads"],
   waterborne: ["Buccaneers", "Pirates", "Buccaneers", "Pirates", "Buccaneers", "Mermen"],
 });
 export const KINDS = Object.freeze({
@@ -175,33 +175,58 @@ export const KINDS = Object.freeze({
   animalsMountains: ["Cave Bears", "Dire Wolves", "Sabre-Tooth Tigers", "Mastodons", "Spotted Lions", "Woolly Rhinos", "Titanotheres", "Cave Bears", "Mammoths", "Sabre-Tooth Tigers", "Dire Wolves", "Spotted Lions"],
 });
 
-/** Roll the encounter's type and kind. `roll(n)` gives 1..n. Rerolls a blank row. */
+/** Roll only populated rows. Westmark uses the six non-Martian desert entries. */
 export function wanderingMonster(terrain, roll, { optionalAnimals = false, waterborne = false } = {}) {
-  const col = ENCOUNTER_TYPE[terrain] ?? ENCOUNTER_TYPE.clear;
-  let type = null;
-  for (let i = 0; i < 20 && !type; i++) type = col[roll(8) - 1];
-  if (!type) type = "men";
+  const col = (ENCOUNTER_TYPE[terrain] ?? ENCOUNTER_TYPE.clear).filter(Boolean);
+  const type = col[roll(col.length)-1];
   let table;
   if (type === "men") table = waterborne ? MEN.waterborne : MEN[terrain] ?? MEN.typical;
   else if (type === "animals" && optionalAnimals && KINDS[`animals${terrain[0].toUpperCase()}${terrain.slice(1)}`]) table = KINDS[`animals${terrain[0].toUpperCase()}${terrain.slice(1)}`];
   else table = KINDS[type];
-  const kind = table[(roll(12) - 1) % table.length];
+  const kind = table[roll(table.length)-1];
   return { type, kind };
 }
 /**
  * The monster record behind a table name that the name alone doesn't find (Kurt, Nov 2026: the Monster Manual stats what
  * Book II doesn't). Book III's animals are the giant ones, as on the dungeon tables; a name of several kinds is diced for.
- * Names not here and not found by name (Toads, Lions, Giants, Dragons, the Hydrae, most swimmers) wait on the referee.
+ * Choose once per meeting. Retain the selected key for combat and pursuit.
  */
 export const KIND_RECORDS = Object.freeze({
+  Giants:[...Array(6).fill("giant-hill"),"giant-stone","giant-frost","giant-fire","giant-cloud"],
+  Dragons:["dragon-black","dragon-white","dragon-green","dragon-blue","dragon-red","dragon-golden"],
+  "Hydra (7-9 heads)":["hydra"], "Hydra (10-12 heads)":["hydra"],
+  Toads:["giant-toad"], "Giant Octopi":["giant-octopus"], "Giant Squid":["giant-squid"],
+  "Sea Monster":["sea-monster"], "Dragon Turtle":["dragon-turtle"], "Giant Fish":["giant-fish"],
+  "Giant Leeches":["giant-leech"], "Giant Crabs":["giant-crab"],
+  "Cave Bears":["cave-bear"], "Dire Wolves":["dire-wolf"], "Sabre-Tooth Tigers":["sabre-tooth"],
+  "Spotted Lions":["spotted-lion"], "Woolly Rhinos":["woolly-rhino"], "Tyrannosaurus Rex":["tyrannosaurus"],
+  Mummies:["mummy"], Werewolves:["werewolf"], Elves:["elf"], Dwarves:["dwarf"],
+  ...Object.fromEntries(["black","white","green","blue","red"].map(c=>[c[0].toUpperCase()+c.slice(1)+" Dragons",["dragon-"+c]])),
   Spiders: ["spider-large", "spider-huge", "spider-giant"], Centipedes: ["giant-centipede"], Lizards: ["lizard-giant", "lizard-subterranean"],
   Ants: ["giant-ant"], Weasels: ["giant-weasel"], Apes: ["ape-carnivorous"], Beetles: ["beetle-fire", "beetle-boring"], Scorpions: ["giant-scorpion"],
   Boars: ["boar-giant"], Snakes: ["snake-poisonous", "snake-spitting", "snake-constrictor", "snake-amphisbaena"],
-  "Giant Snakes": ["snake-poisonous", "snake-spitting", "snake-constrictor", "snake-amphisbaena"],
+  "Giant Snakes": ["sea-snake"],
   Cavemen: ["caveman"], Mermen: ["merman"], Pegasi: ["pegasus"], Medusae: ["medusa"], "Gold Dragons": ["dragon-golden"],
 });
 /** The record's key for a table name (`roll(n)` gives 1..n where it names several), or null. */
 export const recordKeyFor = (kind, roll) => { const o = KIND_RECORDS[kind]; return o ? o[o.length === 1 ? 0 : roll(o.length) - 1] : null; };
+
+export function wildernessRecord(records,kind,roll,key=null){
+  const saved=key && records.find(m=>m.key===key);
+  if(saved) return saved;
+  const resolved=recordKeyFor(kind,roll);
+  if(resolved) return records.find(m=>m.key===resolved)??null;
+  const low=String(kind??"").toLowerCase();
+  const forms=[low,...["s","es"].map(end=>low.endsWith(end)?low.slice(0,-end.length):low)];
+  return records.find(m=>forms.includes(m.name.toLowerCase())||forms.includes(m.key))??null;
+}
+// Book II p.4: large outdoor animals, independent of dungeon supplement dice.
+export function outdoorNumber(kind,monster,roll){
+  return rollNumberAppearing(KINDS.animals.includes(kind)?"2d8":monster.reference?.numberAppearing,roll);
+}
+export function hydraHeads(kind,roll){
+  return (kind==="Hydra (10-12 heads)"?9:6)+roll(3);
+}
 
 /* ---------- the meeting: how many, how far, who saw whom ---------- */
 /** Book II's No. Appearing ("4d10 × 10", "2d6", "1"): rolled, with the dice's maximum; null for "—", "summoned", "conjured". */
@@ -402,7 +427,7 @@ function runSelfTests() {
   ok(MOVE.foot === 3 && MOVE.light === 10 && MOVE.galley === 20, "movement table");
   ok(hexCost({ t: "mountains" }) === 3 && hexCost({ t: "woods" }) === 2 && hexCost({ t: "river" }) === 3 && hexCost({ t: "river", ford: true }) === 1, "terrain costs, a ford is clear");
   ok(hexCost({ t: "mountains", track: true }) === 2 && hexCost({ t: "woods", track: true }) === 1 && hexCost({ t: "swamp", track: true }) === 1, "tracks: mountains 2, woods and swamp 1");
-  ok(!isLost("clear", 1) && isLost("woods", 1) && !isLost("woods", 2) && isLost("mountains", 3) && !isLost("mountains", 4) && isLost("desert", 2), "lost by terrain");
+  ok(isLost("clear", 1) && isLost("woods", 2) && !isLost("woods", 3) && !isLost("mountains", 3) && isLost("swamp", 3) && isLost("desert", 3), "lost by terrain");
   ok(hasEncounter("clear", 6) && !hasEncounter("clear", 5) && hasEncounter("woods", 5) && hasEncounter("swamp", 4) && !hasEncounter("mountains", 3), "encounter by terrain");
   ok(distance({ q: 0, r: 0 }, { q: 2, r: -2 }) === 2 && distance({ q: 0, r: 0 }, { q: -2, r: 0 }) === 2 && ring({ q: 0, r: 0 }).length === 6, "axial distance and the ring");
   ok(toward({ q: 0, r: 0 }, { q: 2, r: -2 }) === "NE" && toward({ q: 0, r: 0 }, { q: -2, r: 0 }) === "NW" || toward({ q: 0, r: 0 }, { q: -2, r: 0 }) === "SW", "heading toward a place");
@@ -433,10 +458,10 @@ function runSelfTests() {
   const seq = (...v) => { let i = 0; return () => v[i++]; };
   let e = wanderingMonster("clear", seq(1, 3)); ok(e.type === "men" && e.kind === "Necromancer", "clear, d8 1 men, d12 3 Necromancer");
   e = wanderingMonster("mountains", seq(1, 7)); ok(e.kind === "Cavemen", "mountain men column");
-  e = wanderingMonster("desert", seq(7, 2, 2)); ok(e.type === "flyer" && e.kind === "Rocs", "a blank row rerolls");
+  e = wanderingMonster("desert", seq(2, 2)); ok(e.type === "flyer" && e.kind === "Rocs", "six desert rows");
   e = wanderingMonster("swamp", seq(6, 4)); ok(e.type === "undead" && e.kind === "Wights", "swamp undead");
   e = wanderingMonster("woods", seq(7, 1), { optionalAnimals: true }); ok(e.kind === "Centaurs", "optional woods animals");
-  ok(recordKeyFor("Scorpions", () => 1) === "giant-scorpion" && recordKeyFor("Snakes", () => 3) === "snake-constrictor" && recordKeyFor("Toads", () => 1) === null && recordKeyFor("Goblins", () => 1) === null, "Book III's animals are the giant ones; a name of several kinds is diced for");
+  ok(recordKeyFor("Scorpions", () => 1) === "giant-scorpion" && recordKeyFor("Snakes", () => 3) === "snake-constrictor" && recordKeyFor("Toads", () => 1) === "giant-toad" && recordKeyFor("Goblins", () => 1) === null, "Book III's animals are the giant ones; a name of several kinds is diced for");
   ok(healingAfter(1) === 0 && healingAfter(2) === 1 && healingAfter(3) === 1 && healingAfter(4) === 2 && healingAfter(7) === 3, "nothing the first day, a point every other day after");
   ok(!mustRest(5) && mustRest(6), "six days then rest");
   ok(rumourCost(6, 10) === 70 && rumourCost(1, 1) === 11, "a round and the barman");

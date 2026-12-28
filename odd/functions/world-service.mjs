@@ -68,7 +68,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.38";
+export const SERVER_BUILD = "v1.1038.39";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -82,8 +82,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
   const placeAt = (map, h) => map[W.key(h.q, h.r)]?.place ?? null;
   const placeInfo = (name) => (name && PLACES[name]) || null;
   /** The monster record behind an encounter's kind ("Goblins" -> goblin; "Scorpions" -> the giant scorpion, W.KIND_RECORDS), or null for men and the rest. */
-  const byKey = (k) => (k ? rules.MONSTERS.find((m) => m.key === k) ?? null : null);
-  const monsterOf = (kind, key = null) => { const low = String(kind ?? "").toLowerCase(), g = [low, low.replace(/s$/, ""), low.replace(/es$/, ""), low.replace(/ves$/, "f"), low.replace(/ies$/, "y"), low.replace(/men$/, "man")]; return byKey(key) ?? rules.MONSTERS.find((m) => g.includes(m.name.toLowerCase())) ?? rules.MONSTERS.find((m) => g.includes(m.key)) ?? byKey(W.recordKeyFor?.(kind, rollDie)) ?? null; };
+  const monsterOf = (kind,key=null)=>W.wildernessRecord(rules.MONSTERS,kind,rollDie,key);
   /** The meeting (pass 9): how many (Book II No. Appearing; the referee's option adjusts it), surprise, the distance, their speed against the party's. */
   function meeting(enc, chars, terrain) {
     const surprise = W.surpriseOf(d6(), d6());
@@ -95,9 +94,10 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const speed = W.speedCompare(partyMove, band.mounted ? 18 : 12);
       return { ...enc, terrain, canTalk:true, monsterMove:band.mounted ? 18 : 12, number: band.number, max: band.max, dice: "2d6 men", monsterKey: null, band: { kind: band.kind, mounted: band.mounted, disposition: band.disposition, alignment: band.alignment, leader: band.leader, men: band.men }, surprise, yards, speed, partyMove, choice: null, outcome: null, log: [] };
     }
-    const m = monsterOf(enc.kind), na = m ? W.rollNumberAppearing(m.reference?.numberAppearing, rollDie) : null;
-    const speed = m ? W.speedCompare(partyMove, m.move?.ground ?? 12) : "even";
-    return { ...enc, terrain, canTalk:rules.talksAtAll(m?.mind?.intelligence), monsterMove:m?.move?.ground ?? null, number: na ? na.n : null, max: na ? na.max : null, dice: na ? na.dice : null, monsterKey: m?.key ?? null, surprise, yards, speed, partyMove, choice: null, outcome: null, log: [] };
+    const m = monsterOf(enc.kind), na = m ? W.outdoorNumber(enc.kind,m,rollDie) : null;
+    const monsterMove=(enc.type==="flyer" && m?.move?.fly) || m?.move?.ground || null;
+    const speed = monsterMove ? W.speedCompare(partyMove,monsterMove) : "even";
+    return { ...enc, terrain, species:m?.name??null, canTalk:rules.talksAtAll(m?.mind?.intelligence), monsterMove, ...(m?.key==="hydra"?{heads:W.hydraHeads(enc.kind,rollDie)}:{}), number: na ? na.n : null, max: na ? na.max : null, dice: na ? na.dice : null, monsterKey: m?.key ?? null, surprise, yards, speed, partyMove, choice: null, outcome: null, log: [] };
   }
 
   /**
@@ -844,8 +844,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const FW = rules.delve?.FIGHT_W ?? 54, FH = rules.delve?.FIGHT_H ?? 30, MAXB = 60;
           const fighters = marching(met).filter((c) => (c.hp ?? 1) > 0), m = enc.band ? null : monsterOf(enc.kind, enc.monsterKey);
           // a meeting from before its kind had a record (no number rolled): Book II's No. Appearing now
-          const na = m && enc.number == null ? W.rollNumberAppearing(m.reference?.numberAppearing, rollDie) : null;
-          const got = m ? { monsterKey: m.key, ...(na ? { number: na.n, max: na.max, dice: na.dice } : {}) } : {};
+          const na = m && enc.number == null ? W.outdoorNumber(enc.kind,m,rollDie) : null;
+          const heads=m?.key==="hydra" ? enc.heads??W.hydraHeads(enc.kind,rollDie) : null;
+          const got = m ? { monsterKey: m.key, ...(heads?{heads}:{}), ...(na ? { number: na.n, max: na.max, dice: na.dice } : {}) } : {};
           const rolled = Math.max(0, Math.trunc(Number(na ? na.n : enc.number)) || 0), n = Math.min(MAXB, rolled);
           const why = !fights?.openIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : !fighters.length ? "no one in the party can fight" : enc.band ? "" : !m ? `${enc.kind} have no fighting statistics yet` : !n ? "none of them came" : "";
           if (why) return { fid: null, why, crowd: "", got };
@@ -871,7 +872,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const startX = Math.min(FW - 2 - (m?.size ?? 1) + 1, front + gap), eastCols = Array.from({ length: FW - 1 - startX }, (_, i) => startX + i);
           let stood = 0;
           if (enc.band) for (const npc of [enc.band.leader, ...(enc.band.men ?? [])].slice(0, MAXB)) { const at = stand(1, eastCols, 4); if (!at) continue; const f = roster.toFigure(npc, { id: id++, side: "B" }); figures.push({ ...f, charId: null, npc: true, ...at, placed: true }); stood++; }
-          else for (let i = 0; i < n; i++) { const at = stand(m.size ?? 1, eastCols, 4); if (!at) break; figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, name: `${m.name} ${i + 1}`, ac: m.ac, size: m.size ?? 1, stance: "attack", target: null, action: "melee", ...at, placed: true }); stood++; }
+          else for (let i = 0; i < n; i++) { const at = stand(m.size ?? 1, eastCols, 4); if (!at) break; figures.push({ id: id++, side: "B", kind: "monster", monsterKey: m.key, ...(heads?{heads,hp:heads*6,maxHp:heads*6,hpSet:true}:{}), name: heads?`${heads}-headed Hydra ${i+1}`:`${m.name} ${i + 1}`, ac: m.ac, size: m.size ?? 1, stance: "attack", target: null, action: "melee", ...at, placed: true }); stood++; }
           if (!stood) return { fid: null, why: "there is no room to stand them on the field", crowd: "", got };
           const total = enc.band ? 1 + (enc.band.men?.length ?? 0) : rolled;
           const crowd = stood < total ? ` ${stood} of the ${total} ${enc.kind} come at the party; the rest hang back, and the referee may bring them on.` : "";

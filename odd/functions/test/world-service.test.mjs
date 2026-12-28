@@ -84,7 +84,7 @@ test("sight: walking shows the six hexes around each step; a hidden place shows 
 
 test("walking: a day toward Fosscraig by the track arrives; the hexes become known; the end-of-day check can bring a monster", async () => {
   const g = game(); const id = await brom(g);
-  g.setDice(1); // lost? (clear never)
+  g.setDice(1); // lost? (on a mapped track)
   const r = await g.call("bob", { op: "move", ids: [id], to: { q: 2, r: -2 } });
   assert.equal(r.code, "bad-request", "nobody knows the way to a hex off the players' map");
   const r2 = await g.call("bob", { op: "move", ids: [id], dir: "NE" });
@@ -129,7 +129,7 @@ test("starting a march on a mapped track skips the lost roll", async () => {
 
 test("lost in the woods: the die picks the direction; six days then rest; camp rolls twice", async () => {
   const g = game(); const id = await brom(g);
-  let { m: r, c } = await walkDay(g, "bob", id, { dir: "NW" }); assert.equal(r.ok, true, r.error); assert.equal(c.ok, true, c.error); // lost (clear never); the night's d6=1: nothing
+  let { m: r, c } = await walkDay(g, "bob", id, { dir: "NW" }); assert.equal(r.ok, true, r.error); assert.equal(c.ok, true, c.error); // lost (on a mapped track); the night's d6=1: nothing
   const ch = () => g.store.docs.get(`oddCampaigns/c1/characters/${id}`);
   assert.equal(r.path.length, 2, "the clear hex and Kingwold by its track (1 + 1), the next wood (2) is too far");
   assert.equal(ch().where, "Kingwold"); assert.equal(ch().doing, "town", "a village: he's in town");
@@ -184,7 +184,7 @@ test("the market: a finished character buys at cost and sells at half, only wher
 const MEET = [6, 3, 2, 5, 5, 1, 2, 3, 4, 3, 4, 5, 6];
 test("the meeting (pass 9): the day's end rolls how many, surprise and the distance; evade uses Book III's table, then pursuit", async () => {
   const g = game(); const id = await brom(g);
-  // walk NE: lost no (clear never); camp: encounter d6=6 on mountains · d8=3 giant · d12=2 Goblins · surprise 5,5 none · sighting 4d6: 1,2,3,4 = 100 yards · number 4d10: 3,4,5,6 = 18 x 10
+  // walk NE: lost no (on a mapped track); camp: encounter d6=6 on mountains · d8=3 giant · d12=2 Goblins · surprise 5,5 none · sighting 4d6: 1,2,3,4 = 100 yards · number 4d10: 3,4,5,6 = 18 x 10
   const { m, c: r } = await walkDay(g, "bob", id, { dir: "NE" }, [1], MEET);
   assert.equal(m.ok, true, m.error); assert.equal(r.ok, true, r.error); assert.equal(r.encounter.kind, "Goblins");
   const ch = () => g.store.docs.get(`oddCampaigns/c1/characters/${id}`);
@@ -266,10 +266,10 @@ test("Book III's animals are the giant ones: Scorpions at Fosscraig are giant sc
   const formed=await g.call("bob",change);
   assert.ok(formed.ok,formed.error);
   assert.equal((await g.call("bob",change)).code,"stale");
-  // camp: encounter 6 · mountains d8=5 animals · d12=9 Scorpions · surprise 5,5 · sighting 1,2,3,4 · No. Appearing 1d4 = 2
-  const r = (await walkDay(g, "bob", id, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 2])).c;
+  // camp: encounter 6 · mountains d8=5 animals · d12=9 Scorpions · surprise 5,5 · sighting 1,2,3,4 · No. Appearing 2d8 = 2
+  const r = (await walkDay(g, "bob", id, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 1, 1])).c;
   assert.equal(r?.encounter?.kind, "Scorpions", r?.error);
-  assert.equal(ch().encounter.monsterKey, "giant-scorpion"); assert.equal(ch().encounter.number, 2); assert.equal(ch().encounter.dice, "1d4");
+  assert.equal(ch().encounter.monsterKey, "giant-scorpion"); assert.equal(ch().encounter.number, 2); assert.equal(ch().encounter.dice, "2d8");
   const s = await g.call("bob", { op: "stand", id }); assert.equal(s.ok, true, s.error); assert.ok(s.fid, "the fight opens");
   const st = g.store.docs.get(`oddCampaigns/c1/fights/${s.fid}/server/state`), figs = st.state?.figures ?? st.figures;
   assert.deepEqual(figs.filter((f) => f.side === "B").map((f) => f.monsterKey), ["giant-scorpion", "giant-scorpion"]);
@@ -281,15 +281,15 @@ test("Book III's animals are the giant ones: Scorpions at Fosscraig are giant sc
   const g2 = game({ withFights: true }); const id2 = await brom(g2), k2 = `oddCampaigns/c1/characters/${id2}`;
   await walkDay(g2, "bob", id2, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 2]);
   g2.store.docs.set(k2, { ...g2.store.docs.get(k2), encounter: { ...g2.store.docs.get(k2).encounter, monsterKey: null, number: null, max: null, dice: null, choice: "stand", outcome: "stand", fid: null, waits: "Scorpions have no fighting statistics yet" } });
-  g2.setDice(3); const s2 = await g2.call("bob", { op: "stand", id: id2 });
+  g2.setDice(1,2); const s2 = await g2.call("bob", { op: "stand", id: id2 });
   assert.equal(s2.ok, true, s2.error); assert.ok(s2.fid, "the old meeting opens its fight");
   assert.equal(g2.store.docs.get(k2).encounter.monsterKey, "giant-scorpion"); assert.equal(g2.store.docs.get(k2).encounter.number, 3);
-  // a name with no record still waits on the referee, and says why
+  // legacy toads now load a profile and roll a group
   const g3 = game({ withFights: true }); const id3 = await brom(g3), k3 = `oddCampaigns/c1/characters/${id3}`;
   await walkDay(g3, "bob", id3, { dir: "NE" }, [1], [6, 5, 9, 5, 5, 1, 2, 3, 4, 2]);
   g3.store.docs.set(k3, { ...g3.store.docs.get(k3), encounter: { ...g3.store.docs.get(k3).encounter, kind: "Toads", monsterKey: null, number: null } });
   const s3 = await g3.call("bob", { op: "stand", id: id3 });
-  assert.equal(s3.fid, null); assert.match(g3.store.docs.get(k3).encounter.waits, /Toads have no fighting statistics/);
+  assert.ok(s3.fid,s3.error); assert.equal(g3.store.docs.get(k3).encounter.monsterKey,"giant-toad");
 });
 
 test("a titled man on the road (Book III): the Lord's band is rolled at the meeting and waits for the fight", async () => {
@@ -870,4 +870,59 @@ test("P5.1 handing travel leadership to a new member preserves formation and pos
   assert.equal(pt.abreast,2);
   assert.deepEqual(pt.order,[b,a,c]);
   assert.equal(pt.members[0].id,c);
+});
+
+test("M6 · all Westmark rows and variants have outdoor counts and combat profiles",()=>{
+  const W=rules.wilderness;
+  for(const kind of new Set(Object.values({...W.MEN,...W.KINDS}).flat())){
+    if(W.LEADERS[kind]) continue;
+    for(let i=1;i<=(W.KIND_RECORDS[kind]?.length??1);i++){
+      const m=W.wildernessRecord(rules.MONSTERS,kind,()=>i);
+      assert.ok(m?.attack && m.hd.count>0,kind);
+      const lo=W.outdoorNumber(kind,m,()=>1),hi=W.outdoorNumber(kind,m,n=>n);
+      assert.ok(lo.n>0 && lo.n<=hi.n && hi.n===hi.max,kind);
+      if(W.KINDS.animals.includes(kind)) assert.deepEqual([lo.n,hi.n],[2,16]);
+      assert.equal(W.wildernessRecord(rules.MONSTERS,kind,assert.fail,m.key),m);
+    }
+  }
+});
+
+test("M6 · terrain thresholds and short columns use their exact die sizes",()=>{
+  const W=rules.wilderness;
+  for(const [terrain,lost,meet] of [["clear",1,1],["woods",2,2],["river",1,2],["swamp",3,3],["mountains",2,3],["desert",3,2],["city",0,1]]){
+    const faces=[1,2,3,4,5,6];
+    assert.equal(faces.filter(n=>W.isLost(terrain,n)).length,lost);
+    assert.equal(faces.filter(n=>W.hasEncounter(terrain,n)).length,meet);
+  }
+  for(const [terrain,row,dice] of [["city",2,[4,8]],["desert",1,[6,6]],["woods",7,[8,8]],["clear",4,[8,4]]]){
+    const seen=[];
+    W.wanderingMonster(terrain,n=>{seen.push(n);return seen.length===1?row:n},{optionalAnimals:true});
+    assert.deepEqual(seen,dice);
+  }
+});
+
+test("M6 · both hydra ranges carry the generated head count and HP into battle",async()=>{
+  for(const [row,die,heads] of [[11,1,7],[12,3,12]]){
+    const g=game({withFights:true}),id=await brom(g);
+    const {c}=await walkDay(g,"bob",id,{dir:"NE"},[6],[6,8,row,5,5,1,2,3,4,die]);
+    assert.ok(c.encounter);
+    const enc=g.store.docs.get(`oddCampaigns/c1/characters/${id}`).encounter;
+    assert.equal(enc.heads,heads);
+    assert.equal(enc.number,1);
+    const r=await g.call("bob",{op:"stand",id});
+    assert.ok(r.fid,r.error);
+    const st=g.store.docs.get(`oddCampaigns/c1/fights/${r.fid}/server/state`);
+    const foe=(st.state??st).figures.find(f=>f.side==="B");
+    assert.deepEqual([foe.monsterKey,foe.heads,foe.hp],["hydra",heads,6*heads]);
+  }
+});
+
+test("M6 · Book II giant frequencies and repeated printed rows",()=>{
+  const W=rules.wilderness;
+  const giants=Array.from({length:10},(_,i)=>W.recordKeyFor("Giants",n=>{assert.equal(n,10);return i+1;}));
+  assert.deepEqual(giants,[...Array(6).fill("giant-hill"),"giant-stone","giant-frost","giant-fire","giant-cloud"]);
+  for(const [terrain,type,count] of [["clear","animals",2],["river","swimmer",2],["mountains","dragon",2],["swamp","undead",2]]){
+    const types=Array.from({length:8},(_,i)=>W.wanderingMonster(terrain,n=>n===8?i+1:1).type);
+    assert.equal(types.filter(x=>x===type).length,count);
+  }
 });
