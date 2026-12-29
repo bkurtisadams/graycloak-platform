@@ -392,141 +392,79 @@ with sync_playwright() as pw:
     page.evaluate("""async()=>{
       window.treatySite=await CampaignDungeons.create('Treaty Hall','war0','crypt',15,2);
       await ADNDDungeon.enterSite(treatySite);
-      const a=grp('L1-r4').faction.key,b=grp('L1-r3').faction.key;
-      if(DungeonFactions.rivals(a,b))throw Error('Adjacency caused hostility');
-      if(CampaignDungeons.active.renewal.L1.autoWar)throw Error('Setting leaked between sites');
-      await DungeonConflict.resolve('hostile','L1-r4','L1-r3');
-      if(!DungeonFactions.rivals(a,b))throw Error('Missing hostility');
       window.envoy=()=>FOES.find(f=>f.gid==='L1-r4');
-      window.greet=()=>{
-        const f=envoy();f.x=tok.x;f.y=tok.y;
-        inspectFoe(f);
-      };
-      greet();
+      window.greet=()=>{const f=envoy();f.x=tok.x;f.y=tok.y;inspectFoe(f);};
+      window.keyOf=id=>grp('L1-r'+id).faction.key;
+      window.legacy={players:[{uid:'u',rep:{[keyOf(4)]:6},sponsor:keyOf(4),until:null,
+        mission:{type:'survey',deadline:6,seen:[1],id:'old'}}],pacts:[{a:keyOf(4),b:keyOf(3),kind:'truce',until:3}],history:[]};
+      CampaignDungeons.active.renewal.L1.factions.diplomacy=structuredClone(legacy);
+      CampaignDungeons.savePolitics();leaveTown();
     }""")
-    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
-    page.locator('#dg-accept').click(timeout=3500)
-    assert 'Passage' in page.evaluate('win.innerText')
-    page.locator('[data-mission="raid"]').click(timeout=3000)
-    page.evaluate("""()=>{
-      closeWin();
-      startCombat(grp(envoy().gid),null,true);
-      if(CB||noticedBy('Walk')?.id===envoy().gid)throw Error('Passage ignored');
-      const foe=FOES.find(f=>f.gid==='L1-r3');
-      foe.x=tok.x;foe.y=tok.y;
-      const group=grp(foe.gid);
-      group._resume=true;
-      startCombat(group);
-      if(!CB||CB.foes.some(f=>f.gid===envoy().gid))throw Error('Protected group joined');
-      for(const t of CB.foes){t.dead=true;t.hp=0;}
-      endCheck();
-      if(DungeonFactions.player().rep(grp('L1-r4').faction.key)!==3)throw Error('Rival standing');
-      if(!DungeonMissions.journal().includes("Ready for payment"))throw Error("Bounty missed");
-      greet();
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      addMinutes(CUR,52*7*1440);await ADNDDungeon.enterSite(treatySite);
+      const r=CampaignDungeons.active.renewal.L1;
+      if(r.factions.diplomacy||JSON.stringify(r.factions.diplomacyArchive[0].ledger)!==JSON.stringify(legacy)||
+        DungeonFactions.player().safe(keyOf(4))||DungeonFactions.treaty(r,keyOf(4),keyOf(3)))throw Error('Archive migration failed');
+      gmWin('world');
     }""")
-    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
-    page.locator('#dg-accept').click(timeout=3500)
-    assert 'Sworn ally' in page.evaluate('win.innerText')
+    page.evaluate("document.getElementById('dg-sign').closest('details').open=true")
+    page.select_option('#dg-tribe-a',page.evaluate('keyOf(4)'))
+    page.select_option('#dg-tribe-b',page.evaluate('keyOf(3)'))
+    page.select_option('#dg-pact','alliance')
+    page.click('#dg-sign')
+    page.wait_for_function("DungeonFactions.allied(grp('L1-r4'),grp('L1-r3')) && !document.querySelector('#dg-sign').closest('details').open")
+    page.evaluate('closeWin();greet()')
+    page.click('#sighting [data-do="parley"]')
+    assert page.locator('#dg-speaker option').count()==4
+    assert not page.locator('#dg-accept,[data-mission],#dg-pay').count()
+    page.select_option('#dg-speaker','1')
+    page.fill('#dg-adjust','5')
+    page.click('#dg-roll')
+    page.wait_for_function("win.innerText.includes('d100') && !document.getElementById('dg-roll')")
+    assert page.evaluate("win.innerText.includes('GM +5')&&!DungeonFactions.peaceful(grp('L1-r4'))")
+    page.fill('#dg-proposal','Passage to the lower stairs')
+    page.click('#dg-propose')
+    page.wait_for_function("win.innerText.includes('Proposal')")
+    page.fill('#dg-ruling','Keep weapons sheathed')
+    page.click('#dg-grant')
+    page.wait_for_function("document.getElementById('dg-grant')?.innerText==='Revoke passage'")
+    assert page.evaluate("DungeonFactions.peaceful(grp('L1-r4'))&&!DungeonFactions.peaceful(grp('L1-r3'))")
     page.evaluate('closeWin();leaveTown()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
-    page.evaluate('ADNDDungeon.enterSite(treatySite)')
-    page.locator('#dg-reputation').click(timeout=3500)
-    assert 'Sworn ally' in page.evaluate('win.innerText')
-    page.evaluate("closeWin();startCombat(grp(envoy().gid),envoy())")
-    assert page.evaluate("!CB&&DungeonFactions.peaceful(grp(envoy().gid))")
+    page.evaluate("""async()=>{
+      addMinutes(CUR,52*7*1440);await ADNDDungeon.enterSite(treatySite);
+      const r=CampaignDungeons.active.renewal.L1;
+      if(!DungeonFactions.peaceful(grp('L1-r4'))||!DungeonFactions.allied(grp('L1-r4'),grp('L1-r3'))||
+         JSON.stringify(r.factions.diplomacyArchive[0].ledger)!==JSON.stringify(legacy))throw Error('Saved terms or archive lost');
+      greet();
+    }""")
+    page.click('#sighting [data-do="parley"]')
+    assert 'Keep weapons sheathed' in page.evaluate('win.innerText')
+    assert not page.locator('#dg-roll').count()
+    page.evaluate("closeWin();startCombat(grp(envoy().gid),null,true)")
+    assert page.evaluate('!CB')
     page.once('dialog',lambda d:d.accept())
     page.evaluate("startCombat(grp(envoy().gid),envoy())")
-    assert page.evaluate("!!CB&&!DungeonFactions.peaceful(grp(envoy().gid))&&DungeonFactions.player().rep(grp('L1-r4').faction.key)===-6")
-    page.evaluate("endCombat()")
-    print('PASS RD7 four-PC parley, protected combat, rival reputation, sworn alliance, reload and betrayal')
-    page.evaluate('leaveTown()')
+    assert page.evaluate("!!CB&&!DungeonFactions.peaceful(grp(envoy().gid))")
+    page.evaluate('endCombat();leaveTown()')
+    print('PASS RD7.1 speaker, modifier, offer, passage, tribal alliance, breach and paused RD8 ledger across Firestore reload')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
       const id=await CampaignDungeons.create('Parley','war0','crypt',15,2);
       await ADNDDungeon.enterSite(id);
-      const f=envoy();
-      f.x=tok.x;f.y=tok.y;
+      const f=envoy();f.x=tok.x;f.y=tok.y;
       const random=Math.random;
       try{Math.random=()=>.75;startCombat(grp(f.gid),null,true);}finally{Math.random=random;}
     }""")
-    page.locator('#dg-talk').click(timeout=4000)
-    assert page.evaluate("!CB && DungeonFactions.player().safe(grp('L1-r4').faction.key) && party().length===3")
-    print('PASS RD7 first-round parley ends combat for all four PCs')
-    page.evaluate('greet()')
-    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
-    page.locator('[data-mission="survey"]').click(timeout=3500)
-    page.evaluate("""()=>{
-      window.jobSite=ADNDDungeon.on.site;
-      window.visitRoom=i=>{
-        const r=ADNDDungeon.levels[1].rooms.filter(({p})=>!p.stock.start&&!p.stock.stairs)[i];
-        const [x,y]=ADNDDungeon.spotsIn(r.poly,()=>0)[0];
-        const old=[tok.x,tok.y];tok.x=x;tok.y=y;
-        DungeonMissions.step();DungeonMissions.step();
-        [tok.x,tok.y]=old;
-      };
-      closeWin();visitRoom(0);openWin('quests');
-    }""")
-    assert '1/2 surveyed' in page.evaluate('win.innerText')
-    page.evaluate('closeWin();leaveTown()')
-    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
-    page.evaluate('ADNDDungeon.enterSite(jobSite)')
-    assert page.evaluate("DungeonMissions.journal().includes('1/2 surveyed')")
-    page.evaluate("""()=>{
-      visitRoom(1);greet();
-      window.wealth=()=>[purse(CUR).gp,xpTotal(CUR),...personalMembers.map(m=>m.xp||0)];
-      window.was=wealth();
-      window.economyRun=SceneEconomy.run;SceneEconomy.run=()=>false;
-    }""")
-    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
-    page.locator('#dg-pay').click(timeout=3000)
-    page.wait_for_function("document.querySelector('#dg-pay')?.textContent==='Retry payment'",timeout=4500)
-    assert page.evaluate("JSON.stringify(wealth())===JSON.stringify(was)")
-    page.evaluate("""()=>{
-      SceneEconomy.run=economyRun;
-      const b=document.querySelector('#dg-pay');b.click();b.click();
-    }""")
-    page.wait_for_function("!DungeonMissions.journal() && !document.querySelector('#dg-pay')",timeout=5000)
-    print('RD8 payout',page.evaluate('[was,wealth()]'))
-    assert page.evaluate("wealth()[0]===was[0]+4&&wealth()[1]>=was[1]+5&&DungeonFactions.player().rep(grp('L1-r4').faction.key)===2")
-    page.evaluate("window.paid=wealth();closeWin();leaveTown()")
-    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
-    page.evaluate('ADNDDungeon.enterSite(jobSite)')
-    page.evaluate('greet()')
-    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
-    assert not page.locator('#dg-pay,[data-mission]').count()
-    assert page.evaluate("wealth()[0]===paid[0]&&wealth()[1]===paid[1]&&win.innerText.includes('New work in 2 weeks')")
-    print('PASS RD8 four-PC scouting, saved progress, failed payment recovery, double click and cooldown')
-    page.evaluate("""async()=>{
-      closeWin();leaveTown();
-    }""")
-    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
-    page.evaluate("""async()=>{
-      const id=await CampaignDungeons.create('The Embassy','war0','crypt',15,2);
-      await ADNDDungeon.enterSite(id);
-      greet();
-    }""")
-    def parley():
-        page.locator('#sighting [data-do="parley"]').click(timeout=4000)
-    parley()
-    page.locator('#dg-accept').click(timeout=4000)
-    page.locator('[data-mission="envoy"]').click(timeout=4000)
-    page.evaluate("""()=>{
-      closeWin();
-      const r=CampaignDungeons.active.renewal.L1;
-      window.receiver=DungeonFactions.registry(r).players.find(p=>p.uid==='u').mission.target;
-      const t=FOES.find(f=>DungeonFactions.banner(grp(f.gid))===receiver);
-      t.x=tok.x;t.y=tok.y;inspectFoe(t);
-    }""")
-    parley()
-    page.locator('#dg-letter').click(timeout=4000)
-    assert page.evaluate("DungeonFactions.treaty(CampaignDungeons.active.renewal.L1,grp('L1-r4').faction.key,receiver)?.kind==='truce'")
-    assert not page.locator('#dg-pay').count()
-    page.evaluate("closeWin();window.beforeLetter=wealth();greet()")
-    parley()
-    page.locator('#dg-pay').click(timeout=4000)
-    page.wait_for_function("!DungeonMissions.journal()&&!document.querySelector('#dg-pay')",timeout=5000)
-    assert page.evaluate("wealth()[0]===beforeLetter[0]+8 && DungeonFactions.player().rep(grp('L1-r4').faction.key)===3")
-    print('PASS RD8 delivery at rival, three-week treaty and hand-in at issuer')
+    page.click('#dg-talk',timeout=4000)
+    page.click('#dg-roll')
+    page.wait_for_function("win.innerText.includes('d100')")
+    assert page.evaluate('!!CB')
+    page.click('#dg-grant')
+    page.wait_for_function('!CB')
+    assert page.evaluate("DungeonFactions.player().safe(keyOf(4)) && party().length===3")
+    print('PASS RD7.1 four-PC first-round parley waits for GM agreement')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

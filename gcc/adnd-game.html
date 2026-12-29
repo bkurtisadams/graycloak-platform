@@ -589,12 +589,13 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=rd5"></script>
-<script src="adnd-dungeon-factions.js?v=rd61"></script>
+<script src="adnd-dungeon-factions.js?v=rd71"></script>
+<script src="adnd-dungeon-council.js?v=rd71"></script>
 <script src="adnd-dungeon-conflict.js?v=rd61"></script>
 <script src="adnd-dungeon-population.js?v=rd52"></script>
 <script src="adnd-dungeon-command.js?v=rd51"></script>
-<script src="adnd-dungeon-missions.js?v=rd8"></script>
-<script src="adnd-campaign-dungeons.js?v=rd61"></script>
+<script src="adnd-dungeon-missions.js?v=rd71"></script>
+<script src="adnd-campaign-dungeons.js?v=rd71"></script>
 <script src="adnd-dungeon.js?v=rd61"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
@@ -1498,7 +1499,6 @@ async function loadScene(sc,lv,beforeSwitch){
   buildRegions();EXPL=lj(explKey())||{};
   if($('leave-btn'))$('leave-btn').textContent=exitLabel();
   loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
-  if(sc==='dungeon')DungeonMissions.checkCurrent();
   });
 }
 // Explored rooms: each dungeon level's rooms come from flood-filling its walls and doors; the maps show only rooms entered.
@@ -2252,7 +2252,7 @@ function walkTo(tx,ty,then,allowed=null){
         if(drop?.drop&&!stairHold&&(drop===allowed||!ADNDTraps.known(drop))){path=[];finishWalk(done,null);return;}
       }
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
-      if(delve){DungeonMissions.step();if(DungeonRest.explore(elapsed,'Walk'))return;}
+      if(delve){if(DungeonRest.explore(elapsed,'Walk'))return;}
       else{const g=noticedBy('Walk');if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}}
       famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
@@ -2930,7 +2930,7 @@ function showSighting(){
   const details=w.name+(w.ranged?' · '+ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'available'):'');
   const banner=DungeonFactions.banner(grp(f.gid)),standing=banner&&DungeonFactions.player();
   const html='<strong>'+ESC(f.name)+' · '+Math.round(ftApart(ME0,f))+' ft</strong> · '+ESC(reaction)+
-    (standing?'<div>'+ESC(banner+' · '+standing.terms(banner)+' · '+standing.rep(banner))+' <button data-do="parley" '+(!personalSight(f)||ftApart(ME0,f)>60?'disabled':'')+'>Parley</button></div>':'')+
+    (standing?'<div>'+ESC(banner+' · '+standing.terms(banner))+' <button data-do="parley" '+(!personalSight(f)||ftApart(ME0,f)>60?'disabled':'')+'>Parley</button></div>':'')+
     (sneaking?'<small>Sneaking · '+ESC(sneakOdds())+'</small>':'')+
     '<div>'+ESC(firstName()+' · '+details)+'</div><div>'+ESC(why||'Clear shot · '+hitPreview(th,th.mod))+'</div>'+
     '<small>Choose Shoot to prepare a shot. Surprise and initiative decide who acts first. '+(meet?'See encounter options below.':'Click open ground to approach.')+'</small>'+
@@ -3406,8 +3406,8 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   }
   if(!CB&&!forced&&!(g?._resume)&&recovering()){recoveringWin();return;}
   if(!CB&&!g._resume&&DungeonFactions.peaceful(g)){
-    if(forced||!window.confirm('Attack '+g.faction.key+'? This ends your agreement and drops reputation with them to −6.'))return;
-    DungeonFactions.player().betray(g.faction.key);DungeonMissions.checkCurrent();CampaignDungeons.savePolitics();
+    if(forced||!window.confirm('Attack '+g.faction.key+'? This breaks the agreed passage.'))return;
+    DungeonFactions.player().betray(g.faction.key);CampaignDungeons.savePolitics();
   }
   if(CB)return;clearSighting();stopDungeonWalk();const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
@@ -3686,7 +3686,7 @@ function declWin(){
     <button class="dcl-r" data-fold aria-label="${CB.foldPlans?'Restore':'Minimize'} declarations">${CB.foldPlans?'+':'−'}</button></header>
     <div class="dc-body">${warning?'<div class="dc-line" role="status">'+ESC(warning)+'</div>':''}${rows}${own.map((a,i)=>`<div class="dc-line dc-auto"><b>${ESC(aFirst(a))}</b> Auto · ${allyPlanText(a)||'Waiting'}
       ${a.kind==='henchman'&&allyFights(a)&&!declOf(a)?`<button class="dcl-r" data-manual="${i}" title="Give orders this round only">Edit</button>`:''}</div>`).join('')}</div>
-    <footer>${foePlansBanner()}${DungeonFactions.canTalk()?'<button class="dcl-r" id="dg-talk">Parley · 2 weeks’ passage</button>':''}<button id="decl-go"  data-commit aria-keyshortcuts="Space" title="Lock declarations and roll initiative">Commit Actions · Space</button></footer>`;
+    <footer>${foePlansBanner()}${DungeonFactions.canTalk()?'<button class="dcl-r" id="dg-talk">Parley</button>':''}<button id="decl-go"  data-commit aria-keyshortcuts="Space" title="Lock declarations and roll initiative">Commit Actions · Space</button></footer>`;
   el.querySelector('.dc-body').scrollTop=scroll;
   el.querySelectorAll('.dc-target button + span').forEach(hint=>{
     const button=hint.previousElementSibling;
@@ -4826,10 +4826,8 @@ function endCheck(){
   if(CB.foes.some(fighting)){if(CB.pcOut&&!CB.allies.some(allyFights)){pcDown();return true;}return false;}   // routed foes are still on the field until they get away
   if(owedStrikes().length)return false;                                                                    // a tied segment is fought out first
   // XP for every foe overcome — slain, surrendered or driven off (PG 1.5.6), shared with your company (4/2/1)
-  const defeated=CB.foes.filter(f=>!f.xpPaid&&(f.dead||f.surrendered||f.fled));
   const r=payOvercome(),nd=CB.foes.filter(f=>f.dead).length,nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
   if(r.failed)return retryReward(endCheck);
-  if(defeated.length)DungeonFactions.victory(defeated);
   card('<div><b class="hit">Victory</b> — '+[nd?nd+' slain':'',ns?ns+' surrendered':'',nf?nf+' driven off':''].filter(Boolean).join(', ')+'.</div><div class="d">Experience: <b>'+r.xp+'</b>'+(r.T?' · your four shares of '+r.T+': <b>'+r.mine+'</b>':'')+(r.res?.bonusAward?' · +'+r.res.bonusAward+' prime requisite = '+r.res.creditedAward+' XP':'')+(r.res?.components?.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>'+(r.notes||[]).map(t=>'<div class="d hit">'+ESC(t)+'</div>').join(''));
   {const n=gatherThrown();if(n){saveChar(CUR);saveRet();nar('The '+(n>1?n+' weapons':'weapon')+' thrown in the fight '+(n>1?'are':'is')+' gathered up.');}}
   if(CB.pcOut){pcDown('company');return true;}
@@ -6567,7 +6565,7 @@ const INN={
 
 // ── windows ──
 const win=$('win');
-function closeWin(){win.classList.remove('on');openPlace=null;}
+function closeWin(){win.style.removeProperty('z-index');win.classList.remove('on');openPlace=null;}
 function winShell(title,sub,body,foot,tabs,w){
   win.style.width=(w||420)+'px';
   win.innerHTML='<div class="win-h"><div><b>'+ESC(title)+'</b>'+(sub?'<i>'+ESC(sub)+'</i>':'')+'</div><button class="win-x" aria-label="Close">✕</button></div>'+(tabs||'')+'<div class="win-b">'+body+'</div>'+(foot||'');
@@ -8714,7 +8712,7 @@ function gmWin(tab){
       '<div class="cat">THIS LEVEL</div><div class="row"><span class="nm">Find every hidden door and unlock every locked one</span><button class="buy" id="gm-doors">Reveal doors</button></div>'+
       (renewal?DungeonPopulation.panel(renewal):
       '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>')+
-      (renewal?DungeonCommand.options(ENC.groups,FOES,LV)+DungeonConflict.panel()+DungeonFactions.panel(ADNDDungeon.levels[Number(LV.slice(1))],ENC.groups,FOES,LV):'')+
+      (renewal?DungeonCommand.options(ENC.groups,FOES,LV)+DungeonCouncil.panel()+DungeonConflict.panel()+DungeonFactions.panel(ADNDDungeon.levels[Number(LV.slice(1))],ENC.groups,FOES,LV):'')+
       (SC==='hommlet'&&RET?'<div class="row"><span class="nm">Would-be henchmen in or near Hommlet (GM number)</span><input id="gm-pool" class="gm-in" type="number" min="0" value="'+(SCENES.hommlet.henchPool||0)+'" style="width:56px"><button class="btn" id="gm-poolset">Set for this visit</button></div>':'');
     foot='<div class="win-f">'+(CB?'Teleporting waits until the fight is over.':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }
@@ -8760,6 +8758,7 @@ function gmWin(tab){
     W('gm-tp').onclick=()=>{if(CB)return;gmTeleport=true;closeWin();$('hint').textContent='GM teleport: click where you want to appear · Esc cancels';toast('Click the map to teleport.');};
     W('gm-jump').onclick=async()=>{if(CB)return;const [sc,lv]=W('gm-scene').value.split('|');closeWin();await gmJump(sc,lv||null);};
     W('gm-time').onclick=()=>{const n=Math.max(1,+W('gm-hrs').value||1)*(+W('gm-unit').value);addMinutes(CUR,n);gmLog('moved the clock on '+(n>=1440?n/1440+' day'+(n>1440?'s':''):n/60+' hour'+(n>60?'s':''))+'.');hud();draw();};
+    if(W('dg-council'))DungeonCouncil.bind(W);
     if(W('dg-conflict'))DungeonConflict.bind(W);
     if(W('dg-population'))DungeonPopulation.bind(W);
     if(W('dg-install'))W('dg-install').onclick=async e=>{

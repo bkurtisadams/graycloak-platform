@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 global.window=global;
 global.document={createElement:()=>({}),head:{appendChild(){}}};
-for(const f of ['vendor/gc-map-tools/foundry-shim','vendor/gc-map-tools/dungeon-data','osric-dungeon-data','vendor/gc-map-tools/dungeon-generator','adnd-bestiary','adnd-monsters','adnd-road','osric-dungeon','adnd-dungeon-factions','adnd-dungeon-command'])require('node:vm').runInThisContext(require('node:fs').readFileSync(__dirname+'/../'+f+'.js','utf8'));
+for(const f of ['vendor/gc-map-tools/foundry-shim','vendor/gc-map-tools/dungeon-data','osric-dungeon-data','vendor/gc-map-tools/dungeon-generator','adnd-bestiary','adnd-monsters','adnd-road','osric-dungeon','adnd-dungeon-factions','adnd-dungeon-council','adnd-dungeon-command'])require('node:vm').runInThisContext(require('node:fs').readFileSync(__dirname+'/../'+f+'.js','utf8'));
 const F=DungeonFactions,C=DungeonCommand;
 const rooms=['orc','orc','goblin','hobgoblin','bugbear'].map((kind,i)=>({
   p:{id:i+1,neighbors:[],stock:{monster:{osricId:kind,number:4}}}
@@ -16,9 +16,11 @@ const keys=load(r);
 assert.equal(new Set(keys).size,5);
 assert(rooms.every(({p})=>p.faction.chief===-1));
 assert(!F.allied(rooms[0].p,rooms[1].p));
-const standing=F.standing(r,'pc');
-assert(standing.accept(keys[0]));
-assert.equal(standing.rep(keys[1]),0);
+Object.assign(global,{CUR:{_id:'pc',ownerUid:'one'},party:()=>[]});
+const standing=DungeonCouncil.player(r);
+standing.meet(keys[0]).passage=true;
+assert(standing.safe(keys[0]));
+assert(!standing.safe(keys[1]));
 assert.deepEqual(load(structuredClone(r)),keys);
 const legacy={rooms:{'L1-r1':2},serial:2,factions:{chiefs:{'Broken Tusk':{gid:'L1-r2',index:0}},
   recruits:{},events:[],claims:{'L1-r1':{serial:2,kind:'orc',number:2}}}};

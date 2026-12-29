@@ -224,6 +224,7 @@ window.CampaignDungeons = (() => {
            !Array.isArray(data.loot) || !data.foes || !data.traps || !data.doors || !data.unlocked)
           throw Error('Invalid dungeon floor. Entry stopped.');
         s.renewal[l]=DungeonRenewal.arrive(data.renewal,s.now,resume);
+        DungeonFactions.archive(s.renewal[l]);
         s.saved.set(l,d.payload);
         s.state.loot.push(...data.loot);
         for(const field of ['traps','foes'])Object.assign(s.state[field],data[field]);

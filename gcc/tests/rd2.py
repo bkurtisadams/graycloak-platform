@@ -21,11 +21,11 @@ with sync_playwright() as pw:
   page.evaluate('''uid=>{firebase.initializeApp({projectId:"demo-rd2",apiKey:"demo",appId:"demo"});
   const db=firebase.firestore();db.useEmulator("127.0.0.1",8133,{mockUserToken:{sub:uid}});
   window.uid=uid;window.db=db;}''',uid)
-  for f in ['adnd-party','adnd-where','vendor/gc-map-tools/foundry-shim','vendor/gc-map-tools/dungeon-data','osric-dungeon-data','vendor/gc-map-tools/dungeon-generator','adnd-bestiary','osric-dungeon','adnd-dungeon-factions','adnd-campaign-dungeons','adnd-dungeon']:
+  for f in ['adnd-party','adnd-where','vendor/gc-map-tools/foundry-shim','vendor/gc-map-tools/dungeon-data','osric-dungeon-data','vendor/gc-map-tools/dungeon-generator','adnd-bestiary','osric-dungeon','adnd-dungeon-factions','adnd-dungeon-council','adnd-campaign-dungeons','adnd-dungeon']:
    page.add_script_tag(path=f+'.js')
   s=Path('adnd-game.html').read_text()
   page.add_script_tag(content="""ADNDParty.useDb(db,uid); var SC='hommlet',LV='L1',CUR={_id:'test'},SCENES={},RAW={},GCCLifecycle={status:{running:true}},torchLit=true,stairHold=false,follow=false,tok={},ADNDTreasure={gem:()=>1,jewel:()=>1,magicFind:()=>[]};
-  const $=id=>document.getElementById(id),isGM=()=>uid==='gm', recovering=()=>false,inSettlement=()=>false, ESC=String,
+  const party=()=>[],$=id=>document.getElementById(id),isGM=()=>uid==='gm', recovering=()=>false,inSettlement=()=>false, ESC=String,
   ci=x=>Math.floor(x*1.5+1e-9),cc=i=>(i+.5)/1.5,
   winShell=(a,b,h)=>document.body.innerHTML=h, travelTo=async (sc,at)=>{SC=sc;LV=at.level;loadLoot();return true},loadScene=async(sc,l)=>{LV=l;loadLoot();return true},
   toast=console.log,nar=console.log,bindClose=()=>{},closeWin=()=>{},hud=()=>{},draw=()=>{},sj=ADNDDungeon.write,lj=ADNDDungeon.readRecord,buildSegs=()=>{},savePos=()=>{},placeParty=()=>{},logl=()=>{},addMinutes=()=>{};
@@ -45,7 +45,7 @@ with sync_playwright() as pw:
  assert gm.evaluate("SCENES.dungeon.name")=='Old Barrow'
  gm.evaluate("""()=>{
    const r=CampaignDungeons.active.renewal.L1,p=DungeonFactions.player();
-   p.accept('Copper Claw');p.release();p.accept('Red Spear');p.mediate('Copper Claw','Red Spear');
+   p.meet('Copper Claw').passage=true;DungeonCouncil.pact(r,'Copper Claw','Red Spear','alliance','Joint defence');
    CampaignDungeons.savePolitics();
  }""")
  faction_state=gm.evaluate('CampaignDungeons.active.renewal.L1.factions')
@@ -81,9 +81,9 @@ with sync_playwright() as pw:
  assert player.evaluate("""()=>{
    const r=CampaignDungeons.active.renewal.L1,p=DungeonFactions.player();
    return DungeonFactions.treaty(r,'Copper Claw','Red Spear').kind==='alliance'&&
-     p.rep('Red Spear')===0&&!p.safe('Red Spear')&&!p.known().length;
+     !p.safe('Copper Claw')&&!p.known().length;
  }""")
- print('PASS RD7 second account sees treaties and has independent standing')
+ print('PASS RD7 second account sees treaties without inheriting party passage')
  assert player.evaluate("""()=>{
  const get=base=>ADNDDungeon.readRecord(ADNDDungeon.recordKey('gcc-'+base+'-test'));
  return get('foes-dungeon')['L1-r3'][0].dead && get('doors-dungeon-L1')['4']===false &&
