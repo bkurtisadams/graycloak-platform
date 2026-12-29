@@ -10,7 +10,9 @@ window.GCCMonsterBook=(()=>{
   }
   function restore(enc,st){
     enc.groups=enc.groups.filter(g=>!g.placed);
-    for(const g of st._placed||[]){
+    const placed=[...(st._placed||[])];
+    if(SC==='dungeon'&&st[LV+'-wander']?.group)placed.push(st[LV+'-wander'].group);
+    for(const g of placed){
       if(g.level!==LV||(!g.custom&&!entry(g.bookId))||!g.members?.length)continue;
       for(const m of g.members)ADNDMonsters.register(m.type,m.stats);
       enc.groups.push(g);
@@ -334,11 +336,11 @@ window.GCCMonsterBook=(()=>{
     }
     return ()=>{const key=stamp();if(key!==prior){prior=key;last=null;undo.hidden=true;show()}};
   }
-  function placeGroup(id,n,x,y,block){
+  function placeGroup(id,n,x,y,block,arrival=null){
     const b=block||entry(id);
     if(!playable(b)||!Number.isInteger(n)||n<1||n>8)throw Error('Check monster and group size.');
     const occupied=[tok,...party().filter(okPos),...FOES.filter(alive),...GCCCreatureScenes.contacts()];
-    const free=(i,j)=>i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&!occupied.some(a=>ci(a.x)===i&&ci(a.y)===j);
+    const free=(i,j)=>i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&(!arrival||arrival.free(i,j))&&!occupied.some(a=>ci(a.x)===i&&ci(a.y)===j);
     if(!free(x,y))throw Error('Choose an open, unoccupied square.');
     const spots=[[x,y]];
     for(let k=0;k<spots.length&&spots.length<n;k++){
@@ -348,8 +350,8 @@ window.GCCMonsterBook=(()=>{
         if(!spots.some(([a,b])=>a===u&&b===v)&&free(u,v)&&!stepBlocked(i,j,u,v))spots.push([u,v]);
       }
     }
-    if(spots.length<n)throw Error('Not enough adjacent open squares.');
-    const gid='book-'+crypto.getRandomValues(new Uint32Array(3)).join('-');
+    if(!arrival&&spots.length<n)throw Error('Not enough adjacent open squares.');
+    const gid=(arrival?LV+'-w':'book-')+crypto.getRandomValues(new Uint32Array(3)).join('-');
     const members=spots.map(([i,j],k)=>{
       const stats=ADNDRoad.statBlock(id,undefined,block),h=stats.hd;
       const hp=Math.max(1,stats.hp?ADNDMonsters.rollDice(stats.hp):ADNDMonsters.rollDice(h.hitDice+'d8')+(h.modifier==='minus'?-1:1)*(h.bonus||0)+(b.hpBonus?ADNDMonsters.rollDice(b.hpBonus):0));
@@ -357,7 +359,18 @@ window.GCCMonsterBook=(()=>{
     });
     const g={placed:true,custom:!!block,bookId:id,id:gid,name:b.name,level:LV,aggro:sq5(8),leash:sq5(24),members};
     const key=foesKey(CUR,SC),st=lj(key)||{};
-    (st._placed??=[]).push(g);
+    if(arrival){
+      const key=LV+'-wander', prior=st[key]?.group;
+      if(prior){
+        const members=st[prior.id];
+        if(!members?.length || members.some(f=>!f?.dead&&!f?.fled))return null;
+        delete st[prior.id];
+        ENC.groups=ENC.groups.filter(other=>other.id!==prior.id);
+        FOES=FOES.filter(f=>f.gid!==prior.id);
+      }
+      g.wandering=true;
+      st[key]={at:arrival.at,group:g};
+    }else (st._placed??=[]).push(g);
     st[gid]=members.map(m=>({x:m.x,y:m.y,hp:m.hp,hpMax:m.hp}));
     if(SC==='dungeon')sj(key,st);
     else localStorage.setItem(key,JSON.stringify(st));

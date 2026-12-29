@@ -29,6 +29,7 @@ with sync_playwright() as pw:
     page.set_default_timeout(15000)
     errors = []
     page.on('pageerror', lambda e: print(e.stack))
+    page.on('console',lambda m:print('ERR',m.text[:295]) if m.type=='warning' else None)
     page.on('requestfailed', lambda r: errors.append('Failed script: '+str(r.failure)+' '+r.frame.url+' '+r.url)
             if r.resource_type=='script' and r.url.startswith(origin+'/') else None)
     page.route('**/*', serve)
@@ -137,6 +138,33 @@ with sync_playwright() as pw:
         isEmptyLoot(LOOT.find(c=>c.id===original))&&isEmptyLoot(LOOT.find(c=>c.id==='cache-'+wave));
     }""")
     print('PASS RD3 four-PC restocking, survivors, repeat visits, second generation and renewable cache')
+    # Stage a fully cleared, open level. Force a wandering check at the next
+    # half hour, keeping the game's placement, surprise and combat code.
+    page.evaluate("""()=>{
+      for(const f of FOES){f.hp=0;f.dead=true;f.xpPaid=true;}
+      saveFoes();
+      for(const door of S.doors)doorState[door.id]=false;
+      sj(doorKey(),doorState);buildSegs();
+      const random=Math.random, start=nowAbs();
+      try{
+        let first=true;
+        Math.random=()=>{if(first){first=false;return 0;}return .49;};
+        const ok=DungeonRest.check(60,[{name:'Bren'}]);
+        if(!ok||!CB?.group.wandering)throw Error('No wandering encounter');
+        if(nowAbs()-start<30-start%30)throw Error('Camp interruption not charged');
+      }finally{Math.random=random}
+      window.wgid=CB.group.id;
+      if(CB.allies.length!==3)throw Error('Lost a party member');
+    }""")
+    page.wait_for_selector('#decl-go')
+    assert page.locator('select[data-dk]').count()==4
+    page.evaluate("""()=>{
+      endCombat();const f=FOES.find(f=>f.gid===wgid);f.hp=1;saveFoes();
+      leaveTown();
+    }""")
+    revisit(0)
+    assert page.evaluate("FOES.find(f=>f.gid===wgid).hp===1 && ENC.groups.filter(g=>g.wandering).length===1")
+    print('PASS RD4 wandering encounter interrupts camp, four declarations, Firestore return with wounds')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

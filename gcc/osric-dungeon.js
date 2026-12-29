@@ -352,6 +352,23 @@
       else if (r.result === 'trick_trap') this._roomTrap(room);
     }
     async _generateMonster(withTreasure) { this._stockMonster(this._lastRoomPiece, withTreasure); }
+    // OSRIC 2.7.3. Use the wandering column, never the much larger lair roll.
+    static wandering(depth,playable) {
+      for(let attempt=0;attempt<16;attempt++){
+        const ml=T.monsterLevel(depth).level, row=pick(T.LEVELS[ml],d(100));
+        if(!row.wand || row.name==='NPC Party')continue;
+        let name=splitName(row.name);
+        if(name==='Dragon'){
+          const dragon=pick(T.DRAGONS[ml],d(100));
+          name='Dragon, '+dragon.colour.replace(/^2× /,'');
+        }
+        const id=bestiaryId(name), entry=id&&window.ADNDBestiary.get(id);
+        if(!entry || entry.unique || !playable(entry))continue;
+        const formula=scaleFormula(row.wand,ml,depth);
+        return {id,formula,number:dice(formula)};
+      }
+      return null;
+    }
     // Redraw only the new inhabitants. Never alter the seeded map or D-12 hoard.
     settlers(seed,original) {
       const previous=Math.random, notes=this.logLines.length;
