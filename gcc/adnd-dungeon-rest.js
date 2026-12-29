@@ -151,7 +151,13 @@ window.DungeonRest=(()=>{
   }
   function wander(at){
     const map=routes(120,true);
-    const nearest=residents(map).find(f=>!grp(f.gid).placed||grp(f.gid).wandering);
+    const candidates=residents(map).filter(f=>!grp(f.gid).placed||grp(f.gid).wandering);
+    // Defenders get first call inside an occupied holding. Keep the same
+    // open-path distance limit and one patrol per successful check.
+    const floor=window.ADNDDungeon?.on?.site&&ADNDDungeon.levels[Number(LV.slice(1))];
+    const room=floor&&floor.rooms.find(r=>r.p.faction?.organized&&ADNDDungeon.pip(tok.x,tok.y,r.poly));
+    const owner=room&&FOES.some(f=>active(f)&&grp(f.gid)?.faction?.room===room.p.id);
+    const nearest=(owner&&candidates.find(f=>DungeonFactions.allied(room.p,grp(f.gid))))||candidates[0];
     if(!nearest)return visitor(map,at);
     const g=grp(nearest.gid),scouts=advance(g,map,30,20);
     if(scouts.some(f=>inLOS(f.x,f.y)&&dist(tok,f)*ftSq()<=60))return g;

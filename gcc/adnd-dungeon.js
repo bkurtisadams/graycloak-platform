@@ -149,14 +149,13 @@
       }
       LEVELS[l] = convert(l);
       if(ON.site){
-        const L=LEVELS[l], visit=CampaignDungeons.populate(l,L.rooms,pip);
-        L.restock={weeks:visit.weeks,groups:visit.count,clock:visit.clock};
-        for(const {p} of L.rooms){
-          const base='L'+l+'-r'+p.id, serial=visit.rooms[base];
-          if(!serial || !p.stock.monster)continue;
-          const id=DungeonRenewal.id(base,serial), seed=JSON.stringify([visit.seed,id]);
-          p.settlers={id,seed,monster:GEN.settlers(seed,p.stock.monster)};
-        }
+        const L=LEVELS[l], sizes=new Map();
+        const capacity=poly=>{
+          if(!sizes.has(poly))sizes.set(poly,spotsIn(poly,()=>0).length);
+          return sizes.get(poly);
+        };
+        const visit=CampaignDungeons.populate(l,L.rooms,pip,(seed,m)=>GEN.settlers(seed,m),capacity);
+        L.restock={weeks:visit.weeks,groups:visit.count,clock:visit.clock,events:visit.events};
       }
     }
     if (n > (ON.maxLevel || 1)) { ON.maxLevel = n; if(!ON.site)activate(CUR, ON, false); }
@@ -273,17 +272,28 @@
   // ── monsters and treasure from each room's stock ──
   function groupsFor(l) {
     const L = LEVELS[l], out = [];
+    const saved=ON.site?CampaignDungeons.active.state.foes:{};
+    const cell=(x,y)=>Math.floor(x*1.5+1e-9)+','+Math.floor(y*1.5+1e-9);
+    const occupied=new Set(Object.entries(saved).filter(([id,v])=>id.startsWith('L'+l+'-')&&Array.isArray(v))
+      .flatMap(([,v])=>v.filter(f=>f&&!f.dead&&!f.fled).map(f=>cell(f.x,f.y))));
     L.rooms.forEach(({ p, poly }) => {
       const wave=p.settlers, m = wave?.monster || p.stock.monster; if (!m || !m.osricId || !window.ADNDRoad || !ADNDRoad.statBlock) return;
       const r = OSRICDungeon.mulberry32(OSRICDungeon.seedOf(ON.seed) + l * 1000 + p.id), type = 'dg:' + m.osricId;
       if (!ADNDMonsters.get(type)) { const M = ADNDRoad.statBlock(m.osricId, r); if (!M) return; ADNDMonsters.register(type, M); }
       // Keep replacement positions independent of which stat blocks this browser already cached.
-      const spots = spotsIn(poly, wave?OSRICDungeon.mulberry32(OSRICDungeon.seedOf(wave.seed+'-position')):r), n = Math.min(m.number || 1, spots.length);
+      const spots = spotsIn(poly, wave?OSRICDungeon.mulberry32(OSRICDungeon.seedOf(wave.seed+'-position')):r), n = Math.min((m.number || 1)+(p.faction?.extra||0), spots.length);
       if (!n) return;
+      const gid=wave?.id || 'L' + l + '-r' + p.id;
+      // Recruits must not overlap surviving members who moved since creation.
+      if(p.faction?.extra&&saved[gid]){
+        const start=saved[gid].length;
+        const free=spots.filter(pos=>!occupied.has(cell(...pos)));
+        for(let i=start;i<n&&free.length;i++)spots[i]=free.shift();
+      }
       const nm0 = m.name.replace(/^(.*?),\s*(.*)$/, '$2 $1'), nm = nm0.charAt(0).toUpperCase() + nm0.slice(1).toLowerCase();   // the dungeon table's name, "Rat, Giant" → "Giant rat"
-      out.push({ id: wave?.id || 'L' + l + '-r' + p.id, cacheSeed:wave?.seed, name: nm, level: 'L' + l, aggro: 6, leash: 10,
+      out.push({ id:gid, cacheSeed:wave?.seed, faction:p.faction, name: nm, level: 'L' + l, aggro: 6, leash: 10,
         intro: n > 1 ? n + ' ' + nm.toLowerCase() + (/(s|men)$/.test(nm) ? '' : 's') + ' are here!' : 'A ' + nm.toLowerCase() + ' is here!',
-        members: spots.slice(0, n).map(([x, y]) => ({ type, x, y })) });
+        members: spots.slice(0, n).map(([x, y],i) => ({ type, x, y, leader:p.faction?.chief===i })) });
     });
     return out;
   }

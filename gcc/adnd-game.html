@@ -582,15 +582,16 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=rd2"></script>
-<script src="adnd-dungeon-rest.js?v=rd4"></script>
+<script src="adnd-dungeon-rest.js?v=rd5"></script>
 <script src="adnd-road.js?v=partytravel1"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
-<script src="osric-dungeon.js?v=rd4"></script>
-<script src="adnd-campaign-dungeons.js?v=rd3"></script>
-<script src="adnd-dungeon.js?v=rd3"></script>
+<script src="osric-dungeon.js?v=rd5"></script>
+<script src="adnd-dungeon-factions.js?v=rd5"></script>
+<script src="adnd-campaign-dungeons.js?v=rd5"></script>
+<script src="adnd-dungeon.js?v=rd5"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -3401,7 +3402,10 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
     // A moving patrol does not muster every unseen resident in its home room.
     if(patrol && !g.wandering && !f.patrol)return false;
     const p=findPath(ci(f.x),ci(f.y),ci(tok.x),ci(tok.y));return !!p&&p.length<=fullSq2(f)*2;};
-  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
+  // Organized allies may answer from 60 feet. Other factions protect
+  // their immediate vicinity rather than automatically reinforcing rivals.
+  const assist=f=>!g.faction?8:DungeonFactions.allied(g,grp(f.gid))?12:4;
+  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(assist(f))));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
   const observed=!resume&&!g.preset&&foes.some(f=>f===pick||personalSight(f));
   if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed&&(!observed||f!==pick&&!personalSight(f))));
   if(SC!=='road')sj(fightKey(),{sc:SC,site:SC==='dungeon'?ADNDDungeon.on?.site:null,lv:LV||null,gid:g.id,camp:ADNDWhere.camp(),personal:personalMode()});
@@ -3416,6 +3420,7 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
     allies:party().filter(a=>!a.dead&&!a.carried&&!a.fallen&&(!a.stay||stayHere(a))&&fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
   const intro=resume?'The fight is still on.':patrol?(g.wandering?'Wandering monsters approach. ':'A patrol approaches. ')+g.name+'.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
+  if(!resume&&g.faction?.organized)logl(ESC('You recognize the colors of the '+g.faction.key+'. Nearby allies may join the fight.'));
   if(!resume)party().filter(a=>a.quest&&fitToFight(a)&&okPos(a)&&!CB.allies.includes(a)).forEach(a=>sys(ESC(aFirst(a))+' stands back: this is not the job '+(a.sex==='female'?'she':'he')+' was lent for.'));
   // a road encounter (adnd-road.js) has already rolled surprise and placed the foes at the encounter distance
   if(resume)CB.sur={pc:0,foe:0,base:0};
@@ -3847,7 +3852,7 @@ function pcHold(){
 }
 function newRound(){
   if(!CB||endCheck())return;
-  FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&f.gid===CB.group.id&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
+  FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&(f.gid===CB.group.id||(DungeonFactions.allied(CB.group,grp(f.gid))&&dist(f,tok)<=sq5(12)))&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();CombatPrompt.result('Fight ended','Foes are out of sight.');return;}
   CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}(CB.zones||[]).forEach(z=>cloudRound(z));webRound();foeFxTick();
   bleedRound();if(endCheck())return;
@@ -8691,6 +8696,7 @@ function gmWin(tab){
         ' · '+renewal.weeks+' weeks checked · '+renewal.groups+' new groups<br>'+
         '<small>Each cleared lair has a 1 in 6 chance per full week away. Up to two groups arrive per floor each week.</small></span></div>':
       '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>')+
+      (renewal?DungeonFactions.panel(ADNDDungeon.levels[Number(LV.slice(1))],ENC.groups,FOES,LV):'')+
       (SC==='hommlet'&&RET?'<div class="row"><span class="nm">Would-be henchmen in or near Hommlet (GM number)</span><input id="gm-pool" class="gm-in" type="number" min="0" value="'+(SCENES.hommlet.henchPool||0)+'" style="width:56px"><button class="btn" id="gm-poolset">Set for this visit</button></div>':'');
     foot='<div class="win-f">'+(CB?'Teleporting waits until the fight is over.':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }

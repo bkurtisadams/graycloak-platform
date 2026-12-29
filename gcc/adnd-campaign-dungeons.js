@@ -31,7 +31,7 @@ window.DungeonRenewal=(()=>{
     r.away=true;
   }
   const id=(base,n)=>n?base+'-v'+n:base;
-  function populate(level,rooms,foes,r,seed,inside){
+  function populate(level,rooms,foes,r,seed,inside,politics){
     if(!r.due)return 0;
     const prefix='L'+level+'-';
     const present=Object.entries(foes).filter(([k,v])=>k.startsWith(prefix)&&Array.isArray(v))
@@ -39,7 +39,7 @@ window.DungeonRenewal=(()=>{
     const eligible=[];
     for(const {p,poly} of rooms){
       const base=prefix+'r'+p.id, stock=p.stock;
-      if(!stock.monster?.osricId || stock.start || stock.stairs || stock.unique ||
+      if(!stock.monster?.osricId || stock.start || stock.stairs || stock.unique || stock.quest || stock.scripted ||
           stock.monster.unique || stock.boss || p.item?.sealed)continue;
       const group=id(base,r.rooms[base]), members=foes[group];
       if(!Array.isArray(members)||!members.length||!members.every(f=>f&&(f.dead||f.fled)))continue;
@@ -49,7 +49,7 @@ window.DungeonRenewal=(()=>{
     let total=0;
     for(;r.due>0;r.due--){
       const serial=++r.serial;
-      if(!eligible.length)continue;
+      if(!eligible.length){politics?.finishWeek();continue;}
       const rnd=OSRICDungeon.mulberry32(OSRICDungeon.seedOf(JSON.stringify([seed,level,serial,'vacancy'])));
       // Shuffle before testing to avoid bias toward low-numbered rooms.
       for(let i=eligible.length-1;i>0;i--){
@@ -62,8 +62,10 @@ window.DungeonRenewal=(()=>{
         const [{base,group}]=eligible.splice(i,1);
         delete foes[group];
         r.rooms[base]=serial;
+        politics?.replace(base,group);
         added++;total++;
       }
+      politics?.finishWeek();
     }
     return total;
   }
@@ -277,14 +279,16 @@ window.CampaignDungeons = (() => {
       s.delay=null;if(active===s)flush().catch(e=>warn(s,e));
     },180);
   }
-  function populate(level,rooms,inside){
+  function populate(level,rooms,inside,settle,capacity){
     const s=active,l='L'+level;
     const r=s.renewal[l]??=DungeonRenewal.arrive(null,s.now,false);
     const seed=JSON.stringify([s.camp,s.ref.id,s.cfg.seed]);
     if(s.resumeFloor===l)r.due=0;
     const weeks=r.due;
-    const count=DungeonRenewal.populate(level,rooms,s.state.foes,r,seed,inside);
-    return {seed,rooms:r.rooms,count,weeks,clock:r.source};
+    const politics=DungeonFactions.prepare(level,rooms,s.state.foes,r,seed,settle,capacity);
+    const count=DungeonRenewal.populate(level,rooms,s.state.foes,r,seed,inside,politics);
+    const events=politics.apply();
+    return {events,count,weeks,clock:r.source};
   }
   document.addEventListener('visibilitychange',()=>{
     const s=active;

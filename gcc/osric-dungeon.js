@@ -193,6 +193,7 @@
           a.left=a.cx-d(2); a.top=a.cy-d(2);
           a.right=a.cx+1+d(2); a.bottom=a.cy+1+d(2);
           const p=piece('room',a.left,a.top,a.right-a.left,a.bottom-a.top,'Room');
+          a.piece=p;
           if (a===first) p.stock={contents:'start',start:'landing',notes:[]};
           else if (deeper && a===last) p.stock={contents:'special',stairs:'Down 1 level',notes:[]};
           else {
@@ -202,6 +203,7 @@
             this._stockContents({room:p,forceContents:result});
           }
         }
+        for(const a of rooms.values())a.piece.neighbors=a.links.map(b=>b.piece.id);
         for (let [a,b] of edges) {
           const horizontal=a.y===b.y;
           if (a.x>b.x || a.y>b.y) [a,b]=[b,a];

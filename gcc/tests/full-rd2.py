@@ -111,6 +111,8 @@ with sync_playwright() as pw:
     page.evaluate("leaveTown()")
     revisit(30*7*1440)
     page.evaluate("gmWin('world')")
+    assert page.locator('#dg-factions svg polygon').count()==15
+    assert 'Recent changes' in page.locator('#dg-factions').inner_text()
     assert '30 weeks checked' in page.evaluate('win.innerText')
     assert not page.locator('#gm-respawn').count()
     page.evaluate('closeWin()')
@@ -165,6 +167,35 @@ with sync_playwright() as pw:
     revisit(0)
     assert page.evaluate("FOES.find(f=>f.gid===wgid).hp===1 && ENC.groups.filter(g=>g.wandering).length===1")
     print('PASS RD4 wandering encounter interrupts camp, four declarations, Firestore return with wounds')
+    page.evaluate('leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      window.clanSite=await CampaignDungeons.create('Goblin outpost','clan1','crypt',15,2);
+      await ADNDDungeon.enterSite(clanSite);
+      if(!FOES.some(f=>f.gid==='L1-r6'&&f.leads))throw Error('Missing goblin leader');
+      for(const f of FOES){
+        if(f.gid!=='L1-r6'||f.i===0){f.dead=true;f.hp=0;f.xpPaid=true;}
+        else f.hp=1;
+      }
+      saveFoes();leaveTown();
+    }""")
+    for weeks in [52,0]:
+        page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+        page.evaluate("async w=>{addMinutes(CUR,w*7*1440);await ADNDDungeon.enterSite(clanSite)}",weeks)
+        snapshot=page.evaluate("""()=>{
+          const home=grp('L1-r6'),branch=ENC.groups.find(g=>g.id.startsWith('L1-r5-v'));
+          if(!DungeonFactions.allied(home,branch))throw Error('No goblin outpost');
+          const members=FOES.filter(f=>f.gid===home.id);
+          if(!members[0].dead||!members[0].xpPaid||!members[1].leads||members[1].hp!==1||members.length!==10)
+            throw Error('Bad succession or recruitment');
+          return [home.faction,branch.faction,FOES.map(f=>[f.gid,f.i,f.hp])];
+        }""")
+        if weeks:
+            original_snapshot=snapshot
+            page.evaluate('leaveTown()')
+        else:
+            assert original_snapshot==snapshot
+    print('PASS RD5 goblin succession, expansion, recruitment and Firestore reload')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()
