@@ -588,8 +588,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
-<script src="osric-dungeon.js?v=0afab9dd"></script>
-<script src="adnd-dungeon.js?v=199913"></script>
+<script src="osric-dungeon.js?v=rd1"></script>
+<script src="adnd-dungeon.js?v=rd1"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -2638,27 +2638,66 @@ function leaveTown(p){
     '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
   if($('go-dg')){
     const seed=$('dg-seed'), start=$('dg-start'), saved=ADNDDungeon.saved(CUR);
-    if(saved.length){
-      const picker=document.createElement('select');
-      picker.id='dg-saved';picker.setAttribute('aria-label','Saved expeditions');
-      picker.style.cssText=start.style.cssText+';display:block;max-width:100%;margin:6px 0';
-      picker.add(new Option('New expedition',''));
-      for(const x of saved)picker.add(new Option(x.seed+' · through level '+x.maxLevel,x.seed));
-      seed.parentNode.before(picker);
-      const match=()=>{
-        const x=saved.find(x=>x.seed===seed.value.trim());
-        picker.value=x?.seed||'';start.disabled=!!x;
-        if(x)start.value=x.start||'random';
-        $('go-dg').textContent=x?'Return':'Go';
-      };
-      picker.onchange=()=>{
-        seed.value=picker.value||Math.random().toString(36).slice(2,8);
-        start.value='random';match();
-      };
-      seed.oninput=match;match();
+    const picker=document.createElement('select');
+    picker.id='dg-saved';picker.setAttribute('aria-label','Saved expeditions');
+    picker.style.cssText=start.style.cssText+';display:block;max-width:100%;margin:6px 0';
+    picker.add(new Option('New expedition',''));
+    for(const x of saved)picker.add(new Option(x.seed+' · through level '+x.maxLevel,x.seed));
+    if(saved.length)seed.parentNode.before(picker);
+    const controls=document.createElement('div');
+    controls.style.cssText='font-size:13px;margin-top:8px;line-height:2';
+    controls.innerHTML='<label>Size <select id="dg-size"></select></label>'+
+      '<div id="dg-targets"><label>Rooms per level <input type="number" id="dg-rooms"></label> '+
+      '<label>Levels <input type="number" id="dg-depth"></label></div>'+
+      '<div id="dg-summary" aria-live="polite" style="line-height:1.4;color:var(--tx3)"></div>';
+    start.parentNode.after(controls);
+    const size=$('dg-size'), rooms=$('dg-rooms'), depth=$('dg-depth');
+    size.style.cssText=start.style.cssText;
+    for(const field of [rooms,depth])field.style.cssText=seed.style.cssText+';width:65px';
+    for(const [id,p] of Object.entries(OSRICDungeon.sizes))size.add(new Option(p.name,id));
+    size.add(new Option('Classic OSRIC crawl','classic'));
+    function preview(){
+      const old=saved.find(x=>x.seed===seed.value.trim());
+      const valid=!!seed.value.trim() && (old || size.value==='classic' || (rooms.validity.valid && depth.validity.valid));
+      $('go-dg').disabled=!valid;
+      if(!valid){$('dg-summary').textContent='Enter a seed and whole numbers within the displayed ranges.';return;}
+      if(size.value==='classic'){$('dg-summary').textContent='Original 400 ft map with rolled exits and stairs.';return;}
+      const plan=old?.plan||OSRICDungeon.plan(seed.value.trim(),size.value,rooms.value,depth.value);
+      $('dg-summary').textContent=plan.feet+' ft square · Rooms by level: '+plan.targets.join(', ')+
+        (old?' · Saved layout':' · Leave fields blank to roll.');
     }
+    function configure(id,old){
+      size.value=id;size.disabled=start.disabled=!!old;
+      start.parentNode.hidden=id!=='classic';
+      $('dg-targets').hidden=!!old || id==='classic';
+      if(id!=='classic'){
+        const p=OSRICDungeon.sizes[id];
+        for(const [field,[min,max]] of [[rooms,p.rooms],[depth,p.depth]]){
+          field.min=min;field.max=max;field.placeholder=min===max?String(min):min+'–'+max;
+          field.value=min===max?min:'';field.disabled=min===max;
+        }
+      }
+      preview();
+    }
+    function match(){
+      const x=saved.find(x=>x.seed===seed.value.trim());
+      picker.value=x?.seed||'';
+      $('go-dg').textContent=x?'Return':'Go';
+      if(x || size.disabled || !size.dataset.ready){
+        start.value=x?.start||'random';
+        configure(x?(x.plan?.size||'classic'):'caves',x);
+        size.dataset.ready='1';
+      }else preview();
+    }
+    picker.onchange=()=>{
+      seed.value=picker.value||Math.random().toString(36).slice(2,8);
+      match();
+    };
+    size.onchange=()=>configure(size.value,null);
+    rooms.oninput=depth.oninput=preview;
+    seed.oninput=match;match();
     $('go-dg').onclick=()=>{
-      const cfg={seed:seed.value.trim()||'1',start:start.value};
+      const cfg={seed:seed.value.trim(),start:start.value,size:size.value,rooms:rooms.value,depth:depth.value};
       closeWin();ADNDDungeon.begin(cfg).catch(e=>{console.warn(e);toast('Dungeon entry failed. Check the saved expedition and try again.');});
     };
   }

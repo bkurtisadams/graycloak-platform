@@ -112,6 +112,7 @@
     const generator=GEN,owner=CUR,origin=SC;
     for (let l = 1; l <= n; l++) {
       if (LEVELS[l]) continue;
+      if (l > (ON.plan?.targets.length || MAXLV)) return false;
       if (l > 1 && !((GEN._levels[l] && GEN._levels[l].arrivals) || []).length) return false;
       {                                  // (a level above may already have put its stair pieces on this one)
         if (l > 1) ARR[l] = (GEN._levels[l].arrivals || []).slice();
@@ -122,11 +123,14 @@
         await new Promise((res) => st(res, 30));            // let a "Building…" toast paint first
         if(generator!==GEN||owner!==CUR||origin!==SC||!GCCLifecycle.status.running)return null;
         window.setTimeout = function (fn, ms, ...a) { if (!ms) { Promise.resolve().then(() => fn(...a)); return 0; } return st.call(window, fn, ms, ...a); };
-        try { await GEN.generateLevel(l, ON.seed, SHEET, SHEET); } finally { window.setTimeout = st; }
+        try {
+          if (ON.plan) await GEN.generatePlanned(l, ON.seed, ON.plan);
+          else await GEN.generateLevel(l, ON.seed, SHEET, SHEET);
+        } finally { window.setTimeout = st; }
         for (const k in GEN._levels) if (+k !== l && (GEN._levels[k].arrivals || []).length) ARR[k] = (ARR[k] || []).concat(GEN._levels[k].arrivals.filter((a) => !(ARR[k] || []).some((b) => b.x === a.x && b.y === a.y && b.from === a.from)));
       }
       if (!FRAME) {                     // every level shares level 1's sheet (the generator lines arrivals up on it)
-        const o = GEN._sheetOrigin || { x: 0, y: 0 }, wc = Math.ceil(SHEET / 10), hc = wc;
+        const o = GEN._sheetOrigin || { x: 0, y: 0 }, wc = Math.ceil((ON.plan?.feet || SHEET) / 10), hc = wc;
         FRAME = { x1: o.x - Math.floor(wc / 2) - 1, y1: o.y - Math.floor(hc / 2) - 1, x2: o.x + Math.ceil(wc / 2) + 1, y2: o.y + Math.ceil(hc / 2) + 1 };
       }
       LEVELS[l] = convert(l);
@@ -193,7 +197,7 @@
     if (/dead end/i.test(lab) || !m) return { blocked: 'The stairs end in a blank wall — a dead end.' };
     const to = l + (m[1].toLowerCase() === 'down' ? 1 : -1) * (+m[2] || 1);
     if (to < 1) return { exit: true };
-    if (to > MAXLV) return { blocked: 'The stairs go down past where anyone has mapped.' };
+    if (to > (ON.plan?.targets.length || MAXLV)) return { blocked: 'The stairs go down past where anyone has mapped.' };
     return { to, drop: /trap ?door/i.test(lab) };
   }
   function stairsFor(l) {
@@ -332,6 +336,9 @@
     if (!list || recovering()) { if (recovering()) recoveringWin(); return false; }
     const seed = String(cfg.seed), old = list.entries.find(x=>x.seed===seed);
     const C = old || {seed, start:cfg.start || 'random', maxLevel:1};
+    if (!old && cfg.size && cfg.size !== 'classic') {
+      C.plan = OSRICDungeon.plan(seed,cfg.size,cfg.rooms,cfg.depth);
+    }
     const prev = {GEN, ON, FRAME, ARR, LEVELS, scene:SCENES.dungeon, raw:RAW.dungeon};
     toast('Building the dungeon…');
     let entered = false, switched = false;
@@ -388,7 +395,7 @@
   }
   // put the character on level `to` at the floor nearest (x, y) — a chute, an elevator room, a teleporter
   async function dropTo(to, x, y, text) {
-    if (to > MAXLV) return false;
+    if (to > (ON.plan?.targets.length || MAXLV)) return false;
     if (!LEVELS[to]) { toast('You go down into the dark…'); const ok = await genTo(to); if(ok===null)return false; register(); if (!ok || !LEVELS[to]) return false; }
     let at = null;
     for (let r = 0; r < 60 && !at; r += .5) for (let a = 0; a < 16 && !at; a++) { const px = x + Math.cos(a * Math.PI / 8) * r, py = y + Math.sin(a * Math.PI / 8) * r; if (onFloor(to, px, py)) at = { x: px, y: py }; }

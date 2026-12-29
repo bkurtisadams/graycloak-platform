@@ -115,6 +115,161 @@
     _addLog(text, cls) { this.logLines.push({ text: String(text), cls: cls || '', level: this._currentLevel }); }
     _updateLevelDisplay() {} _updateUndoButtons() {} render() {}
 
+    // RD1 uses a connected floor plan and the existing OSRIC stocking tables.
+    // Keep the original crawl below intact for unversioned expeditions.
+    static sizes = {
+      lair:    {name:'Monster lair',        depth:[1,1],  rooms:[3,8],   side:3},
+      crypt:   {name:'Crypt or barrow',     depth:[1,2],  rooms:[6,15],  side:4},
+      fort:    {name:'Ruined fortification',depth:[1,3],  rooms:[10,25], side:5},
+      caves:   {name:'Cave complex',        depth:[2,5],  rooms:[15,35], side:6},
+      ancient: {name:'Ancient dungeon',     depth:[4,10], rooms:[25,60], side:8},
+      mega:    {name:'Megadungeon',         depth:[10,10],rooms:[50,100],side:10}
+    };
+    static plan(seed, size, count, depth) {
+      if (!Object.hasOwn(this.sizes,size)) throw Error('Unknown dungeon size');
+      const p = this.sizes[size], random = mulberry32(seedOf(JSON.stringify([seed,size,'rd1'])));
+      function choose(value, [min,max]) {
+        if (value == null || value === '') return min + Math.floor(random() * (max-min+1));
+        if (!Number.isInteger(+value) || +value < min || +value > max) throw Error('Dungeon setting outside preset range');
+        return +value;
+      }
+      const levels = choose(depth,p.depth);
+      return {version:1, size, feet:p.side*70, targets:Array.from({length:levels},()=>choose(count,p.rooms))};
+    }
+
+    async generatePlanned(level, seed, plan) {
+      const data = this._levels, prev = Math.random, previousLevel = this._currentLevel;
+      const original = data[level] && {...data[level]}, logLength = this.logLines.length;
+      const entry = original?.arrivals?.[0];
+      const side = plan.feet/70, target = plan.targets[level-1];
+      if (plan.version !== 1 || !target || (level > 1 && !entry)) throw Error('Invalid dungeon plan or landing');
+      try {
+        Math.random = mulberry32(seedOf(JSON.stringify([seed, plan.size, level, 'layout-v1'])));
+        this._initLevel(level);
+        this._currentLevel = level;
+        const floor = data[level];
+        floor.pieces = [];
+        floor.nextId = 1;
+        this._sheetOrigin = {x:Math.floor(side*3.5),y:Math.floor(side*3.5)};
+        // Each 70-foot plot has a common axis, leaving space for 10-foot corridors.
+        // Grow from the incoming stair. Begin with a loop whenever four rooms fit.
+        const rooms = new Map(), edges = [], frontier = [];
+        const key = (x,y) => y*side+x;
+        function add(x,y,parent) {
+          const room = {x,y,cx:7*x+3,cy:7*y+3,links:[]};
+          rooms.set(key(x,y),room);
+          if (parent) link(parent,room);
+          for (const [i,j] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]) {
+            if (i>=0 && j>=0 && i<side && j<side && !rooms.has(key(i,j))) frontier.push([i,j,room]);
+          }
+          return room;
+        }
+        function link(a,b) {
+          edges.push([a,b]); a.links.push(b); b.links.push(a);
+        }
+        const first = entry ? add(Math.floor(entry.x/7),Math.floor(entry.y/7)) : add(d(side)-1,d(side)-1);
+        if (target>=4) {
+          const adjacent = v => v===0 ? 1 : v===side-1 ? v-1 : v+(d(2)===1 ? -1 : 1);
+          const x=adjacent(first.x), y=adjacent(first.y);
+          const a=add(x,first.y,first), b=add(x,y,a);
+          link(add(first.x,y,b),first);
+        }
+        while (rooms.size<target && frontier.length) {
+          const [x,y,parent]=frontier.splice(d(frontier.length)-1,1)[0];
+          if (!rooms.has(key(x,y))) add(x,y,parent);
+        }
+        for (const a of rooms.values()) {
+          for (const b of [a.x+1<side && rooms.get(key(a.x+1,a.y)),rooms.get(key(a.x,a.y+1))]) {
+            if (b && !a.links.includes(b) && d(4)===1) link(a,b);
+          }
+        }
+        const queue=[first], seen=new Set(queue);
+        for (const a of queue) for (const b of a.links) if (!seen.has(b)) { seen.add(b); queue.push(b); }
+        const last=queue.at(-1), deeper=level<plan.targets.length;
+        const piece=(type,x,y,w,h,label,props={})=>this._placePiece({
+          name:label,type,shape:'rect',fw:w*10,fh:h*10,color:D.COLORS[type],...props
+        },x,y,label,'');
+        for (const a of rooms.values()) {
+          a.left=a.cx-d(2); a.top=a.cy-d(2);
+          a.right=a.cx+1+d(2); a.bottom=a.cy+1+d(2);
+          const p=piece('room',a.left,a.top,a.right-a.left,a.bottom-a.top,'Room');
+          if (a===first) p.stock={contents:'start',start:'landing',notes:[]};
+          else if (deeper && a===last) p.stock={contents:'special',stairs:'Down 1 level',notes:[]};
+          else {
+            // Stairs are placed by the plan. Re-roll extra stair results.
+            let result;
+            do { result=D.rollTable(this._contentsTable).result; } while(result==='special');
+            this._stockContents({room:p,forceContents:result});
+          }
+        }
+        for (let [a,b] of edges) {
+          const horizontal=a.y===b.y;
+          if (a.x>b.x || a.y>b.y) [a,b]=[b,a];
+          // Offset openings within the shared span, so successive passages
+          // need not form a single sight line across the entire floor.
+          const low=horizontal?Math.max(a.top,b.top):Math.max(a.left,b.left);
+          const high=horizontal?Math.min(a.bottom,b.bottom):Math.min(a.right,b.right);
+          const offset=low+d(high-low)-1;
+          const x=horizontal?a.right:offset, y=horizontal?offset:a.bottom;
+          const w=horizontal?b.left-x:1, h=horizontal?1:b.top-y;
+          piece('passage',x,y,w,h,'Passage',{th:horizontal?90:180,openFar:true});
+          if (d(3)!==1) {
+            const far=d(2)===1;
+            piece('door',x+(far&&horizontal?w:0),y+(far&&!horizontal?h:0),1,1,'Door',
+              {doorSeg:[[0,0],horizontal?[0,1]:[1,0]]});
+          }
+        }
+        if (entry) piece('stairs',first.cx,first.cy,1,1,'Up 1 level',{inside:true});
+        if (deeper) piece('stairs',last.cx,last.cy,1,1,'Down 1 level',{inside:true});
+        floor.quality=this.checkPlan(level,plan);
+        if (deeper) {
+          this._initLevel(level+1);
+          data[level+1].arrivals=[{from:level,x:last.cx+.5,y:last.cy+.5,heading:0}];
+        }
+        return floor.pieces;
+      } catch (e) {
+        if (original) data[level]=original;
+        else delete data[level];
+        this._currentLevel=previousLevel; this.logLines.length=logLength;
+        throw e;
+      } finally { Math.random=prev; }
+    }
+
+    // Audit the actual floor cells and derived walls, with ordinary doors open.
+    checkPlan(level,plan) {
+      const boxes=this._boxesForWalls(), cells=new Set(), blocked=new Set();
+      const stride=plan.feet/10+2, at=(x,y)=>x+y*stride;
+      const rooms=boxes.filter(b=>b.p.stock), stairs=boxes.filter(b=>b.p.item.type==='stairs');
+      const fail=why=>{ throw Error('Dungeon level '+level+' failed validation: '+why); };
+      if (rooms.length!==plan.targets[level-1] || !rooms[0]?.p.stock.start) fail('room target or entrance');
+      for (const b of boxes) {
+        if (b.p.item.inside || b.p.item.type==='door') continue;
+        if (b.x1<1 || b.y1<1 || b.x2>=stride-2 || b.y2>=stride-2) fail('bounds');
+        for(let y=b.y1;y<b.y2;y++) for(let x=b.x1;x<b.x2;x++) {
+          if (cells.has(at(x,y))) fail('overlap');
+          cells.add(at(x,y));
+        }
+      }
+      const edge=(a,b)=>Math.min(a,b)*stride*stride+Math.max(a,b);
+      for (const s of this._deriveWalls(boxes)) if (s.type==='wall') {
+        for(let x=Math.min(s.x1,s.x2);x<Math.max(s.x1,s.x2);x++) blocked.add(edge(at(x,s.y1-1),at(x,s.y1)));
+        for(let y=Math.min(s.y1,s.y2);y<Math.max(s.y1,s.y2);y++) blocked.add(edge(at(s.x1-1,y),at(s.x1,y)));
+      }
+      const reached=new Set([at(rooms[0].gx,rooms[0].gy)]);
+      for (const a of reached) for(const b of [a-1,a+1,a-stride,a+stride]) {
+        if (cells.has(b) && !blocked.has(edge(a,b))) reached.add(b);
+      }
+      if (reached.size!==cells.size) fail('unreachable floor');
+      const up=stairs.filter(b=>b.p.label==='Up 1 level'), down=stairs.filter(b=>b.p.label==='Down 1 level').length;
+      const arrival=this._levels[level].arrivals?.[0];
+      if (up.length+down!==stairs.length || up.length!==Number(level>1) || down!==Number(level<plan.targets.length) ||
+          stairs.some(b=>!reached.has(at(b.gx,b.gy))) ||
+          (level>1 && (arrival?.from!==level-1 || arrival.x!==up[0].gx+.5 || arrival.y!==up[0].gy+.5))) fail('stairs');
+      const loops=boxes.filter(b=>b.p.item.type==='passage').length-rooms.length+1;
+      if (rooms.length>=4 && loops<1) fail('no alternate route');
+      return {rooms:rooms.length, reachableCells:reached.size, loops};
+    }
+
     // A level, seeded. Returns this level's pieces (rooms carry .stock).
     async generateLevel(level, seed, widthFt, heightFt) {
       const prev = Math.random; Math.random = mulberry32(seedOf(seed) + level * 7919);
@@ -184,7 +339,8 @@
     // takes its notes with it.
     _note(text) { this._pendingNotes.push(text); this._addLog('  ' + text, 'dg-log-detail'); }
     async _rollRoom(type, opts) { this._pendingNotes = []; return super._rollRoom(type, opts); }
-    async _rollContents(opts = {}) {
+    async _rollContents(opts = {}) { return this._stockContents(opts); }
+    _stockContents(opts) {
       const room = opts.room || this._lastRoomPiece;
       const r = opts.forceContents ? { result: opts.forceContents, desc: opts.forceContents.replace('_', ' and '), roll: '—' } : D.rollTable(this._contentsTable);
       this._addLog(`  <b>Contents</b> (d20: ${r.roll}): ${r.desc}`, 'dg-log-contents');
