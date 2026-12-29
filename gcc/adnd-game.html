@@ -8723,7 +8723,7 @@ function bootEnter(){
   const a=BOOT_ENTER;BOOT_ENTER=null;if(BOOT_ROAD)startRoad(a);else enterWorld(a);return true;
 }
 // boot
-(async function boot(){
+async function boot(){
   const q=new URLSearchParams(location.search);
   if(localStorage.getItem("gcc-scene-payment-v1")){
     await GHSave.ready;
@@ -8767,11 +8767,7 @@ function bootEnter(){
   }
   if(q.get('enter')&&act&&!ADNDMembership.reason({_id:act})){if(playable().some(c=>String(c._id)===String(act))){enterWorld(act);return;}BOOT_ENTER=act;}
   show('lobby');renderLobby();
-})();
-window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'&&$('lobby').classList.contains('on'))renderLobby()});
-window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
-try{checkJoined();}catch(e){}
-if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_MEMBER=null;CAMP_PENDING=null;CAMP_DECLINED=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
+}
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=personal1"></script>
@@ -8816,5 +8812,14 @@ if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{
 <script src="gcc-climate.js?v=193800"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
 <script src="gcc-weather-ui.js?v=199915"></script>
+<script>
+// All classic scene scripts, including the sheet and transfer integrations, are now installed.
+boot();
+
+window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'&&$('lobby').classList.contains('on'))renderLobby()});
+window.addEventListener('gcc-sync-ready',()=>{if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
+try{checkJoined();}catch(e){}
+if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_MEMBER=null;CAMP_PENDING=null;CAMP_DECLINED=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
+</script>
 </body>
 </html>

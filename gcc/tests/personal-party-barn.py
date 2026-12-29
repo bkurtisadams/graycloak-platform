@@ -27,7 +27,9 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={'width':1400,'height':950})
     page.set_default_timeout(15000)
     errors = []
-    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.on('pageerror', lambda e: errors.append(e.stack))
+    page.on('requestfailed', lambda r: errors.append('Failed script: '+r.url)
+            if r.resource_type=='script' and r.url.startswith(origin+'/') else None)
     page.route('**/*', serve)
     page.goto(origin+'/gcc-data.js')
     page.evaluate("""()=>{
@@ -51,7 +53,7 @@ with sync_playwright() as pw:
     panel.get_by_label('Party leader').select_option('b')
     panel.get_by_role('button',name='Save party').click()
     panel.get_by_role('button',name='Resume party').click()
-    page.wait_for_function("typeof CUR!=='undefined' && CUR?._id==='b' && ENC?.groups?.length && party().length===2")
+    page.wait_for_function("typeof CUR!=='undefined' && CUR?._id==='b' && party().length===2 && FOES.some(f=>f.gid==='barn-rats' && fighting(f))")
     page.evaluate("""()=>{
       ADNDQuests.accept('barn-rats',false);
       const g=grp('barn-rats'),rat=FOES.find(f=>f.gid===g.id);
@@ -95,7 +97,7 @@ with sync_playwright() as pw:
     assert min(earned)>0 and len(set(earned))==1,earned
     page.goto(overview)
     page.get_by_role('button',name='Resume party').click()
-    page.wait_for_function("typeof CUR!=='undefined' && CUR?._id==='b' && party().length===2 && SC==='hommlet'")
+    page.wait_for_function("typeof CUR!=='undefined' && CUR?._id==='b' && party().length===2 && SC==='hommlet' && FOES.some(f=>f.gid==='barn-rats' && fighting(f))")
     assert page.evaluate("party().map(a=>[a.id,aHp(a)])")==[['a',5],['c',9]]
     assert page.evaluate("['a','b','c'].every(id=>ADNDWhere.get(id)?.scene==='hommlet') && !CB && !(RET.members||[]).length")
     assert page.evaluate('allChars().slice(0,3).map(x=>xpTotal(x))')==earned
