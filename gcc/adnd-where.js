@@ -85,7 +85,7 @@ const ADNDWhere = (function () {
     const campaignId=cp === undefined ? camp() : cp;
     const last=read(key(campaignId,id));
     const origin=entrance || (last?.kind==='scene' && last.scene===scene && last.entrance);
-    return writeLocation(campaignId, String(id), Object.assign({ kind: 'scene', scene }, origin ? {entrance:origin} : {}, pos ? { fx: pos.fx, fy: pos.fy, level: pos.level || 0 } : {}));
+    return writeLocation(campaignId, String(id), Object.assign({ kind: 'scene', scene }, origin ? {entrance:origin} : {}, pos ? { ...(scene==='dungeon' && pos.site ? {site:pos.site}:{}), fx: pos.fx, fy: pos.fy, level: pos.level || 0 } : {}));
   }
   function setWorld(id, col, row, hex, cp, sub) {
     if (id == null) return null;

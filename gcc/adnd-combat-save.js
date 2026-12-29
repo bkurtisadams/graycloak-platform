@@ -2,6 +2,9 @@
 // Graph references preserve identity in initiative maps, tied attacks and spell targets.
 const CombatSave=(()=>{
   const key=()=>ADNDWhere.scoped('gcc-combat-v1',CUR._id);
+  // Another party may have fought here since this local checkpoint.
+  const site=()=>SC==='dungeon'?window.ADNDDungeon?.on?.site:null;
+  const roster=()=>FOES.map(f=>[f.gid,f.i,f.hp,!!f.dead,!!f.fled,!!f.xpPaid]);
   const road=()=>SC==='road'?[window.ROAD?.P?.encounterId,window.ROAD?.P?.stagedAt]:null;
   let warned=false;
   // Only overlay encounter state. Keep current inventory, assignment and sheet edits.
@@ -69,7 +72,7 @@ const CombatSave=(()=>{
         fields.has(k))),a.ch?.hpCurrent]);
       const graph=encode({battle:CB,foes:FOES,allies,x:tok.x,y:tok.y,step,list});
       GHSave.setItem(key(),JSON.stringify({v:1,id:CUR._id,camp:ADNDWhere.camp(),sc:SC,
-        lv:LV||null,road:road(),graph}));
+        lv:LV||null,site:site(),shared:site()?roster():undefined,road:road(),graph}));
       warned=false;
     }catch(e){
       if(!warned){console.warn('Combat checkpoint',e);toast('Combat progress could not be saved. Keep this page open.');warned=true}
@@ -98,6 +101,10 @@ const CombatSave=(()=>{
       const data=JSON.parse(raw);
       if(data.v!==1||data.id!==CUR._id||data.camp!==ADNDWhere.camp()||data.sc!==SC||
         data.lv!==(LV||null)||JSON.stringify(data.road)!==JSON.stringify(road())||isDead(CUR))return false;
+      if((data.site||null)!==(site()||null) ||
+          (site() && JSON.stringify(data.shared)!==JSON.stringify(roster()))){
+        clear();return false;
+      }
       s=decode(data.graph);
       const b=s.battle;
       if(!b.group||!Array.isArray(b.foes)||!b.foes.every(f=>s.foes.includes(f))||

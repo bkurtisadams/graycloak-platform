@@ -564,7 +564,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-chat.js?v=197900"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=196100"></script>
-<script src="adnd-where.js?v=partytravel1"></script>
+<script src="adnd-where.js?v=rd2"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
 <script src="adnd-weapon-breakdown.js?v=1100201"></script>
 <script src="adnd-abilities.js?v=1100108"></script>
@@ -578,10 +578,10 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-wilderness.js?v=5dd79452"></script>
 <script src="gcc-encounters.js?v=917cc309"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
-<script src="adnd-combat-save.js?v=1103706"></script>
+<script src="adnd-combat-save.js?v=rd2"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=1103701"></script>
-<script src="adnd-economy.js?v=personal1"></script>
+<script src="adnd-economy.js?v=rd2"></script>
 <script src="adnd-dungeon-rest.js?v=1103704"></script>
 <script src="adnd-road.js?v=partytravel1"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
@@ -589,7 +589,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=rd1"></script>
-<script src="adnd-dungeon.js?v=rd1"></script>
+<script src="adnd-campaign-dungeons.js?v=rd2"></script>
+<script src="adnd-dungeon.js?v=rd2"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -1308,7 +1309,7 @@ function renderLobby(){
   const savedOn=c=>{const t=c._saved||c._updated||c.updatedAt;const d=t?new Date(t):null;return d&&!isNaN(d)?d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}):'date unknown';};
   $('lb-list').innerHTML=list.length?list.map(c=>{
     const k=lj(clockKey(c)),hurt=c.hpMax&&c.hpCurrent!==''&&c.hpCurrent!=null&&+c.hpCurrent<+c.hpMax;
-    const wsc=whereOf(c),out=locOf(c),where=isDead(c)?'Dead':out&&out.kind==='world'?'Outdoors'+(out.hex?' · '+out.hex:''):posOf(c,wsc)?SCENES[wsc].name:'Not yet in the world';
+    const wsc=whereOf(c),out=locOf(c),where=isDead(c)?'Dead':out?.site?'Campaign dungeon · '+out.level:out&&out.kind==='world'?'Outdoors'+(out.hex?' · '+out.hex:''):posOf(c,wsc)?SCENES[wsc].name:'Not yet in the world';
     return '<button class="lb-char'+(String(c._id)===String(lbSel)?' on':'')+'" data-id="'+ESC(c._id)+'"><span class="port">'+portHtml(c)+'</span><span style="flex:1"><b>'+ESC(c.characterName||'Unnamed')+'</b><span class="s1">'+ESC(clsLine(c))+'</span><span class="s2"'+(hurt?' style="color:#c9774f"':'')+'>'+ESC(where)+(hurt?' · wounded '+ESC(c.hpCurrent)+'/'+ESC(c.hpMax)+' hp':'')+(k?' · '+ESC(dateText(k)):'')+'</span>'+(dupes[sig(c)]>1?'<span class="s2" style="color:#d9a441">Duplicate copy · saved '+ESC(savedOn(c))+'</span>':'')+'</span></button>';
   }).join(''):'<div class="empty">No active player characters.</div>';
   if(inactive.length)$('lb-list').insertAdjacentHTML('beforeend','<div class="lb-out-h">Inactive · ask the GM to reactivate</div>'+
@@ -1392,7 +1393,7 @@ function openPlayerCreator(){
 }
 $('lb-new').onclick=openPlayerCreator;
 
-function show(id){if(id!=='world')GCCLifecycle.leave();document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));}
+function show(id){if(id!=='world'){GCCLifecycle.leave();if(CampaignDungeons.active)CampaignDungeons.close().catch(console.warn);}document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));}
 
 // ═══ WORLD ═══
 const PX=40;
@@ -1438,6 +1439,12 @@ const RAW={},IMGS={};let UNDER=null,found={};
 const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':ADNDDungeon.recordKey('gcc-doors-'+SC+'-'+LV+'-'+CUR._id);
 const foundKey=()=>ADNDDungeon.recordKey('gcc-found-'+SC+'-'+CUR._id);
 async function loadScene(sc,lv,beforeSwitch){
+  if(sc==='dungeon' && ADNDDungeon.on?.site && CampaignDungeons.active?.cfg!==ADNDDungeon.on){
+    toast('Enter this dungeon from the road east.');return false;
+  }
+  if(sc!=='dungeon' && CampaignDungeons.active){
+    try{await CampaignDungeons.flush();}catch(e){toast('Dungeon save failed. Retry before leaving.');return false;}
+  }
   sneaking=false;clearSighting();
   const spec=SCENES[sc];
   return GCCLifecycle.load(sc,async signal=>{
@@ -1463,6 +1470,7 @@ async function loadScene(sc,lv,beforeSwitch){
   },({R,L,image,roofs,under,encounters})=>{
   if(typeof SCOUT!=='undefined'&&SCOUT)scoutRecall(true);
   stopDungeonWalk();beforeSwitch?.();
+  if(sc!=='dungeon' && CampaignDungeons.active)CampaignDungeons.close().catch(e=>toast(CampaignDungeons.message(e)));
   combatCamera(false);CombatPrompt.clear();RAW[sc]=R;SC=sc;ENC=encounters;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
   if(R.levels){
     LV=L.id;
@@ -2246,7 +2254,7 @@ function walkTo(tx,ty,then,allowed=null){
   };
   walking=GCCLifecycle.frame(step);return true;
 }
-function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);savePartyPositions(p);window.ADNDQuests?.visit();}
+function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};if(SC==='dungeon'&&ADNDDungeon.on?.site)p.site=ADNDDungeon.on.site;sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);savePartyPositions(p);window.ADNDQuests?.visit();}
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
@@ -2631,9 +2639,10 @@ function leaveTown(p){
   if(SC==='moathouse'){toWorldMap('moathouse','You leave the moathouse by the overgrown track.');return;}
   if(SC==='dungeon'){travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.');return;}
   if(SC==='abbey'){toWorldMap('abbey','You leave the abbey for the forest paths.');return;}
-  if(!(isGM()&&window.ADNDDungeon)){toWorldMap(null,'You take the road out of Hommlet.');return;}
+  if(!(isGM()&&window.ADNDDungeon)&&!(ADNDWhere.camp()&&ADNDParty.me())){toWorldMap(null,'You take the road out of Hommlet.');return;}
   winShell('The road east','Where are you headed?',
-    (isGM()&&window.ADNDDungeon?'<div class="row"><span class="nm"><b>A random dungeon</b> <span style="font-size:12px;color:var(--gm,#c9a0e8)">GM test</span><br><span style="font-size:13px;color:var(--tx3)">OSRIC GMG 2.7, seeded'+(ADNDDungeon.cfgOf(CUR)?' — yours is seed '+ESC(ADNDDungeon.cfgOf(CUR).seed):'')+'.</span><br><label style="font-size:13px;color:var(--tx3)">Seed <input id="dg-seed" value="'+ESC((ADNDDungeon.cfgOf(CUR)||{}).seed||Math.random().toString(36).slice(2,8))+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:2px 5px;font:inherit"></label> <label style="font-size:13px;color:var(--tx3)">Start <select id="dg-start" style="background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;font:inherit"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label></span><button class="buy" id="go-dg">Go</button></div>':'')+
+    '<div id="campaign-dungeons"></div>'+
+    (isGM()&&window.ADNDDungeon?'<div class="row"><span class="nm"><b>Random dungeon setup</b> <span style="font-size:12px;color:var(--gm,#c9a0e8)">GM</span><br><span style="font-size:13px;color:var(--tx3)">OSRIC GMG 2.7, seeded'+(ADNDDungeon.cfgOf(CUR)?' — yours is seed '+ESC(ADNDDungeon.cfgOf(CUR).seed):'')+'.</span><br><label style="font-size:13px;color:var(--tx3)">Seed <input id="dg-seed" value="'+ESC((ADNDDungeon.cfgOf(CUR)||{}).seed||Math.random().toString(36).slice(2,8))+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:2px 5px;font:inherit"></label> <label style="font-size:13px;color:var(--tx3)">Start <select id="dg-start" style="background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;font:inherit"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label></span><button class="buy" id="go-dg">Go</button></div>':'')+
     '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">The moathouse lies about two miles north-east; the old abbey some 60 miles east in the Gnarley.</span></span><button class="buy" id="go-map">Open</button></div>',
     '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
   if($('go-dg')){
@@ -2701,6 +2710,7 @@ function leaveTown(p){
       closeWin();ADNDDungeon.begin(cfg).catch(e=>{console.warn(e);toast('Dungeon entry failed. Check the saved expedition and try again.');});
     };
   }
+  CampaignDungeons.menu($('campaign-dungeons'));
   $('go-map').onclick=()=>{closeWin();toWorldMap(null,'You take the road out of Hommlet.');};
 }
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
@@ -3391,7 +3401,7 @@ function startCombat(g,pick,forced=false,lookout=false){
   const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
   const observed=!resume&&!g.preset&&foes.some(f=>f===pick||personalSight(f));
   if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed&&(!observed||f!==pick&&!personalSight(f))));
-  if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id,camp:ADNDWhere.camp(),personal:personalMode()});
+  if(SC!=='road')sj(fightKey(),{sc:SC,site:SC==='dungeon'?ADNDDungeon.on?.site:null,lv:LV||null,gid:g.id,camp:ADNDWhere.camp(),personal:personalMode()});
   const opener=pick&&sneaking&&DelveAwareness.concealed(pick,scoutProfile());
   const wary=foes.some(f=>f.gid===g.id&&DelveAwareness.state(f)!=='Unaware');
   const prepared=!!pick&&personalSight(pick)&&!g.preset;
@@ -5168,6 +5178,7 @@ async function assemblePersonal(id){
   const sheets=ids.map(k=>allChars().find(c=>String(c._id)===k));
   const place=c=>{
     const loc=locOf(c);
+    if(loc?.scene==='dungeon'&&loc.site)return JSON.stringify(['dungeon',loc.site,loc.level]);
     return loc?.kind==='world'?JSON.stringify(['world',loc.hex,loc.sub]):whereOf(c);
   };
   const samePlace=c=>sheets[0]&&place(c)===place(sheets[0]);
@@ -5203,6 +5214,7 @@ function personalRecords(list){
 function savePartyPositions(leaderPosition){
   for(const member of personalMembers){
     const at=okPos(member)?{fx:member.x/100,fy:member.y/100,level:LV}:leaderPosition;
+    if(leaderPosition.site)at.site=leaderPosition.site;
     ADNDWhere.setScene(member.id,SC,at);
     sj(posKey(member.ch,SC),at);
     sj(clockKey(member.ch),getClock(CUR));
@@ -7108,6 +7120,7 @@ $('w-menu').onclick=async e=>{const b=e.target.closest('[data-menu]');if(!b)retu
   if(b.dataset.menu==='lobby'){
     if(CB){toast('Not in the middle of a fight.');return;}
     if(window.GCCLocalPilot?.active)return;
+    if(CampaignDungeons.active)try{await CampaignDungeons.close();}catch(e){toast(CampaignDungeons.message(e));return;}
     ptyStop();stopCompany();clearTimeout(PCARD.timer);
     show('lobby');history.replaceState(null,'',location.pathname);renderLobby();
   }
@@ -7163,10 +7176,10 @@ async function enterWorld(id){
   CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
   history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1'+(personalMode()?'&personal=1':''),c._id));
   CB=null;
-  if(window.ADNDDungeon){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);toast('Could not read the dungeon save. Entry stopped to protect your position.');return false;}}
+  if(window.ADNDDungeon){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);show('lobby');renderLobby();toast(CampaignDungeons.message(e));return false;}}
   if(CUR!==c)return;
   const sc=whereOf(c),pos=posOf(c,sc);
-  try{if(!await loadScene(sc,pos&&pos.level))return false;}catch(e){toast('Could not load the map.');console.error(e);return;}
+  try{if(!await loadScene(sc,pos&&pos.level)){await CampaignDungeons.close();return false;}}catch(e){await CampaignDungeons.close();toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
   tok.x=cc(ci(tok.x));tok.y=cc(ci(tok.y));
@@ -7187,8 +7200,8 @@ async function enterWorld(id){
   window.GCCSidebar?.resume();
   if(CombatSave.restore())return;
   // a fight left by closing or reloading the page is still on
-  {const fk=lj(fightKey()),g=fk&&(!('camp' in Object(fk))||fk.camp===ADNDWhere.camp())&&fk.sc===sc&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
-   if(g)setTimeout(()=>{if(!CB&&CUR===c&&curHp()>0){g._resume=true;startCombat(g);}},500);
+  {const fk=lj(fightKey()),g=fk&&(!('camp' in Object(fk))||fk.camp===ADNDWhere.camp())&&fk.sc===sc&&(sc!=='dungeon'||fk.site===ADNDDungeon.on?.site)&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
+   if(g&&(!fk.site||FOES.some(f=>f.gid===g.id&&alive(f))))setTimeout(()=>{if(!CB&&CUR===c&&curHp()>0){g._resume=true;startCombat(g);}},500);
    else{if(fk)try{localStorage.removeItem(fightKey());}catch(e){}
      if(pos)welcome();}}
 }
@@ -8713,7 +8726,7 @@ function gmWin(tab){
     W('gm-time').onclick=()=>{const n=Math.max(1,+W('gm-hrs').value||1)*(+W('gm-unit').value);addMinutes(CUR,n);gmLog('moved the clock on '+(n>=1440?n/1440+' day'+(n>1440?'s':''):n/60+' hour'+(n>60?'s':''))+'.');hud();draw();};
     W('gm-doors').onclick=()=>{const un=lj(doorKey()+'-unlocked')||{};let a=0,b=0;S.doors.forEach(d=>{if(d.secret&&!found[secretKey(d)]){found[secretKey(d)]=1;a++;}if(d.locked&&!un[d.id]){un[d.id]=1;b++;}});
       sj(foundKey(),found);sj(doorKey()+'-unlocked',un);buildSegs();draw();gmLog('revealed '+a+' hidden and unlocked '+b+' locked door'+(a+b===1?'':'s')+'.');};
-    W('gm-respawn').onclick=async()=>{if(CB)return;const fk=foesKey(CUR,SC),saved=lj(fk);if(saved?._placed)localStorage.setItem(fk,JSON.stringify({_placed:saved._placed}));else localStorage.removeItem(fk);const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
+    W('gm-respawn').onclick=async()=>{if(CB)return;if(SC==='dungeon'&&ADNDDungeon.on?.site)return toast('Manual reset is disabled for campaign dungeons.');const fk=foesKey(CUR,SC),saved=lj(fk);if(saved?._placed)localStorage.setItem(fk,JSON.stringify({_placed:saved._placed}));else localStorage.removeItem(fk);const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
     if(W('gm-poolset'))W('gm-poolset').onclick=()=>{SCENES.hommlet.henchPool=Math.max(0,Math.floor(+W('gm-pool').value||0));gmLog('Hommlet’s pool of would-be henchmen is '+SCENES.hommlet.henchPool+' until you reload.');};
   }
 
@@ -8808,6 +8821,10 @@ async function boot(){
     openPlayerCreator();return;
   }
   const act=ADNDWhere.pc;
+  if(act && q.has('enter') && ADNDWhere.get(act)?.site && !GCCAuth.getUser()){
+    show('lobby');toast('Sign in to resume the campaign dungeon.');
+    await new Promise(resolve=>GCCAuth.onAuthChange(u=>{if(u)resolve()}));
+  }
   if(q.get('personal')==='1'&&act){
     if(!GCCAuth.getUser()){show('lobby');toast('Sign in to resume your Hommlet party.');}
     if(!GCCAuth.getUser())await new Promise(resolve=>GCCAuth.onAuthChange(u=>{if(u)resolve()}));

@@ -55,6 +55,7 @@ window.SceneEconomy=(()=>{
       if(!outgoing||find(outgoing,id)?._payment!==token)throw Error('Inventory could not be saved.');
       personalRecords(outgoing);
       for(const [key,value] of work.pending){
+        if(key.startsWith("gcc-expedition:rd2:"))continue;
         const before=read(key);
         if(before!==value)j.undo.push([key,before]);
       }
@@ -71,7 +72,8 @@ window.SceneEconomy=(()=>{
       toast('Not saved. '+e.message);hud();draw();return false;
     }finally{tx=null;}
     try{if(armed)localStorage.removeItem(journal);
-      for(const k of [CHARS_KEY,...work.pending.keys()])if(typeof GCCSync!=="undefined")GCCSync.notifySync?.(k);
+      for(const [key,value] of work.pending)if(key.startsWith("gcc-expedition:rd2:"))ADNDDungeon.write(key,JSON.parse(value));
+      for(const k of [CHARS_KEY,...work.pending.keys()])if(!k.startsWith('gcc-expedition:rd2:')&&typeof GCCSync!=="undefined")GCCSync.notifySync?.(k);
       if(work.pending.has(j.ret))henchSoon();
     }catch(e){console.warn(e);toast('Saved locally. Check sync status.');}
     for(const message of work.messages)say(...message);

@@ -58,6 +58,7 @@ with sync_playwright() as pw:
 
     page.evaluate("localStorage.setItem('gcc-local-pilot','0')")
     page.evaluate("leaveTown(PLACES.find(p=>p.kind==='exit'))")
+    page.locator('#go-map').click()
     page.wait_for_url('**/greyhawk-map.html?**')
     page.wait_for_function("typeof GHTravel!=='undefined' && window.GCC_ACTIVE_PC && window.GraycloakOSRIC3")
     assert page.evaluate("ADNDWhere.company('b').length===3")

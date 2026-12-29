@@ -14,9 +14,8 @@
 // GM rulings, Dec 2026 (confirmed readings of GMG 2.7): an even chance of trick or trap; a guard (D-10) and a hiding
 // place (D-11) half the time; gems and jewellery multiplied by the dungeon level; D-1 starting areas on the 10' grid.
 // Not yet here: tricks do nothing in play, NPC parties are not placed, guards on treasure are only told.
-// For now the dungeon belongs to the character who entered it (seed kept in localStorage); placing sites on world-map
-// hexes and one shared dungeon per campaign come next. Loaded before the game's own script; every function here runs
-// after the game has booted, so it can use the game's globals.
+// RD2 named sites keep their floor state in the campaign. Unnamed saves
+// keep the original per-character directory and can still be opened offline.
 (function () {
   'use strict';
   // Keep one directory per character and campaign. Floor data stays in independent records.
@@ -33,6 +32,12 @@
     return JSON.parse(raw || 'null');
   }
   function write(k, value, durable = false) {
+    if (k.startsWith('gcc-expedition:rd2:')) {
+      if(window.SceneEconomy?.current?.keys.includes(k)){
+        SceneEconomy.current.pending.set(k,JSON.stringify(value));return true;
+      }
+      return CampaignDungeons.record(k,value);
+    }
     const raw = JSON.stringify(value);
     try { localStorage.setItem(k, raw); }
     catch (_) {
@@ -67,9 +72,18 @@
     if (sc !== 'dungeon') return base;
     const cfg = c === CUR && ON ? ON : cfgOf(c);
     if (!cfg) return base;
+    if (cfg.site) {
+      const shared=CampaignDungeons.key(base,c,cfg);
+      if(shared)return shared;
+      return prefix+'private:'+JSON.stringify([ADNDWhere.camp(),ADNDParty.me(),cfg.site,base]);
+    }
     return directory(c) + ':' + JSON.stringify([cfg.seed, base]);
   }
   function readRecord(k) {
+    if (k.startsWith('gcc-expedition:rd2:')) {
+      const staged=window.SceneEconomy?.current?.pending.get(k);
+      return staged?JSON.parse(staged):CampaignDungeons.record(k);
+    }
     const value = read(k);
     if (value !== null || !ON?.legacy || !k.startsWith(directory(CUR)+':')) return value;
     const suffix = k.endsWith('-unlocked') ? '-unlocked' : '';
@@ -135,7 +149,7 @@
       }
       LEVELS[l] = convert(l);
     }
-    if (n > (ON.maxLevel || 1)) { ON.maxLevel = n; activate(CUR, ON, false); }
+    if (n > (ON.maxLevel || 1)) { ON.maxLevel = n; if(!ON.site)activate(CUR, ON, false); }
     return true;
   }
 
@@ -318,8 +332,8 @@
       }
     });
     const names = {}; levels.forEach((x) => { names[x.id] = x.name; });
-    SCENES.dungeon = { name: 'The dungeon', file: null, encounters: '(dungeon)', start: LEVELS[1].start, lobbyPx: 33, levelNames: names, places, dungeon: true };
-    RAW.dungeon = { format: 'gcc-scene/2', id: 'dungeon', name: 'The dungeon', cols: (FRAME.x2 - FRAME.x1) * SQ, rows: (FRAME.y2 - FRAME.y1) * SQ, ftPerSquare: 5, levels, stairs };
+    SCENES.dungeon = { name: ON.name || 'The dungeon', file: null, encounters: '(dungeon)', start: LEVELS[1].start, lobbyPx: 33, levelNames: names, places, dungeon: true };
+    RAW.dungeon = { format: 'gcc-scene/2', id: 'dungeon', name: ON.name || 'The dungeon', cols: (FRAME.x2 - FRAME.x1) * SQ, rows: (FRAME.y2 - FRAME.y1) * SQ, ftPerSquare: 5, levels, stairs };
     const groups = []; Object.keys(LEVELS).forEach((l) => groups.push(...groupsFor(+l)));
     RAW.dungeon.generatedEncounters = { scene: 'dungeon', groups };
   }
@@ -331,11 +345,23 @@
   }
 
   // ── entering, stairs, leaving ──
-  async function begin(cfg) {
-    const owner = CUR, list = index(owner);
+  async function enterSite(id) {
+    if (recovering() || SC!=='hommlet') return false;
+    const owner=CUR;
+    const cfg=await CampaignDungeons.open(id,owner);
+    let ok=false;
+    try {
+      if(CUR!==owner || SC!=='hommlet')return false;
+      ok=await begin(cfg,true);
+      return ok;
+    } finally { if(!ok)await CampaignDungeons.close(); }
+  }
+  async function begin(cfg,shared=false) {
+    if(!shared && CampaignDungeons.active)return false;
+    const owner = CUR, list = shared?{entries:[]}:index(owner);
     if (!list || recovering()) { if (recovering()) recoveringWin(); return false; }
     const seed = String(cfg.seed), old = list.entries.find(x=>x.seed===seed);
-    const C = old || {seed, start:cfg.start || 'random', maxLevel:1};
+    const C = shared ? cfg : old || {seed, start:cfg.start || 'random', maxLevel:1};
     if (!old && cfg.size && cfg.size !== 'classic') {
       C.plan = OSRICDungeon.plan(seed,cfg.size,cfg.rooms,cfg.depth);
     }
@@ -344,9 +370,9 @@
     let entered = false, switched = false;
     try {
       if (!await build(C, C.maxLevel) || CUR !== owner) return false;
-      if (!activate(owner, C, true)) return false;
-      switched = true;
-      if (await travelTo('dungeon', SCENES.dungeon.start, old ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You descend into the dark.')===false) return false;
+      if (!shared && !activate(owner, C, true)) return false;
+      switched = !shared;
+      if (await travelTo('dungeon', SCENES.dungeon.start, shared ? 'You descend into '+C.name+'.' : old ? 'You climb back down into the dungeon.' : 'A dark stair leads down from a ruined well-head. You descend into the dark.')===false) return false;
       entered = true;
     } finally {
       if (!entered && CUR === owner && ON === C) {
@@ -359,9 +385,20 @@
     }
     placeTreasure(); hud(); draw();
     if (!torchLit && !infraSq() && !allyInfra().length) toast('It is dark down here. Light a ' + lightName() + ' (5).');
+    return true;
   }
   // before the game loads a character's saved place: rebuild their dungeon if that is where they are
   async function restore(c) {
+    const loc=ADNDWhere.get(c._id);
+    if (loc?.scene==='dungeon' && loc.site) {
+      const cfg=await CampaignDungeons.open(loc.site,c);
+      try{
+        const level=Number(String(loc.level||'L1').slice(1));
+        if(CUR!==c || !Number.isInteger(level) || level<1 || level>cfg.plan.targets.length ||
+            !await build(cfg,level))throw Error('Could not restore the campaign floor.');
+        return true;
+      }catch(e){await CampaignDungeons.close();throw e;}
+    }
     const C = cfgOf(c);
     if (!C) {
       GEN = ON = FRAME = null; ARR = {}; LEVELS = {};
@@ -409,5 +446,5 @@
     hud(); draw();
     return true;
   }
-  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, restore, connected, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();
