@@ -36,7 +36,7 @@ function cleared(){
   f['L2-r1']=[{hp:10}];
   return f;
 }
-const check=(f,r,seed)=>R.populate(1,rooms,f,r,seed,(x,y,poly)=>x===poly);
+const check=(f,r,seed)=>R.populate(1,rooms,f,r,seed,(x,y,poly)=>x===poly,null,true);
 for(let i=0;i<100;i++){
   const r=visit(week), f=cleared(), original=JSON.stringify(f);
   assert(check(f,r,i)<=2);
@@ -45,6 +45,13 @@ for(let i=0;i<100;i++){
   assert.equal(check(f,r,i),0);
   assert(f['L2-r1']);
 }
+const off=visit(52*week),vacancies=cleared(),original=structuredClone(vacancies);
+assert.equal(R.populate(1,rooms,vacancies,off,12,(x,y,poly)=>x===poly),0);
+assert.deepEqual(vacancies,original);
+assert.equal(off.serial,52);
+off.manual=true;
+assert.equal(R.populate(1,rooms,vacancies,off,12,(x,y,poly)=>x===poly),31);
+assert.equal(off.serial,52);assert(!off.manual);
 const all=visit(52*week), f=cleared();
 assert.equal(check(f,all,12),31);
 for(let i=0;i<=8;i++)assert(f['L1-r'+i]);

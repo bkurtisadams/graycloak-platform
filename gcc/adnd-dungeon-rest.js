@@ -146,7 +146,7 @@ window.DungeonRest=(()=>{
       return point && point.steps*FT>=20 && point.steps*FT<=60 && dist(tok,{x:cc(i),y:cc(j)})*ftSq()>=15;
     };
     if(!free(lead.i,lead.j))return null;
-    const id=GCCMonsterBook.placeGroup(roll.id,Math.min(8,roll.number),lead.i,lead.j,null,{free,at});
+    const id=GCCMonsterBook.placeGroup(roll.id,roll.number,lead.i,lead.j,null,{free,at});
     return id&&grp(id);
   }
   function wander(at){

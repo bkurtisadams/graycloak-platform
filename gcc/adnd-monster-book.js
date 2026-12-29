@@ -338,7 +338,7 @@ window.GCCMonsterBook=(()=>{
   }
   function placeGroup(id,n,x,y,block,arrival=null){
     const b=block||entry(id);
-    if(!playable(b)||!Number.isInteger(n)||n<1||n>8)throw Error('Check monster and group size.');
+    if(!playable(b)||!Number.isInteger(n)||n<1||(!arrival&&n>8))throw Error('Check monster and group size.');
     const occupied=[tok,...party().filter(okPos),...FOES.filter(alive),...GCCCreatureScenes.contacts()];
     const free=(i,j)=>i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&(!arrival||arrival.free(i,j))&&!occupied.some(a=>ci(a.x)===i&&ci(a.y)===j);
     if(!free(x,y))throw Error('Choose an open, unoccupied square.');
@@ -350,6 +350,7 @@ window.GCCMonsterBook=(()=>{
         if(!spots.some(([a,b])=>a===u&&b===v)&&free(u,v)&&!stepBlocked(i,j,u,v))spots.push([u,v]);
       }
     }
+    if(arrival&&spots.length<n)return null;
     if(!arrival&&spots.length<n)throw Error('Not enough adjacent open squares.');
     const gid=(arrival?LV+'-w':'book-')+crypto.getRandomValues(new Uint32Array(3)).join('-');
     const members=spots.map(([i,j],k)=>{

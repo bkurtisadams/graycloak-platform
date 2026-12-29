@@ -116,7 +116,7 @@ with sync_playwright() as pw:
  player.evaluate("SC='hommlet';LV='L1'")
  assert player.evaluate("site=>ADNDDungeon.enterSite(site)",other)
  result=player.evaluate('ADNDDungeon.levels[1].restock')
- assert result['clock']=='world' and result['weeks']==52 and result['groups']>0,result
+ assert result['clock']=='world' and result['weeks']==52 and result['groups']==0,result
  player.evaluate("""async()=>{
   const key=ADNDDungeon.recordKey('gcc-foes-dungeon-test');
   ADNDDungeon.write(key,ADNDDungeon.readRecord(key));
@@ -124,7 +124,7 @@ with sync_playwright() as pw:
  }""")
  gm.evaluate("SC='hommlet';LV='L1'")
  assert gm.evaluate("site=>ADNDDungeon.enterSite(site)",other)
- assert gm.evaluate("ADNDDungeon.levels[1].restock.groups===0&&ADNDDungeon.levels[1].rooms.some(r=>r.p.settlers)")
+ assert gm.evaluate("ADNDDungeon.levels[1].restock.groups===0&&!ADNDDungeon.levels[1].rooms.some(r=>r.p.settlers)")
  gm.evaluate("CampaignDungeons.close()")
  print('PASS world clock handoff, no double roll, two floors, private discoveries, saved site restoration')
  b.close()

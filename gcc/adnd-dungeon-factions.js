@@ -215,7 +215,7 @@ window.DungeonFactions=(()=>{
       DungeonMissions.board(k)+
       '<div class="cat">Your reputation · '+ESC(LV)+'</div>'+(rows||'<p>No banners encountered yet.</p>')+
       (sponsor?'<button class="btn" id="dg-release">Renounce '+ESC(sponsor)+' · 2 weeks before renewal</button>':'')+
-      (log?'<div class="cat">Recent changes · weeks away</div>'+log:'')+
+      (log?'<div class="cat">Population history</div>'+log:'')+
       '<p>Inspect a visible resident within 60 feet to parley. One banner can grant your party passage for two weeks away. First terms earn +1. Each completed agreement earns +1.</p>'+
       '<p>Defeat a rival for +2 with its known enemies. At +3, return to your sponsor to swear a lasting alliance. Its allies also grant passage while your standing with them is nonnegative.</p>'+
       '<p>At +1 with two banners, you can broker an alliance for this floor. A victory costs 2 with defeated banners and 1 with their known allies. Betrayal drops standing to −6. Negative standing recovers by one every fourth week away.</p>';
@@ -284,20 +284,20 @@ window.DungeonFactions=(()=>{
       const base=prefix+p.id;
       nodes.set(base,{p,poly,base,links:(p.neighbors||[]).map(i=>prefix+i)});
     }
-    function occupy(node){
+    function occupy(node,arrival){
       const {p,base}=node,n=r.rooms[base],gid=groupId(n,base);
       const original=p.stock.monster;
       if(!original?.osricId||p.stock.start||p.stock.stairs)return;
       const claim=claims[base],replacement=n&&claim?.serial===n?ADNDBestiary.get(claim.kind):null;
-      if(replacement&&(!Number.isInteger(claim.number)||claim.number<1||claim.number>4))throw Error('Invalid outpost size.');
+      if(replacement&&(!Number.isInteger(claim.number)||claim.number<1||claim.number>Math.max(4,capacity(node.poly))))throw Error('Invalid outpost size.');
       const mon=replacement?{osricId:claim.kind,name:replacement.name,number:claim.number}:
-        n?settle(JSON.stringify([seed,gid]),original):original;
+        n?arrival||settle(JSON.stringify([seed,gid]),original):original;
       const side=identity(mon,gid,node,replacement&&claim);
       if(!sides.has(side.key))sides.set(side.key,{...side,units:[]});
       const command=commands[gid];
       const size=Math.min(capacity(node.poly),mon.number||1)+(command?.roles.length||0);
       const extra=recruits[gid]||0, members=foes[gid];
-      if(!Number.isInteger(extra)||extra<0||extra>4)throw Error('Invalid recruit count.');
+      if(!Number.isInteger(extra)||extra<0||extra>Math.max(4,capacity(node.poly)))throw Error('Invalid recruit count.');
       const live=[];
       for(let i=0;i<size+extra;i++){
         if(members?.[i]?living(members[i]):!members||i>=members.length)live.push(i);
@@ -310,37 +310,17 @@ window.DungeonFactions=(()=>{
     for(const node of nodes.values())occupy(node);
     const chiefAt=(u,i)=>u.command?.start===i;
     const led=a=>a.units.some(u=>u.command&&u.live.includes(u.command.start));
-    function border(node){
-      const options=new Map();
-      const inspect=(key,steps)=>{
-        const near=nodes.get(key);
-        if(!near||near===node||near.p.stock.start||near.p.stock.stairs||near.p.item?.sealed)return;
-        const u=near.unit;
-        if(!u){
-          if(steps===1&&near.p.stock.contents==='empty')near.links.forEach(i=>inspect(i,2));
-          return;
-        }
-        if(u.protected||u.live.length<2||!u.side.organized||!led(u.side))return;
-        const weight=Math.min(8,u.live.length)*(steps===1?2:1);
-        if((options.get(key)?.weight||0)<weight)options.set(key,{u,weight});
-      };
-      node.links.forEach(key=>inspect(key,1));
-      return [...options.values()];
-    }
+    // Clear old data only when a real replacement has been selected.
     function replace(base,old){
-      const node=nodes.get(base),prior=node.unit,options=border(node);
-      const rnd=roll(base);
-      let pick=rnd()*options.reduce((sum,x)=>sum+x.weight,0);
-      const source=options.find(x=>(pick-=x.weight)<0)?.u;
+      const node=nodes.get(base),prior=node.unit;
+      if(!prior||prior.protected)return false;
+      const gid=groupId(r.rooms[base],base);
+      const arrival=settle(JSON.stringify([seed,gid]),null);
+      if(!arrival||arrival.number>capacity(node.poly))return false;
       delete claims[base];delete recruits[old];delete commands[old];delete tribes[old];
-      if(source){
-        const max=Math.min(4,Math.ceil(source.live.length/2));
-        claims[base]={serial:r.serial,kind:source.mon.osricId,tribe:source.side.key,number:1+Math.floor(rnd()*max)};
-      }
       if(prior)prior.side.units=prior.side.units.filter(u=>u!==prior);
-      occupy(node);
-      const u=node.unit;
-      event(base,source?'claimed':'settled',u.mon.osricId);
+      occupy(node,arrival);
+      event(base,'settled',node.unit.mon.osricId);
     }
     // RD6. Only real, saved residents can fight. Recruits and new settlers
     // first need to be placed by the game. No second pool of simulated HP.
@@ -434,31 +414,14 @@ window.DungeonFactions=(()=>{
     function finishWeek(){
       negotiate(r,[...sides.values()].filter(a=>a.organized&&ready(a).length).map(a=>a.key),roll('diplomacy'));
       clash();
-      // Reinforce at most one damaged holding per floor each week. Append
-      // fresh indices so old bodies, XP receipts and survivor HP stay intact.
-      const candidates=[];
-      for(const a of sides.values()){
-        if(!a.organized||!ready(a).length)continue;
-        if(!led(a))continue;
-        for(const u of ready(a)){
-          if(!u.protected&&u.live.length<u.size&&u.extra<Math.min(4,u.size)&&
-             u.size+u.extra<capacity(u.node.poly)&&foes[u.gid]?.some(f=>f?.dead||f?.fled))candidates.push(u);
-        }
-      }
-      const rnd=roll('recruit');
-      if(candidates.length&&rnd()<1/6){
-        const u=candidates[Math.floor(rnd()*candidates.length)];
-        u.live.push(u.size+u.extra++);
-        recruits[u.gid]=u.extra;
-        event(u.node.base,'recruit',u.mon.osricId);
-      }
+      // Time alone never repairs a roster. The GM may move real residents.
     }
     function apply(){
       for(const {unit:u,p,base} of nodes.values()){
         if(!u)continue;
         p.faction={key:u.side.key,kind:u.mon.osricId,organized:u.side.organized,
           room:p.id,extra:u.extra,command:u.command||null,chief:u.command?.start??-1};
-        if(r.rooms[base])p.settlers={id:u.gid,seed:JSON.stringify([seed,u.gid]),monster:u.mon,conquest:!!claims[base]?.conquest};
+        if(r.rooms[base])p.settlers={id:u.gid,seed:JSON.stringify([seed,u.gid]),monster:u.mon,conquest:!!claims[base]?.conquest,relocation:!!claims[base]?.relocation};
       }
       return events;
     }
@@ -525,7 +488,7 @@ window.DungeonFactions=(()=>{
         ' · '+a.count+' active · '+a.lost+' lost<br><small>'+(a.count?'Rooms '+a.rooms.join(', ')+(a.organized?(a.chief!=null?' · '+ESC(a.rank)+' in '+a.chief:' · No active leader'):''):'No holdings')+'</small></span></div>').join('')+
       diplomacyPanel()+
       (reports?'<div class="cat" id="dg-wars">Border conflicts · weeks away</div>'+reports:'')+
-      (history?'<div class="cat">Recent changes · weeks away</div>'+history:'')+'</details>';
+      (history?'<div class="cat">Population history</div>'+history:'')+'</details>';
   }
   return {prepare,allied,census,faction,panel,standing,registry,negotiate,treaty,player,rivals,banner,peaceful,truce,victory,journal,contact,canTalk,talk};
 })();

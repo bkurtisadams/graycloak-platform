@@ -27,21 +27,18 @@ function run(rooms,foes,due=52,r={serial:0,rooms:{}},seed='test'){
 const vac=()=>({'L1-r2':[dead]});
 const pair=()=>[room(1,'goblin',[2]),room(2,'bat-giant',[1],1)];
 const rooms=pair(),foes=vac(),r=run(rooms,foes);
-assert.equal(rooms[1].p.settlers.monster.osricId,'goblin');
-assert(F.allied(rooms[0].p,rooms[1].p));
-assert(!foes['L1-r2']);
+assert(!rooms[1].p.settlers);
+assert(foes['L1-r2'][0].dead);
 const restored=pair();
 run(restored,foes,0,structuredClone(r));
 assert.deepEqual(restored,rooms);
-for(const mid of [room(3,'bat-giant',[1,2]),room(3,null,[1,2]),room(3,null,[])]){
-  const route=[room(1,'goblin',[3]),room(2,'bat-giant',[3],1),mid];
-  assert.equal(!!run(route,vac()).factions.claims['L1-r2'],mid.p.stock.contents==='empty'&&!!mid.p.neighbors.length);
-}
-const rivals=[room(1,'goblin',[2]),room(2,'bat-giant',[1,3],1),room(3,'orc',[2])];
-const winner=seed=>run(structuredClone(rivals),vac(),52,undefined,seed).factions.claims['L1-r2'].kind;
-const winners=Array.from({length:30},(_,i)=>winner(i));
-assert.deepEqual(new Set(winners),new Set(['orc','goblin']));
-assert.deepEqual(winners,winners.map((_,i)=>winner(i)));
+// A living chief cannot conjure recruits into a damaged lair.
+const test=pair(),residents={'L1-r1':[wound,dead,{hp:3},{hp:4},{hp:5}],'L1-r2':[dead]};
+const before=structuredClone(residents);
+const stable=run(test,residents,52);
+assert.deepEqual(residents,before);
+assert.equal(test[0].p.faction.extra,0);
+assert.deepEqual(stable.factions.claims,{});
 const lair=pair().slice(0,1),save=run(lair,{},0);
 const damaged={'L1-r1':[dead,wound,{hp:3},{hp:4}]};
 run(lair,damaged,1,save);
@@ -57,4 +54,4 @@ assert.equal(data.rows[0].count,2);
 assert.equal(data.rows[0].lost,3);
 assert.equal(data.rows[0].chief,null);
 assert(!F.allied(group,{faction:F.faction('orc')}));
-console.log('PASS RD5 expansion, borders, competition, leader loss, census and reload');
+console.log('PASS RD5 persistent vacancies, no free recruits, leader loss, census and reload');

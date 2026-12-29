@@ -270,13 +270,15 @@
   }
 
   // ── monsters and treasure from each room's stock ──
-  function groupsFor(l) {
+  function groupsFor(l,only=null) {
     const L = LEVELS[l], out = [];
     const saved=ON.site?CampaignDungeons.active.state.foes:{};
     const cell=(x,y)=>Math.floor(x*1.5+1e-9)+','+Math.floor(y*1.5+1e-9);
     const occupied=new Set(Object.entries(saved).filter(([id,v])=>id.startsWith('L'+l+'-')&&Array.isArray(v))
       .flatMap(([,v])=>v.filter(f=>f&&!f.dead&&!f.fled).map(f=>cell(f.x,f.y))));
     L.rooms.forEach(({ p, poly }) => {
+      if(only&&only.id!==p.id)return;
+      if(only)p=only;
       const wave=p.settlers, m = wave?.monster || p.stock.monster; if (!m || !m.osricId || !window.ADNDRoad || !ADNDRoad.statBlock) return;
       const r = OSRICDungeon.mulberry32(OSRICDungeon.seedOf(ON.seed) + l * 1000 + p.id), type = 'dg:' + m.osricId;
       if (!ADNDMonsters.get(type)) { const M = ADNDRoad.statBlock(m.osricId, r); if (!M) return; ADNDMonsters.register(type, M); }
@@ -291,7 +293,7 @@
         for(let i=start;i<n&&free.length;i++)spots[i]=free.shift();
       }
       const nm0 = m.name.replace(/^(.*?),\s*(.*)$/, '$2 $1'), nm = nm0.charAt(0).toUpperCase() + nm0.slice(1).toLowerCase();   // the dungeon table's name, "Rat, Giant" → "Giant rat"
-      out.push({ id:gid, cacheSeed:wave?.conquest?null:wave?.seed, faction:p.faction, name: nm, level: 'L' + l, aggro: 6, leash: 10,
+      out.push({ id:gid, cacheSeed:(wave?.conquest||wave?.relocation)?null:wave?.seed, faction:p.faction, name: nm, level: 'L' + l, aggro: 6, leash: 10,
         intro: n > 1 ? n + ' ' + nm.toLowerCase() + (/(s|men)$/.test(nm) ? '' : 's') + ' are here!' : 'A ' + nm.toLowerCase() + ' is here!',
         members: spots.slice(0, n).map(([x, y],i) => ({
           type,x,y,...(p.faction?.command?DungeonCommand.member(p.faction,i,type):null)
@@ -498,5 +500,5 @@
     hud(); draw();
     return true;
   }
-  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, spoils, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, spoils, placeTreasure, cfgOf, dropTo, groupsFor, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();

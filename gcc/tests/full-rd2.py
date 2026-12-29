@@ -79,6 +79,8 @@ with sync_playwright() as pw:
       FOES[0].dead=true; FOES[0].hp=0;saveFoes();
       window.deadId=FOES[0].gid;
       await ADNDDungeon.takeStairs(RAW.dungeon.stairs.find(t=>t.to===2));
+      for(const f of FOES){f.dead=true;f.hp=0;f.xpPaid=true;}
+      saveFoes();
       await ADNDDungeon.takeStairs(RAW.dungeon.stairs.find(t=>t.to===1));
       leaveTown();
     }""")
@@ -112,7 +114,31 @@ with sync_playwright() as pw:
     revisit(30*7*1440)
     page.evaluate("gmWin('world')")
     assert page.locator('#dg-factions svg polygon').count()==15
-    assert 'Recent changes' in page.locator('#dg-factions').inner_text()
+    assert page.locator('#dg-auto').inner_text()=='Off'
+    assert page.evaluate("!FOES.some(f=>f.gid.includes('-v'))")
+    page.click('#dg-stock')
+    page.wait_for_function("FOES.some(f=>f.gid.includes('-vgm'))")
+    page.wait_for_function("!document.querySelector('#dg-stock')?.disabled")
+    page.once('dialog',lambda d:d.accept())
+    page.click('#dg-all')
+    page.wait_for_function("CampaignDungeons.active.renewal.L2.manual===true && !document.querySelector('#dg-all').disabled")
+    page.evaluate("""async()=>{
+      closeWin();
+      await ADNDDungeon.takeStairs(RAW.dungeon.stairs.find(t=>t.to===2));
+      if(!FOES.some(f=>f.gid.includes('-vgm'))||CampaignDungeons.active.renewal.L2.manual)throw Error('Deferred order failed');
+      for(const f of FOES){f.dead=true;f.hp=0;f.xpPaid=true;}
+      saveFoes();
+      await ADNDDungeon.takeStairs(RAW.dungeon.stairs.find(t=>t.to===1));
+      const r=CampaignDungeons.active.renewal.L2;
+      const before=r.orders;
+      await DungeonPopulation.order('all');
+      if(!(CampaignDungeons.active.renewal.L2.orders>before))throw Error('Loaded floor skipped');
+      gmWin('world');
+    }""")
+    print('PASS RD5.2 cleared rooms on deferred and loaded second floor')
+    page.click('#dg-auto')
+    page.wait_for_function("document.querySelector('#dg-auto')?.innerText==='On'")
+    assert 'Population history' in page.locator('#dg-factions').inner_text()
     assert '30 weeks checked' in page.evaluate('win.innerText')
     assert not page.locator('#gm-respawn').count()
     page.evaluate('closeWin()')
@@ -139,6 +165,11 @@ with sync_playwright() as pw:
       return FOES.some(f=>f.gid!==wave&&f.gid.startsWith(prefix)&&!f.dead)&&
         isEmptyLoot(LOOT.find(c=>c.id===original))&&isEmptyLoot(LOOT.find(c=>c.id==='cache-'+wave));
     }""")
+    page.evaluate("gmWin('world')")
+    assert page.locator('#dg-auto').inner_text()=='On'
+    page.click('#dg-auto')
+    page.wait_for_function("document.querySelector('#dg-auto')?.innerText==='Off'")
+    page.evaluate('closeWin()')
     print('PASS RD3 four-PC restocking, survivors, repeat visits, second generation and renewable cache')
     # Stage a fully cleared, open level. Force a wandering check at the next
     # half hour, keeping the game's placement, surprise and combat code.
@@ -189,7 +220,22 @@ with sync_playwright() as pw:
         if(f.gid!=='L1-r6'||f.i===0){f.dead=true;f.hp=0;f.xpPaid=true;}
         else f.hp=1;
       }
-      saveFoes();leaveTown();
+      saveFoes();gmWin('world');
+    }""")
+    page.select_option('#dg-source','L1-r6')
+    page.select_option('#dg-dest','L1-r5')
+    page.fill('#dg-count','2')
+    page.click('#dg-move')
+    page.wait_for_function("FOES.filter(f=>f.reassigned).length===2")
+    page.wait_for_function("!document.querySelector('#dg-move')?.disabled")
+    page.evaluate("""async()=>{
+      closeWin();
+      const branch=ENC.groups.find(g=>g.id.startsWith('L1-r5-v'));
+      if(branch.cacheSeed||branch.members.length!==2)throw Error('Bad transfer');
+      await DungeonPopulation.order(branch.id,'L1-r6',1);
+      if(FOES.filter(f=>f.gid===branch.id&&f.hp===1).length!==3)throw Error('Lost wounds');
+      if(FOES.filter(f=>f.reassigned).length!==3)throw Error('Duplicate reinforcements');
+      leaveTown();
     }""")
     for weeks in [52,0]:
         page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
@@ -198,8 +244,8 @@ with sync_playwright() as pw:
           const home=grp('L1-r6'),branch=ENC.groups.find(g=>g.id.startsWith('L1-r5-v'));
           if(!DungeonFactions.allied(home,branch))throw Error('No goblin outpost');
           const members=FOES.filter(f=>f.gid===home.id);
-          if(!members[0].dead||!members[0].xpPaid||members[1].leads||!members[9].leads||members[9].hpMax!==12||members[9].hp!==1||members.length!==10+guardCount)
-            throw Error('Bad command or recruitment');
+          if(!members[0].dead||!members[0].xpPaid||members[1].leads||!members[9].leads||members[9].hpMax!==12||members[9].hp!==1||members.length!==9+guardCount||members.filter(f=>f.reassigned).length!==3)
+            throw Error('Bad command or transfer');
           return [home.faction,branch.faction,FOES.map(f=>[f.gid,f.i,f.hp])];
         }""")
         if weeks:
@@ -217,7 +263,14 @@ with sync_playwright() as pw:
       const dead=FOES.find(f=>f.gid==='L1-r6'&&f.i===9);
       return dead.dead&&dead.xpPaid&&!FOES.some(f=>f.gid==='L1-r6'&&!f.dead&&f.leads);
     }""")
-    print('PASS RD5.1 goblin command, expansion, recruitment, Firestore reload and no automatic succession')
+    page.evaluate("gmWin('world')")
+    page.once('dialog',lambda d:d.accept())
+    page.click('#dg-all')
+    page.wait_for_function("FOES.some(f=>f.gid.startsWith('L1-r11-v'))")
+    page.wait_for_function("!document.querySelector('#dg-all')?.disabled")
+    assert page.evaluate("FOES.find(f=>f.gid==='L1-r6'&&f.i===9).dead && FOES.filter(f=>f.gid.startsWith('L1-r5-v')&&f.hp===1).length===3")
+    page.evaluate('closeWin()')
+    print('PASS RD5.2 transfers, reinforcements, dungeon restock, Firestore reload and no automatic succession')
     page.evaluate('leaveTown()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
