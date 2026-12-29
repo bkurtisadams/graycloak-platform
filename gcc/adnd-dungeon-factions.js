@@ -23,7 +23,7 @@ window.DungeonFactions=(()=>{
   const living=f=>f&&!f.dead&&!f.fled&&!f.surrendered&&f.hp>0;
   const groupId=(n,base)=>n?base+'-v'+n:base;
   const ready=a=>a.units.filter(u=>u.live.length);
-  function prepare(level,rooms,foes,r,seed,settle,capacity){
+  function prepare(level,rooms,foes,r,seed,settle,capacity,inside=()=>false){
     const state=r.factions??={chiefs:{},claims:{},recruits:{},events:[]};
     const {chiefs,claims,recruits,events}=state;
     const prefix='L'+level+'-r', nodes=new Map(), sides=new Map();
@@ -98,7 +98,96 @@ window.DungeonFactions=(()=>{
       if(u.side.organized&&!chiefs[u.side.key])elect(u.side);
       event(base,source?'claimed':'settled',u.mon.osricId);
     }
+    // RD6. Only real, saved residents can fight. Recruits and new settlers
+    // first need to be placed by the game. No second pool of simulated HP.
+    const wars=state.wars??=[];
+    if(!Array.isArray(wars)||wars.length>12)throw Error('Invalid border history.');
+    const atHome=u=>u.live.filter(i=>{
+      const f=foes[u.gid]?.[i];
+      return living(f)&&inside(f.x,f.y,u.node.poly);
+    });
+    const chiefAt=(u,i)=>chiefs[u.side.key]?.gid===u.gid&&chiefs[u.side.key].index===i;
+    function withdraw(u,i){
+      const f=foes[u.gid][i];
+      f.fled=true;
+      f.xpPaid=true;
+      u.live.splice(u.live.indexOf(i),1);
+    }
+    function clash(){
+      const rnd=roll('border-war');
+      if(rnd()>=1/3)return;
+      const resting=new Set(wars.filter(w=>r.serial-w.week<=2).flatMap(w=>[w.from,w.to]));
+      const armies=new Map(),fronts=[];
+      for(const node of nodes.values()){
+        const u=node.unit;
+        if(!u?.side.organized||u.protected||resting.has(node.p.id)||!u.live.length)continue;
+        const home=atHome(u);
+        if(home.length)armies.set(node.base,{u,home});
+      }
+      for(const a of armies.values()){
+        if(a.home.length<3||!led(a.u.side))continue;
+        for(const link of a.u.node.links){
+          const b=armies.get(link);
+          if(b&&a.u.side!==b.u.side)fronts.push([a,b]);
+        }
+      }
+      if(!fronts.length)return;
+      const [a,b]=fronts[Math.floor(rnd()*fronts.length)];
+      const attack=a.u,defend=b.u;
+      const score=team=>Math.floor(rnd()*6)+Math.min(6,Math.ceil(Math.sqrt(team.home.length)))+
+        (team.home.some(i=>chiefAt(team.u,i))?1:0);
+      const margin=score(a)-score(b)-1; // advantage to the defenders
+      const report={week:r.serial,from:attack.node.p.id,to:defend.node.p.id,
+        attacker:attack.side.name,defender:defend.side.name,routed:0,moved:0,
+        result:margin>0?'raid':margin<0?'repulse':'stalemate'};
+      if(margin!==0){
+        const loser=margin>0?b:a;
+        const node=loser.u.node;
+        let losses=Math.min(loser.home.length,margin>0?Math.ceil(margin/2):1);
+        // Do not overwrite prisoners, visiting patrols, or another saved
+        // encounter occupying the same space. Keep a defender in that case.
+        if(losses===defend.live.length&&margin>0){
+          const blocked=Object.entries(foes).some(([gid,group])=>gid.startsWith('L'+level+'-')&&
+            Array.isArray(group)&&group.some(f=>f&&!f.dead&&!f.fled&&
+            (gid===defend.gid?f.surrendered:inside(f.x,f.y,node.poly))));
+          if(blocked)losses--;
+        }
+        const positions=[];
+        while(losses-->0){
+          const [i]=loser.home.splice(Math.floor(rnd()*loser.home.length),1);
+          const {x,y}=foes[loser.u.gid][i];
+          positions.push({x,y});
+          withdraw(loser.u,i);
+          report.routed++;
+        }
+        if(!report.routed)report.result='stalemate';
+        if(!defend.live.length){
+          // Transfer non-leaders into vacated cells and retire their old
+          // indices. Keep actual wounds and XP receipts, discard patrol AI.
+          const count=Math.min(3,positions.length,Math.floor(a.home.length/2));
+          const troops=a.home.filter(i=>!chiefAt(attack,i)).slice(0,count).map((i,k)=>{
+            const {hp,hpMax,xpPaid}=foes[attack.gid][i];
+            withdraw(attack,i);
+            foes[attack.gid][i].reassigned=true;
+            return {...positions[k],hp,hpMax,xpPaid:!!xpPaid,dead:false,fled:false,surrendered:false};
+          });
+          const base=node.base;
+          delete foes[defend.gid];
+          delete recruits[defend.gid];
+          defend.side.units=defend.side.units.filter(u=>u!==defend);
+          r.rooms[base]=r.serial;
+          claims[base]={serial:r.serial,kind:attack.mon.osricId,number:count,conquest:true};
+          foes[groupId(r.serial,base)]=troops;
+          occupy(node);
+          report.result='capture';
+          report.moved=count;
+        }
+      }
+      wars.unshift(report);
+      wars.length=Math.min(12,wars.length);
+    }
     function finishWeek(){
+      clash();
       // Reinforce at most one damaged holding per floor each week. Append
       // fresh indices so old bodies, XP receipts and survivor HP stay intact.
       const candidates=[];
@@ -129,7 +218,7 @@ window.DungeonFactions=(()=>{
         const chief=chiefs[u.side.key];
         p.faction={key:u.side.key,kind:u.mon.osricId,organized:u.side.organized,
           room:p.id,extra:u.extra,chief:chief?.gid===u.gid?chief.index:-1};
-        if(r.rooms[base])p.settlers={id:u.gid,seed:JSON.stringify([seed,u.gid]),monster:u.mon};
+        if(r.rooms[base])p.settlers={id:u.gid,seed:JSON.stringify([seed,u.gid]),monster:u.mon,conquest:!!claims[base]?.conquest};
       }
       return events;
     }
@@ -145,7 +234,7 @@ window.DungeonFactions=(()=>{
       const info=g.faction,side=faction(info.kind);
       if(!list.has(side.key))list.set(side.key,{...side,count:0,lost:0,rooms:[],chief:null});
       const row=list.get(side.key);
-      const members=foes.filter(f=>f.gid===g.id), alive=members.filter(living);
+      const members=foes.filter(f=>f.gid===g.id&&!f.reassigned), alive=members.filter(living);
       row.count+=alive.length;row.lost+=members.length-alive.length;
       if(alive.some(f=>f.i===info.chief))row.chief=info.room;
       if(alive.length){row.rooms.push(info.room);residents.set(info.room,row);}
@@ -159,13 +248,16 @@ window.DungeonFactions=(()=>{
     const bounds=poly=>[0,1].map(i=>[Math.min(...poly.map(q=>q[i])),Math.max(...poly.map(q=>q[i]))]);
     const [[x,X],[y,Y]]=bounds(points);
     for(const {p,poly} of L.rooms)centers.set(p.id,bounds(poly).map(([a,b])=>(a+b)/2));
-    let edges='',tiles='';
+    let edges='',tiles='',fronts=0;
     for(const {p,poly} of L.rooms){
       const [cx,cy]=centers.get(p.id),a=residents.get(p.id);
       for(const id of p.neighbors||[]){
         if(id<=p.id||!centers.has(id))continue;
         const [tx,ty]=centers.get(id);
-        edges+='<line x1="'+cx+'" y1="'+cy+'" x2="'+tx+'" y2="'+ty+'" stroke="#899bb1" stroke-width=".55"/>';
+        const other=residents.get(id);
+        const hostile=a?.organized&&other?.organized&&a!==other;
+        if(hostile)fronts++;
+        edges+='<line x1="'+cx+'" y1="'+cy+'" x2="'+tx+'" y2="'+ty+'" stroke="'+(hostile?'#ff725f':'#899bb1')+'" stroke-width="'+(hostile?1.1:.55)+'" />';
       }
       const chief=a?.chief===p.id,label=p.stock.start?'↑':p.stock.stairs?'↓':p.id;
       tiles+='<g><title>'+ESC('Room '+p.id+' · '+(a?.name||'Unclaimed')+(chief?' · Leader':''))+'</title>'+
@@ -173,12 +265,19 @@ window.DungeonFactions=(()=>{
         '<text x="'+cx+'" y="'+cy+'" font-size="2.8" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="'+(a?'#111927':'white')+'">'+label+'</text></g>';
     }
     const total=rows.reduce((n,a)=>n+a.count,0);
+    const reports=(L.restock.wars||[]).map(w=>{
+      const outcome={capture:'captured the room',repulse:'were repelled',raid:'raided the room',stalemate:'fought to a standstill'}[w.result];
+      const details=w.routed?' · '+w.routed+' routed'+(w.moved?' · '+w.moved+' moved in':''):'';
+      return '<div class="row"><span class="nm">'+ESC('Week '+w.week+' · '+w.attacker+' ('+w.from+') against '+w.defender+' ('+w.to+')')+
+        '<br><small>'+ESC(w.attacker+' '+outcome+details)+'</small></span></div>';
+    }).join('');
     const history=(L.restock.events||[]).map(e=>'<div>'+ESC('Week '+e.week+' · Room '+e.room+' · '+faction(e.kind).name+' · '+e.what)+'</div>').join('');
     return '<details id="dg-factions" open><summary class="cat" style="cursor:pointer">Factions &amp; territory · '+total+' active · '+residents.size+' rooms held</summary>'+
       '<svg role="img" aria-label="Territory by home room" style="display:block;width:100%;max-height:300px;background:#142132;border-radius:6px" viewBox="'+[x-2,y-2,X-x+4,Y-y+4].join(' ')+'">'+edges+tiles+'</svg>'+
-      '<small>Gold outline marks a leader. Gray rooms are unclaimed. Patrols count at home.</small>'+
+      '<small>Red paths mark rival borders ('+fronts+'). Gold outline marks a leader. Gray rooms are unclaimed. Patrols count at home.</small>'+
       rows.map(a=>'<div class="row"><span class="nm"><b style="color:'+colors.get(a)+'">■</b> <b>'+ESC(a.name)+'</b> · '+a.folk+
         ' · '+a.count+' active · '+a.lost+' lost<br><small>'+(a.count?'Rooms '+a.rooms.join(', ')+(a.organized?(a.chief!=null?' · Leader in '+a.chief:' · Succession pending'):''):'No holdings')+'</small></span></div>').join('')+
+      (reports?'<div class="cat" id="dg-wars">Border conflicts · weeks away</div>'+reports:'')+
       (history?'<div class="cat">Recent changes · weeks away</div>'+history:'')+'</details>';
   }
   return {prepare,allied,census,faction,panel};

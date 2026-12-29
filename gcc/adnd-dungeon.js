@@ -155,7 +155,7 @@
           return sizes.get(poly);
         };
         const visit=CampaignDungeons.populate(l,L.rooms,pip,(seed,m)=>GEN.settlers(seed,m),capacity);
-        L.restock={weeks:visit.weeks,groups:visit.count,clock:visit.clock,events:visit.events};
+        L.restock={weeks:visit.weeks,groups:visit.count,clock:visit.clock,events:visit.events,wars:visit.wars,recent:visit.recent};
       }
     }
     if (n > (ON.maxLevel || 1)) { ON.maxLevel = n; if(!ON.site)activate(CUR, ON, false); }
@@ -291,7 +291,7 @@
         for(let i=start;i<n&&free.length;i++)spots[i]=free.shift();
       }
       const nm0 = m.name.replace(/^(.*?),\s*(.*)$/, '$2 $1'), nm = nm0.charAt(0).toUpperCase() + nm0.slice(1).toLowerCase();   // the dungeon table's name, "Rat, Giant" → "Giant rat"
-      out.push({ id:gid, cacheSeed:wave?.seed, faction:p.faction, name: nm, level: 'L' + l, aggro: 6, leash: 10,
+      out.push({ id:gid, cacheSeed:wave?.conquest?null:wave?.seed, faction:p.faction, name: nm, level: 'L' + l, aggro: 6, leash: 10,
         intro: n > 1 ? n + ' ' + nm.toLowerCase() + (/(s|men)$/.test(nm) ? '' : 's') + ' are here!' : 'A ' + nm.toLowerCase() + ' is here!',
         members: spots.slice(0, n).map(([x, y],i) => ({ type, x, y, leader:p.faction?.chief===i })) });
     });
@@ -426,6 +426,7 @@
       }
     }
     placeTreasure(); hud(); draw();
+    warSigns(1);
     if (!torchLit && !infraSq() && !allyInfra().length) toast('It is dark down here. Light a ' + lightName() + ' (5).');
     return true;
   }
@@ -451,6 +452,12 @@
     await build(C, C.maxLevel || 1);
     return true;
   }
+  function warSigns(level){
+    const restock=LEVELS[level]?.restock;
+    if(!restock?.recent)return;
+    restock.recent=false;
+    logl('Broken weapons and overlapping tracks suggest a recent clash between rival bands.');
+  }
   async function takeStairs(t) {
     if (t.blocked) { nar(t.blocked); stairHold = true; return; }
     const to = t.to;
@@ -468,6 +475,7 @@
     placeTreasure();
     nar(td === 'known' ? 'You lower yourself into the trap door and slide down the chute to level ' + to + '.' : t.drop ? 'The floor gives way under you — a trap door! You drop down a chute to level ' + to + '.' : up ? 'You climb up to level ' + to + '.' : 'You go down to level ' + to + ' of the dungeon.');
     logl('Stairs to level ' + to + '.');
+    warSigns(to);
     if (!torchLit && !infraSq() && !allyInfra().length) toast('It is pitch dark down here. Light a ' + lightName() + ' (5).');
     hud(); draw();
     if (td === 'fell') await ADNDTraps.landed();
@@ -484,7 +492,7 @@
     tok.x = cc(ci(at.x)); tok.y = cc(ci(at.y)); visCache = null; stairHold = true; follow = true; placeParty(); savePos(); addMinutes(CUR, 1);
     placeTreasure();
     if (text) nar(text);
-    if (was !== to) logl('Now on level ' + to + '.');
+    if (was !== to) {logl('Now on level ' + to + '.');warSigns(to);}
     hud(); draw();
     return true;
   }

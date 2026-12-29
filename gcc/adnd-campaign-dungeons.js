@@ -285,10 +285,11 @@ window.CampaignDungeons = (() => {
     const seed=JSON.stringify([s.camp,s.ref.id,s.cfg.seed]);
     if(s.resumeFloor===l)r.due=0;
     const weeks=r.due;
-    const politics=DungeonFactions.prepare(level,rooms,s.state.foes,r,seed,settle,capacity);
+    const politics=DungeonFactions.prepare(level,rooms,s.state.foes,r,seed,settle,capacity,inside);
     const count=DungeonRenewal.populate(level,rooms,s.state.foes,r,seed,inside,politics);
     const events=politics.apply();
-    return {events,count,weeks,clock:r.source};
+    const wars=r.factions.wars;
+    return {events,count,weeks,clock:r.source,wars,recent:wars.some(w=>w.week>r.serial-weeks)};
   }
   document.addEventListener('visibilitychange',()=>{
     const s=active;

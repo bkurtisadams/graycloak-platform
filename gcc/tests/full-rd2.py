@@ -196,6 +196,46 @@ with sync_playwright() as pw:
         else:
             assert original_snapshot==snapshot
     print('PASS RD5 goblin succession, expansion, recruitment and Firestore reload')
+    page.evaluate('leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      window.battleSite=await CampaignDungeons.create('Border War','war0','crypt',15,2);
+      await ADNDDungeon.enterSite(battleSite);
+      const raid=grp('L1-r4'),target=grp('L1-r3');
+      if(raid.faction.kind!=='kobold'||target.faction.key!=='Black Lantern')throw Error('Unexpected factions');
+      for(const f of FOES){
+        if(f.gid===raid.id)f.hp=1;
+        else if(f.gid===target.id){if(f.i){f.dead=true;f.hp=0;f.xpPaid=true;}}
+        else f.surrendered=true;
+      }
+      saveFoes();leaveTown();
+    }""")
+    for weeks in [52,0]:
+        page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+        page.evaluate("async w=>{addMinutes(CUR,w*7*1440);await ADNDDungeon.enterSite(battleSite)}",weeks)
+        page.evaluate("gmWin('world')")
+        assert page.locator('#dg-wars').count()==1
+        assert 'captured the room' in page.locator('#dg-factions').inner_text()
+        page.evaluate('closeWin()')
+        record=page.evaluate("""()=>{
+          const wars=CampaignDungeons.active.renewal.L1.factions.wars;
+          const g=ENC.groups.find(g=>g.id.startsWith('L1-r3-v'));
+          if(!g||g.cacheSeed||!DungeonFactions.allied(grp('L1-r4'),g))throw Error('Invalid capture');
+          const guards=FOES.filter(f=>f.gid===g.id);
+          if(guards.length!==1||guards[0].hp!==1||guards[0].xpPaid)throw Error('Garrison not transferred');
+          if(FOES.some(f=>f.gid==='L1-r3'||(f.fled&&!f.xpPaid)))throw Error('Unpaid or duplicate residents');
+          const moved=wars.reduce((n,w)=>n+w.moved,0);
+          if(FOES.filter(f=>f.reassigned).length!==moved)throw Error('Lost transfer receipt');
+          const clan=DungeonFactions.census(ENC.groups,FOES,LV).rows.find(r=>r.name==='Copper Claw');
+          if(clan.lost!==FOES.filter(f=>f.gid==='L1-r4'&&f.fled&&!f.reassigned).length)throw Error('Incorrect losses');
+          return [wars,FOES.map(f=>[f.gid,f.i,f.hp,f.fled,f.xpPaid])];
+        }""")
+        if weeks:
+            first_record=record
+            page.evaluate('leaveTown()')
+        else:
+            assert first_record==record
+    print('PASS RD6 four-PC border war, wounded garrison, GM reports and Firestore reload')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

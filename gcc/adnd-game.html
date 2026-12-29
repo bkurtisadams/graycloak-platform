@@ -589,9 +589,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=rd5"></script>
-<script src="adnd-dungeon-factions.js?v=rd5"></script>
-<script src="adnd-campaign-dungeons.js?v=rd5"></script>
-<script src="adnd-dungeon.js?v=rd5"></script>
+<script src="adnd-dungeon-factions.js?v=rd6"></script>
+<script src="adnd-campaign-dungeons.js?v=rd6"></script>
+<script src="adnd-dungeon.js?v=rd6"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -2818,7 +2818,7 @@ function loadFoes(){
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
-    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:s?.patrol?.x??m.x,hy:s?.patrol?.y??m.y,patrol:s?.patrol,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),sense:s?.sense,xpPaid:!!(s&&s.xpPaid)});
+    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:s?.patrol?.x??m.x,hy:s?.patrol?.y??m.y,patrol:s?.patrol,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),sense:s?.sense,xpPaid:!!(s&&s.xpPaid),reassigned:!!s?.reassigned});
   }));
   GCCCreatureScenes.refresh(true);
   saveFoes();
@@ -2834,7 +2834,7 @@ const leaderLost=gid=>{const L=leadersOf(gid);return L.length>0&&L.every(leaderD
 function saveFoes(){
   if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
   GCCCreatureScenes.save();
-  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid,...(f.sense?{sense:f.sense}:{}),...(f.patrol?{patrol:f.patrol}:{})};});
+  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid,...(f.reassigned?{reassigned:true}:{}),...(f.sense?{sense:f.sense}:{}),...(f.patrol?{patrol:f.patrol}:{})};});
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
