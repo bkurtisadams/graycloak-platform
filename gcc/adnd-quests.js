@@ -194,7 +194,10 @@
     if (R.heal) { const m = /^(\d+)d(\d+)$/.exec(R.heal), mx = +c.hpMax || 0, was = +(c.hpCurrent != null ? c.hpCurrent : mx); let h = 0; if (m) for (let i = 0; i < +m[1]; i++) h += 1 + Math.floor(Math.random() * +m[2]); c.hpCurrent = Math.min(mx, was + h); if (c.hpCurrent > was) got.push((c.hpCurrent - was) + ' hit points healed'); }
     delete lg(c).active[id]; lg(c).done[id] = day(); if(st.contract)(lg(c).titles ||= {})[id]=q.title; helperLeaves(id);
     saveChar(c);
-    if (R.xp) { const result=awardXP(R.xp); got.push(awardLabel(R.xp,result) + ' experience'); }
+    if (R.xp) {
+      const award=personalMembers.length?shareXP(R.xp):{mine:R.xp,res:awardXP(R.xp)};
+      got.push(awardLabel(award.mine,award.res) + ' experience'+(personalMembers.length?' for '+c.characterName:''));
+    }
     const t = 'Quest done: ' + q.title + (got.length ? '. ' + got.join(', ') : '') + '.'; nar(q.thanks || 'Done.'); logl(ESC(t)); hud(); if (typeof draw === 'function') draw();
     return true;
   }

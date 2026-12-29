@@ -43,7 +43,7 @@ window.SceneEconomy=(()=>{
       if(localStorage.getItem(journal))throw Error('Unfinished save. Reload first.');
       const old=find(chars(),id);
       if(!old||old._payment!==CUR._payment||(+old._saved||0)>(+CUR._saved||0))throw Error('Character changed. Reload first.');
-      snapshot=JSON.parse(JSON.stringify([CUR,RET,withLoot?LOOT:null]));
+      snapshot=JSON.parse(JSON.stringify([CUR,RET,withLoot?LOOT:null,personalMembers.map(m=>m.ch)]));
       tx=work={keys:[j.ret,j.clock,j.foes,j.loot],pending:new Map(),messages:[],dirty:false};
       result=action();
       if(!work.dirty&&!work.pending.size)return result;
@@ -53,6 +53,7 @@ window.SceneEconomy=(()=>{
       CUR._payment=token;
       const outgoing=saveChar(CUR,true);
       if(!outgoing||find(outgoing,id)?._payment!==token)throw Error('Inventory could not be saved.');
+      personalRecords(outgoing);
       for(const [key,value] of work.pending){
         const before=read(key);
         if(before!==value)j.undo.push([key,before]);
@@ -64,7 +65,7 @@ window.SceneEconomy=(()=>{
       write(CHARS_KEY,JSON.stringify(outgoing));
     }catch(e){
       tx=null;
-      if(snapshot){reset(CUR,snapshot[0]);reset(RET,snapshot[1]);if(withLoot)reset(LOOT,snapshot[2]);}
+      if(snapshot){reset(CUR,snapshot[0]);reset(RET,snapshot[1]);personalMembers.forEach((m,i)=>reset(m.ch,snapshot[3][i]));if(withLoot)reset(LOOT,snapshot[2]);}
       try{if(armed)restore(j);}catch{toast('Payment recovery pending. Reload before continuing.');return false;}
       console.warn('Payment cancelled',e);
       toast('Not saved. '+e.message);hud();draw();return false;

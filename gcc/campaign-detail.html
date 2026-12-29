@@ -595,7 +595,7 @@ a.odd-new{border-style:dashed;align-items:center;justify-content:center;text-dec
 a.odd-new:hover{background:rgba(128,128,128,.08)}
 </style>
 <link rel="stylesheet" href="adnd-campaign-directory.css?v=192000">
-<link rel="stylesheet" href="odd-overview.css?v=1.1038.52">
+<link rel="stylesheet" href="odd-overview.css?v=1.1038.33">
 </head>
 <body>
 <div id="gcc-bar" class="gcc-bar"><div class="gcc-bar-in">
@@ -686,6 +686,7 @@ End of episode 1. Total xp = 71.' style="min-height:200px;font-family:var(--fm,m
 <script src="adnd-campaign-directory.js?v=192300"></script>
 <script src="adnd-campaign-actors.js?v=191900"></script>
 <script src="adnd-roster.js?v=191800"></script>
+<script src="adnd-personal-party.js"></script>
 <script src="adnd-party.js?v=192200"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=192100"></script>
@@ -1253,7 +1254,7 @@ async function render(){
   if(!camp&&!_roleResolved&&typeof GCCAuth!=='undefined'&&GCCAuth.getUser()){pageNote('Loading...');return}
   if(!camp){page.innerHTML=`<div class="not-found"><div class="not-found-title">Campaign Not Found</div><div>This campaign doesn't exist or has been deleted.</div><div style="margin-top:12px"><a href="index.html">← Back to Dashboard</a></div></div>`;document.title='Not Found — GCC';return}
   const pm_=_isPlayerMode;
-  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.52');
+  if(camp.system==='odd')oddOverview=await import('./odd-overview.mjs?v=1.1038.33');
   const cleaned=dedupeCampaignData(camp);
   if(!pm_){
     const refsChanged=reconcileCharRefs(camp);
@@ -1314,7 +1315,7 @@ async function render(){
   }
 
   const oddHtml=camp.system==='odd'?'<div id="fights-row"></div>':'';
-  const overviewHtml=`${oddHtml}${descHtml}<div class="details-grid">${dr('WORLD',camp.world)}${dr('GENRE',camp.genre)}${dr(gml.toUpperCase(),camp.gm)}${dr('PLAYERS',playersStr)}${dr('SCHEDULE',camp.schedule)}${dr('PLAY MODE',pm+(camp.vttLabel?' ('+camp.vttLabel+')':''))}${dr('XP METHOD',camp.xpMethod)}${dr('STARTED',camp.startDate?formatDate(camp.startDate):(camp.created?formatDate(camp.created):''))}${nextStr?`<div class="detail-row"><span class="detail-label">NEXT SESSION</span><span class="detail-value" style="color:var(--accent);font-weight:700">${ESC(nextStr)}</span></div>`:''}${dr('RULEBOOKS',camp.rulebooks)}${camp.houseRules?`<div class="detail-row detail-full"><span class="detail-label">HOUSE RULES</span><span class="detail-value">${ESC(camp.houseRules)}</span></div>`:''}</div>${rulesHtml}${buildToolsHtml(tools)}${battlesHdrHtml(tools)}<div class="battles-list" id="battles-row"><span class="battles-note">loading…</span></div>`;
+  const overviewHtml=`${oddHtml}${descHtml}<div class="details-grid">${dr('WORLD',camp.world)}${dr('GENRE',camp.genre)}${dr(gml.toUpperCase(),camp.gm)}${dr('PLAYERS',playersStr)}${dr('SCHEDULE',camp.schedule)}${dr('PLAY MODE',pm+(camp.vttLabel?' ('+camp.vttLabel+')':''))}${dr('XP METHOD',camp.xpMethod)}${dr('STARTED',camp.startDate?formatDate(camp.startDate):(camp.created?formatDate(camp.created):''))}${nextStr?`<div class="detail-row"><span class="detail-label">NEXT SESSION</span><span class="detail-value" style="color:var(--accent);font-weight:700">${ESC(nextStr)}</span></div>`:''}${dr('RULEBOOKS',camp.rulebooks)}${camp.houseRules?`<div class="detail-row detail-full"><span class="detail-label">HOUSE RULES</span><span class="detail-value">${ESC(camp.houseRules)}</span></div>`:''}</div>${rulesHtml}${camp.system==='add1e'?'<section class="tools-box" id="personal-party"></section>':''}${buildToolsHtml(tools)}${battlesHdrHtml(tools)}<div class="battles-list" id="battles-row"><span class="battles-note">loading…</span></div>`;
 
   // Party tab — helper to build a single entity card
   function buildEntityCard(resolved,ch,refKey,idx,camp,opts){
@@ -3114,6 +3115,68 @@ function battlesHdrHtml(tools){
   const note=_isPlayerMode?'<span class="bt-hint">Only battles you can join or watch are listed</span>':'<span class="bt-filters" id="battle-filters"></span>';
   return`<div class="sec-hdr bt-hdr"><div class="sec-title">BATTLES</div>${note}${nb}</div>`;
 }
+async function loadPersonalParty(){
+  const el=document.getElementById('personal-party'),user=GCCAuth.getUser(),camp=getCamp();
+  if(!el||!camp)return;
+  if(!user){el.textContent='Sign in to assemble a Hommlet party.';return;}
+  const uid=user.uid;
+  let players,gm;
+  try{
+    await ADNDParty.ready();
+    [players,gm]=await Promise.all([GCCInvite.getPlayers(campId,true),ADNDParty.isCampaignGM(campId)]);
+  }catch{el.textContent='Party roster unavailable. Reload to retry.';return}
+  if(!el.isConnected||GCCAuth.getUser()?.uid!==uid)return;
+  const sheets=()=>(GCC.load(GCC.KEYS.add1eChars)||[]).filter(c=>PersonalParty.eligible(c,camp,uid,gm,players));
+  const saved=()=>PersonalParty.read(campId,uid);
+  const name=c=>c.characterName||'Unnamed';
+  const town=c=>{
+    const loc=JSON.parse(localStorage.getItem('gcc-loc-'+campId+'-'+c._id)||localStorage.getItem('gcc-loc-none-'+c._id)||'null');
+    return loc?loc.kind==='scene'&&loc.scene==='hommlet':(localStorage.getItem('gcc-where-'+c._id)||'hommlet')==='hommlet';
+  };
+  const fit=c=>town(c)&&Number(c.hpCurrent==null||c.hpCurrent===''?c.hpMax:c.hpCurrent)>0;
+  function paint(edit=false){
+    const ids=saved(),all=sheets(),byId=new Map(all.map(c=>[String(c._id),c]));
+    const activeFight=ids.length&&localStorage.getItem('gcc-fight-'+ids[0]);
+    el.innerHTML='<h3>Your Hommlet party</h3>';
+    const button=(label,fn)=>{const b=document.createElement('button');b.className='tbtn';b.textContent=label;b.onclick=fn;el.append(b);return b};
+    const info=msg=>{const p=document.createElement('p');p.textContent=msg;el.append(p)};
+    if(!edit){
+      if(ids.length){
+        info(ids.map((id,i)=>{const c=byId.get(id);return c?name(c)+(i?'':' (leader)')+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP':'Unavailable PC'}).join('  /  '));
+        const b=button('Resume party',()=>{location.href='adnd-game.html?'+new URLSearchParams({campaign:campId,pc:ids[0],enter:'1',personal:'1'})});
+        b.disabled=!ids.every(id=>byId.has(id)&&town(byId.get(id)))||Number(byId.get(ids[0])?.hpCurrent??1)<=-10;
+      }
+      button(ids.length?'Manage party':'Assemble party',()=>paint(true)).disabled=!!activeFight;
+      if(activeFight)info('Resume the encounter before changing the party.');
+      return;
+    }
+    const choices=all.filter(fit);
+    info('Choose the PCs adventuring together in Hommlet on this device.');
+    if(!choices.length)info('No available PCs. Create or join with a campaign character first.');
+    const leader=document.createElement('select');leader.setAttribute('aria-label','Party leader');
+    const checked=new Map();
+    function refresh(){
+      const previous=leader.value||ids[0];leader.replaceChildren();
+      for(const [id,box] of checked)if(box.checked)leader.add(new Option(name(byId.get(id)),id));
+      if([...leader.options].some(o=>o.value===previous))leader.value=previous;
+    }
+    for(const c of choices){
+      const id=String(c._id),box=document.createElement('input'),label=document.createElement('label');
+      box.type='checkbox';box.checked=ids.includes(id);box.onchange=refresh;checked.set(id,box);
+      label.style.display='block';label.append(box,document.createTextNode(' '+name(c)+' · '+(c.characterClass||'PC')+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP'));el.append(label);
+    }
+    const label=document.createElement('label');label.append('Party leader ',leader);el.append(label);refresh();
+    button('Save party',()=>{
+      if(!leader.value){info('Choose at least one PC.');return;}
+      const next=[leader.value,...[...checked].filter(([id,b])=>id!==leader.value&&b.checked).map(([id])=>id)];
+      if(GCCAuth.getUser()?.uid!==uid||JSON.stringify(saved())!==JSON.stringify(ids)||next.some(id=>!sheets().some(c=>String(c._id)===id&&fit(c))||localStorage.getItem('gcc-fight-'+id))){info('The roster or encounter changed. Reopen the party editor.');return}
+      try{PersonalParty.save(campId,uid,next);paint()}catch{info('Could not save this party on the device. Try again.')}
+    });
+    button('Cancel',()=>paint());
+    button('Roll a new PC',()=>{location.href=newAdndPC()});
+  }
+  paint();
+}
 async function loadPlayCard(){
   const el=document.getElementById('play-card');if(!el)return;
   const user=GCCAuth?.getUser();
@@ -3433,7 +3496,7 @@ async function loadFights(){
 }
 // render() rebuilds the overview innerHTML, emptying #battles-row — repopulate
 // from cache after every render. Function-declaration binding is reassignable.
-{const _renderBase=render;render=async function(){await _renderBase.apply(this,arguments);renderBattlesRow();renderFightsRow();loadPlayCard()};}
+{const _renderBase=render;render=async function(){await _renderBase.apply(this,arguments);renderBattlesRow();renderFightsRow();loadPlayCard();loadPersonalParty()};}
 
 let _roleResolved=false,_roleBusy=false;
 function pageNote(title,bodyHtml){document.getElementById('page-content').innerHTML=`<div class="not-found"><div class="not-found-title">${ESC(title)}</div>${bodyHtml?`<div>${bodyHtml}</div>`:''}</div>`}

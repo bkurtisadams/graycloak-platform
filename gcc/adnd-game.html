@@ -581,7 +581,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-save.js?v=1103706"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=1103701"></script>
-<script src="adnd-economy.js?v=196400"></script>
+<script src="adnd-economy.js?v=personal1"></script>
 <script src="adnd-dungeon-rest.js?v=1103704"></script>
 <script src="adnd-road.js?v=1103703"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
@@ -597,6 +597,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-shared-dungeon.js?v=1103705"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
+<script src="adnd-personal-party.js"></script>
 <script src="adnd-party.js?v=192200"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
@@ -1844,7 +1845,7 @@ function followerCard(m){
   return {name:m.name||'',kind:m.kind,role:roleOf(m),move:mv==null?null:mv/10,hp:aHp(m),hpMax:aMax(m),wage};
 }
 function travelFollowers(){
-  return party().map(followerCard).concat((RET?.mounts||[]).filter(m=>ADNDMembership.mount(m,RET,CUR._id)).map(mountCard));
+  return party().filter(m=>!m.personalPC).map(followerCard).concat((RET?.mounts||[]).filter(m=>ADNDMembership.mount(m,RET,CUR._id)).map(mountCard));
 }
 function partyCardOf(c){
   const hp=(c.hpCurrent!==''&&c.hpCurrent!=null)?+c.hpCurrent:+(c.hpMax||0);
@@ -1966,6 +1967,7 @@ function ptyHex(){return SCENE_HEX[SC]||(CUR&&SCENE_HEX[whereOf(CUR)])||null;}
 function ptyOn(){return typeof ADNDParty!=='undefined'&&!!ADNDParty.me();}
 function ptyStop(){window.SharedDungeon?.stop();PTY.un.forEach(u=>{try{u();}catch(e){}});PTY.un=[];PTY.pid=null;PTY.party=null;PTY.cards={};PTY.log=[];FEED.party=[];}
 async function ptyCheck(){
+  if(personalLeader){ptyStop();PTY.inv=[];PTY.camp=null;return;}
   if(!CUR||!ptyOn()){ptyStop();PTY.inv=[];PTY.camp=null;return;}
   if(PTY.char!==CUR._id){ptyStop();PTY.inv=[];PTY.camp=null;PTY.char=CUR._id;}
   try{
@@ -2239,7 +2241,7 @@ function walkTo(tx,ty,then,allowed=null){
   };
   walking=GCCLifecycle.frame(step);return true;
 }
-function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);window.ADNDQuests?.visit();}
+function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);if(SC==='hommlet')savePartyPositions(p);window.ADNDQuests?.visit();}
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
@@ -2618,6 +2620,7 @@ function exitLabel(){
   return 'Leave town by the road';
 }
 function leaveTown(p){
+  if(personalLeader){toast('This party adventures in Hommlet. Use individual play to travel farther.');return;}
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(recovering()){recoveringWin();return;}
   if(inSettlement()){const why=handsWhy(CUR);if(why){if(window.leaveGearWin)leaveGearWin(p);else toast(why);return;}}
@@ -2659,6 +2662,7 @@ function leaveTown(p){
 }
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
 function toWorldMap(site,text){
+  if(personalLeader){toast('This party adventures in Hommlet. Use individual play to travel farther.');return;}
   if(recovering()){recoveringWin();return;}
   if(window.GCCLocalPilot?.open(site,text))return;
   separateMap(site,text);
@@ -2714,6 +2718,7 @@ function shortTermStayBehind(){
   nar(stay.map(m=>m.name).join(' and ')+(stay.length>1?' were':' was')+' hired for nearby work and won’t go so far. '+(stay.length>1?'They stay':(stay[0].sex==='female'?'She stays':'He stays'))+' behind in Hommlet.');
 }
 async function travelTo(sc,at,text,opt){
+  if(personalLeader&&sc!=='hommlet'){toast('This party adventures in Hommlet. Use individual play to travel farther.');return;}
   if(!opt?.rescue&&recovering()){recoveringWin();return false;}
   const prev=SC;
   function depart(){
@@ -3345,7 +3350,7 @@ function startCombat(g,pick,forced=false,lookout=false){
   const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(8)));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
   const observed=!resume&&!g.preset&&foes.some(f=>f===pick||personalSight(f));
   if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed&&(!observed||f!==pick&&!personalSight(f))));
-  if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id,camp:ADNDWhere.camp()});
+  if(SC!=='road')sj(fightKey(),{sc:SC,lv:LV||null,gid:g.id,camp:ADNDWhere.camp(),personal:personalMode()});
   const opener=pick&&sneaking&&DelveAwareness.concealed(pick,scoutProfile());
   const wary=foes.some(f=>f.gid===g.id&&DelveAwareness.state(f)!=='Unaware');
   const prepared=!!pick&&personalSight(pick)&&!g.preset;
@@ -4737,7 +4742,9 @@ function escaped(){
   CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
   {const r=payOvercome();if(r.failed)return retryReward(escaped);if(r.xp)nar('You earn '+awardLabel(r.mine,r.res)+' experience for the foes you overcame before breaking away.');}
   if(CB.allies.some(allyUp))nar('Your company gets clear with you.');
-  nar('You break away and catch your breath.');endCombat();CombatPrompt.result('Escaped','You broke away from the fight.');
+  nar('You break away and catch your breath.');endCombat();
+  if(personalMembers.length){placeParty();savePos();saveRet();}
+  CombatPrompt.result('Escaped','You broke away from the fight.');
 }
 function endCheck(){
   if(!CB)return true;if(curHp()<=0&&!CB.pcOut){if(pcFalls())return true;}
@@ -5100,6 +5107,67 @@ $('abar').addEventListener('click',e=>{
 const R9=window.ADNDRetinue;
 const retKey=c=>'gcc-retinue-'+c._id;
 let RET=null,TRAIL=[];
+// Hommlet uses the existing classed-ally combat adapter; sheets stay independent PCs.
+let personalMembers=[],personalLeader=null;
+const personalMode=()=>new URLSearchParams(location.search).get('personal')==='1';
+async function assemblePersonal(id){
+  const campId=ADNDWhere.camp(),uid=GCCAuth.getUser()?.uid;
+  if(!uid)throw Error('Sign in to resume this party.');
+  const ids=PersonalParty.read(campId,uid);
+  if(ids[0]!==String(id))throw Error('Reopen the party from the campaign overview.');
+  if(ids.some(k=>{
+    const fight=lj('gcc-fight-'+k);
+    return fight&&(k!==ids[0]||!fight.personal||fight.camp!==campId);
+  }))throw Error('Finish the individual encounter before resuming this party.');
+  await ADNDParty.ready();
+  const [players,gm,seats]=await Promise.all([GCCInvite.getPlayers(campId,true),ADNDParty.isCampaignGM(campId),Promise.all(ids.map(k=>ADNDParty.seatOf(campId,k)))]);
+  if(seats.some(Boolean))throw Error('A selected PC is already in a traveling party. Review the roster.');
+  const camp=campRecord()||{...await GCCInvite.getSharedData(campId),id:campId};
+  const sheets=ids.map(k=>allChars().find(c=>String(c._id)===k));
+  if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)||outdoors(c)||whereOf(c)!=='hommlet'))
+    throw Error('A party member is unavailable. Review the party on the campaign overview.');
+  personalLeader=id;
+  personalMembers=sheets.slice(1).map(raw=>{
+    const c=ActorInventory.view(raw),st=c.personalHommlet||{};
+    return defM({...st,id:String(c._id),personalPC:true,kind:'henchman',ch:c,name:c.characterName,hpMax:c.hpMax,
+      sex:c.sex,race:c.race,classes:String(c.characterClass||'fighter').toLowerCase().split('/').map(v=>v.trim().replace(/\s+/g,'-')),
+      dead:isDead(c),autoHench:false});
+  });
+  return ActorInventory.view(sheets[0]);
+}
+function personalRecords(list){
+  for(const m of personalMembers){
+    const i=list.findIndex(c=>String(c._id)===m.id),old=list[i];
+    if(!old||old._payment!==m.ch._payment||(+old._saved||0)>(+m.ch._saved||0))throw Error('Party sheet changed. Reload first.');
+    const state={};
+    for(const k of ['x','y','fallen','bound','carried','recoverUntil','ko','restStreak'])
+      if(m[k]!=null)state[k]=m[k];
+    m.ch.personalHommlet=state;
+    const record=ActorInventory.pack(m.ch,lj(retKey(m.ch))||{},old.actorInventories);
+    if(JSON.stringify(record)!==JSON.stringify(old)){
+      m.ch._saved=Date.now();list[i]={...record,_saved:m.ch._saved};
+    }
+  }
+  return list;
+}
+function savePartyPositions(leaderPosition){
+  for(const member of personalMembers){
+    const at=okPos(member)?{fx:member.x/100,fy:member.y/100,level:LV}:leaderPosition;
+    ADNDWhere.setScene(member.id,SC,at);
+    sj(posKey(member.ch,SC),at);
+    sj(clockKey(member.ch),getClock(CUR));
+  }
+}
+function savePersonal(){
+  if(!personalMembers.length||SceneEconomy.current)return;
+  const list=allChars(),before=JSON.stringify(list);
+  personalRecords(list);
+  const after=JSON.stringify(list);
+  if(after!==before){
+    GCC.save(CHARS_KEY,list);
+    if(localStorage.getItem(CHARS_KEY)!==after)throw Error('Could not save party sheets on this device.');
+  }
+}
 function loadRet(){
   RET=lj(retKey(CUR))||{};RET.members=RET.members||[];RET.recruit=RET.recruit||{last:null,pending:[],applicants:[]};RET.market=RET.market||{month:-1,list:[]};RET.mounts=RET.mounts||[];mountsFromGear();HOLD_REF.clear();ensureAbil();
   RET.line=false;
@@ -5107,16 +5175,17 @@ function loadRet(){
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
   holdSweep();
 }
-function saveRet(){if(CUR&&RET){if(SceneEconomy.stale(CUR))return;holdSweep();sj(retKey(CUR),RET);}if(!SceneEconomy.current)henchSoon();}
+function saveRet(){if(CUR&&RET){if(SceneEconomy.stale(CUR))return;holdSweep();savePersonal();sj(retKey(CUR),RET);}if(!SceneEconomy.current)henchSoon();}
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
 function defM(m){if(!Object.getOwnPropertyDescriptor(m,'M'))Object.defineProperty(m,'M',{value:{size:'M'},enumerable:false,configurable:true});return m;}
 const nowAbs=()=>absMin(getClock(CUR));
-function party(){return RET?RET.members.filter(m=>ADNDMembership.withPC(m,CUR?._id)):[];}
+function party(){return RET?RET.members.filter(m=>ADNDMembership.withPC(m,CUR?._id)).concat(personalLeader===CUR?._id?personalMembers:[]):[];}
 function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
 function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
 function setAHp(m,v){if(CB&&v<=0&&aHp(m)>0&&!invulnCo())m.downAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(CB&&aHp(m)!==v)CombatFeedback.solo(m,aHp(m)-v);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
+  if(m.personalPC)return 'PC · '+m.ch.characterClass+' '+m.ch.level;
   if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
   if(m.kind==='soldier')return R9.SOLDIERS[m.type].name;return R9.STANDARD[m.kind].name+(m.term==='short'?' (nearby only)':m.term==='long'?' (long journey)':'');
 }
@@ -5723,7 +5792,7 @@ function partyMoraleNow(){
   const ldr=(curHp()<=0||CB.pcOut)&&!CB.leaderChecked,cas=n===0&&frac>=.25||n===1&&frac>=.5;
   if(n>=2||!(ldr||cas))return;CB.pchecks=n+1;if(ldr)CB.leaderChecked=1;
   const now=nowAbs();
-  CB.allies.filter(a=>allyUp(a)&&!a.routing).forEach(a=>{
+  CB.allies.filter(a=>!a.personalPC&&allyUp(a)&&!a.routing).forEach(a=>{
     const L=R9.loyalty(CUR,a,now).score;if(L>100){sys(ESC(aFirst(a))+' is fanatically loyal and stands firm.');return;}
     const mods=moraleMods('party',lost,total).concat(curHp()<=0||CB.pcOut?[[25,'you have fallen']]:[]);
     const r=d(100),tot=r+mods.reduce((s,x)=>s+x[0],0),margin=tot-L,mt=mods.map(x=>sgn(x[0])+' '+x[1]).join('');
@@ -5776,7 +5845,8 @@ function restAllies(days){
   saveRet();fallenCheck();}
 
 // ── XP and treasure shares, wages ──
-function shareTotal(){return 4+party().reduce((s,m)=>s+R9.shareOf(m),0);}
+const memberShares=m=>m.personalPC?4:R9.shareOf(m);
+function shareTotal(){return 4+party().reduce((s,m)=>s+memberShares(m),0);}
 function awardXPTo(c,n){
   if(n<=0)return null;
   if(RULES&&typeof RULES.awardLegacyCharacterExperience==='function'){try{
@@ -5788,7 +5858,7 @@ function awardXPTo(c,n){
 function shareXP(xp){
   if(!party().length)return {mine:xp,res:awardXP(xp),notes:[]};
   const T=shareTotal(),mine=Math.floor(xp*4/T),notes=[];
-  party().forEach(m=>{const s=Math.floor(xp*R9.shareOf(m)/T);m.xp=(+m.xp||0)+s;if(m.kind==='henchman'&&s>0){const was=canTrain(m.ch);awardXPTo(m.ch,s);if(!was&&canTrain(m.ch))notes.push(m.name+' is ready to train for a new level.');}});
+  party().forEach(m=>{const s=Math.floor(xp*memberShares(m)/T);m.xp=(+m.xp||0)+s;if(m.kind==='henchman'&&s>0){const was=canTrain(m.ch);awardXPTo(m.ch,s);if(!was&&canTrain(m.ch))notes.push(m.name+' is ready to train for a new level.');}});
   saveRet();return {mine,res:awardXP(mine),notes,T};
 }
 function owedGp(){return party().reduce((s,m)=>s+(+m.owedSp||0),0)/10;}
@@ -5807,7 +5877,7 @@ function homeComing(v){
   party().forEach(m=>{let sp=0,why=[];
     if(days){if(m.kind==='torchbearer'||m.kind==='porter'){sp+=3*R9.STANDARD[m.kind].daily*days;why.push(days+' day'+(days>1?'s':'')+' at 3 sp');}
       else if(m.kind==='soldier'){const x=Math.ceil(2*R9.wageOf(m)/30*days);sp+=x;why.push('dungeon pay '+x+' sp');}}
-    const share=v>0?Math.floor(v*R9.shareOf(m)/T):0;if(share){sp+=share*10;why.push((R9.shareOf(m)===2?'half':'quarter')+' share '+share+' gp');}
+    const share=v>0?Math.floor(v*memberShares(m)/T):0;if(share){sp+=share*10;why.push((m.personalPC?'full':memberShares(m)===2?'half':'quarter')+' share '+share+' gp');}
     if(m.kind==='henchman'&&share>0){const was=canTrain(m.ch);awardXPTo(m.ch,share);if(!was&&canTrain(m.ch))rows.push(ESC(m.name)+' is ready to train.');}
     if(sp>0){const p=payMember(m,sp);paid+=p;rows.push(ESC(m.name)+': '+why.join(', ')+' — paid '+(Math.round(p*10)/10)+' gp'+(+m.owedSp?' <b class="foe">('+(m.owedSp/10)+' gp still owed)</b>':''));}
   });
@@ -5853,7 +5923,7 @@ function recruit(sel,rounds){
 }
 function makeOffer(app,gp,room){
   const kit=R9.kitFor(app.classes),total=gp+kit.cost;
-  if(party().filter(m=>m.kind==='henchman').length>=maxHench()){toast('Your Charisma allows no more henchmen.');return null;}
+  if(party().filter(m=>m.kind==='henchman'&&!m.personalPC).length>=maxHench()){toast('Your Charisma allows no more henchmen.');return null;}
   if(!ADNDPurse.canAffordGP(purse(CUR),total)){toast('The offer and their kit come to '+total+' gp.');return null;}
   const oc=R9.offerChance(CUR,app,gp,room),r=d(100),ok=r<=oc.chance;
   sys('Offer to '+ESC(app.ch.characterName)+': '+oc.parts.map(p=>p[0]+' '+(p[1]>=0?'+':'−')+Math.abs(p[1])+'%').join(', ')+' = '+oc.chance+'%. d100 <b>'+r+'</b> — '+(ok?'<b class="hit">accepted</b>':'<b class="foe">refused</b>')+'.');
@@ -6299,7 +6369,7 @@ function sellGear(key){
 const SMALL='style="font-size:12px;color:var(--tx3)"';
 function hireBody(){
   if(HIRE_VIEW&&HIRE_VIEW.offer){const app=RET.recruit.applicants.find(a=>a.id===HIRE_VIEW.offer);if(app)return offerBody(app);HIRE_VIEW=null;}
-  const now=nowAbs(),ms=party(),nh=ms.filter(m=>m.kind==='henchman').length,mx=maxHench(),town=inSettlement();
+  const now=nowAbs(),ms=party().filter(m=>!m.personalPC),nh=ms.filter(m=>m.kind==='henchman').length,mx=maxHench(),town=inSettlement();
   let h='';
   if(town)h+='<div class="cat">TORCHBEARERS AND PORTERS</div><div style="font-size:13px;color:var(--tx3);margin-bottom:4px">1 sp a day in the village (Table 2.2.1A). For a dungeon they want triple pay, 3 sp a day, and a quarter share of the treasure, settled when you get back to Hommlet. They go no deeper than the third level.</div>'+
     ['torchbearer','porter'].map(k=>'<div class="row"><span class="nm"><b>'+R9.STANDARD[k].name+'</b> <span '+SMALL+'>'+ESC(R9.STANDARD[k].blurb)+'</span></span><span class="pr">3 sp a day</span><button class="buy" data-hire="'+k+':short" title="Around here for a few days (Hommlet and the moathouse)">Nearby</button><button class="btn" data-hire="'+k+':long" title="A long journey: only 1 in 6 will agree">Journey</button><button class="btn" data-hire="'+k+':pay" title="A long journey with 3 days’ extra pay ('+3*R9.STANDARD[k].daily+' sp now): 1 in 2 agree">Journey +3 days</button></div>').join('')+
@@ -7009,7 +7079,16 @@ function roadComplete(id){
 async function enterWorld(id){
   if(window.GCCLocalPilot?.active||blockDeadEntry(id))return;
   if(CUR&&String(CUR._id)!==String(id)){ptyStop();stopCompany();clearTimeout(PCARD.timer)}
-  const c=playable().find(x=>String(x._id)===String(id));if(!c){renderLobby();return;}
+  const savedParty=PersonalParty.read(ADNDWhere.camp(),GCCAuth.getUser()?.uid);
+  const encounter=savedParty.length&&lj('gcc-fight-'+savedParty[0]);
+  if(!personalMode()&&encounter?.personal&&savedParty.includes(String(id))){
+    location.href=ADNDWhere.link('adnd-game.html?enter=1&personal=1',savedParty[0]);return;
+  }
+  let c;
+  if(personalMode()){
+    try{c=await assemblePersonal(id)}catch(e){show('lobby');renderLobby();toast(e.message);return}
+  }else{personalMembers=[];personalLeader=null;c=playable().find(x=>String(x._id)===String(id));}
+  if(!c){renderLobby();return;}
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   if(outdoors(c)){
@@ -7027,7 +7106,7 @@ async function enterWorld(id){
     location.href=ADNDWhere.link('greyhawk-map.html',c._id);return;
   }
   CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
-  history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1',c._id));
+  history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1'+(personalMode()?'&personal=1':''),c._id));
   CB=null;
   if(window.ADNDDungeon){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);toast('Could not read the dungeon save. Entry stopped to protect your position.');return false;}}
   if(CUR!==c)return;
@@ -8674,6 +8753,11 @@ function bootEnter(){
     openPlayerCreator();return;
   }
   const act=ADNDWhere.pc;
+  if(q.get('personal')==='1'&&act){
+    if(!GCCAuth.getUser()){show('lobby');toast('Sign in to resume your Hommlet party.');}
+    if(!GCCAuth.getUser())await new Promise(resolve=>GCCAuth.onAuthChange(u=>{if(u)resolve()}));
+    await enterWorld(act);return;
+  }
   if(act&&(q.get('road')||q.get('enter'))&&blockDeadEntry(act))return;
   if(q.get('road')&&act){
     BOOT_ENTER=act;BOOT_ROAD=true;
@@ -8690,7 +8774,7 @@ try{checkJoined();}catch(e){}
 if(typeof GCCAuth!=='undefined'&&GCCAuth.onAuthChange)GCCAuth.onAuthChange(()=>{JOIN_FOR=null;CAMP_MEMBER=null;CAMP_PENDING=null;CAMP_DECLINED=null;CAMP_GM=null;CAMP_GM_FOR=null;checkJoined();if($('lobby').classList.contains('on')){if(!bootEnter())renderLobby();}});
 </script>
 <script src="adnd-create.js?v=1102701"></script>
-<script src="adnd-quests.js?v=199700"></script>
+<script src="adnd-quests.js?v=personal1"></script>
 <script src="adnd-charwin.js?v=1103704"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
