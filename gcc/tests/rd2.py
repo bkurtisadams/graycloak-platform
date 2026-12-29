@@ -43,6 +43,11 @@ with sync_playwright() as pw:
  gm.get_by_text('Enter',exact=True).click(timeout=8000)
  gm.wait_for_function("SC==='dungeon'",timeout=8000)
  assert gm.evaluate("SCENES.dungeon.name")=='Old Barrow'
+ gm.evaluate("""()=>{
+   const r=CampaignDungeons.active.renewal.L1,p=DungeonFactions.player();
+   p.accept('Copper Claw');p.release();p.accept('Red Spear');p.mediate('Copper Claw','Red Spear');
+   CampaignDungeons.savePolitics();
+ }""")
  faction_state=gm.evaluate('CampaignDungeons.active.renewal.L1.factions')
  print('GM created named site')
  player=client('player')
@@ -73,6 +78,12 @@ with sync_playwright() as pw:
  player.get_by_text('Enter',exact=True).click(timeout=5000)
  player.wait_for_function("SC==='dungeon'",timeout=5000)
  assert player.evaluate('CampaignDungeons.active.renewal.L1.factions')==faction_state
+ assert player.evaluate("""()=>{
+   const r=CampaignDungeons.active.renewal.L1,p=DungeonFactions.player();
+   return DungeonFactions.treaty(r,'Copper Claw','Red Spear').kind==='alliance'&&
+     p.rep('Red Spear')===0&&!p.safe('Red Spear')&&!p.known().length;
+ }""")
+ print('PASS RD7 second account sees treaties and has independent standing')
  assert player.evaluate("""()=>{
  const get=base=>ADNDDungeon.readRecord(ADNDDungeon.recordKey('gcc-'+base+'-test'));
  return get('foes-dungeon')['L1-r3'][0].dead && get('doors-dungeon-L1')['4']===false &&

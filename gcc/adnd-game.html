@@ -582,15 +582,15 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=rd2"></script>
-<script src="adnd-dungeon-rest.js?v=rd5"></script>
+<script src="adnd-dungeon-rest.js?v=rd7"></script>
 <script src="adnd-road.js?v=partytravel1"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=rd5"></script>
-<script src="adnd-dungeon-factions.js?v=rd6"></script>
-<script src="adnd-campaign-dungeons.js?v=rd6"></script>
+<script src="adnd-dungeon-factions.js?v=rd7"></script>
+<script src="adnd-campaign-dungeons.js?v=rd7"></script>
 <script src="adnd-dungeon.js?v=rd6"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
@@ -2900,7 +2900,7 @@ function openingBlock(f,w){
   if(!w.ranged)return 'Ready a missile weapon to shoot.';
   if(!ammoItem(w.ammo))return 'Out of '+(AMMO_WORD[w.ammo]||'ammunition')+'.';
   if(!inRange(w.range,f,ME0))return 'Out of range · maximum '+5*rangeInc(w.range)+' ft.';
-  if(!CB&&FOES.some(t=>active(t)&&canSee(t.x,t.y)&&canReach(t,ME0)))return 'In melee · start combat instead.';
+  if(!CB&&FOES.some(t=>active(t)&&!DungeonFactions.peaceful(grp(t.gid))&&canSee(t.x,t.y)&&canReach(t,ME0)))return 'In melee · start combat instead.';
   const blocker=shotBlocked(ME0,f);
   return blocker?whoText(blocker)+' blocks your shot.':'';
 }
@@ -2908,6 +2908,7 @@ function sightValid(f){return !CB&&FOES.includes(f)&&active(f)&&grp(f.gid)&&canS
 function inspectFoe(f){
   if(!sightValid(f))return;
   stopDungeonWalk();GCCLifecycle.cancel(walking);path=[];TGT_PICK=false;TGTID=null;SELID='pc';
+  DungeonFactions.contact(grp(f.gid));
   sighted=f;selBar();draw();showSighting();
 }
 function showSighting(){
@@ -2922,7 +2923,9 @@ function showSighting(){
     return (!item||(!item._nocarry&&!awayOf(CUR,item)&&(item.qty??1)>0))&&curWeapon(i).ranged;
   });
   const details=w.name+(w.ranged?' · '+ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'available'):'');
+  const banner=DungeonFactions.banner(grp(f.gid)),standing=banner&&DungeonFactions.player();
   const html='<strong>'+ESC(f.name)+' · '+Math.round(ftApart(ME0,f))+' ft</strong> · '+ESC(reaction)+
+    (standing?'<div>'+ESC(banner+' · '+standing.terms(banner)+' · '+standing.rep(banner))+' <button data-do="parley" '+(!personalSight(f)||ftApart(ME0,f)>60?'disabled':'')+'>Parley</button></div>':'')+
     (sneaking?'<small>Sneaking · '+ESC(sneakOdds())+'</small>':'')+
     '<div>'+ESC(firstName()+' · '+details)+'</div><div>'+ESC(why||'Clear shot · '+hitPreview(th,th.mod))+'</div>'+
     '<small>Choose Shoot to prepare a shot. Surprise and initiative decide who acts first. '+(meet?'See encounter options below.':'Click open ground to approach.')+'</small>'+
@@ -2934,6 +2937,7 @@ function showSighting(){
   box.onclick=e=>{
     const k=e.target.dataset.do;if(!k)return;
     if(k==='clear'||!sightValid(f)){clearSighting();draw();return;}
+    if(k==='parley')return DungeonFactions.journal(f);
     if(k==='ready'){setWield(ready);showSighting();return;}
     if(!personalSight(f)||k==='shoot'&&openingBlock(f,curWeapon()))return showSighting();
     if(SC==='road'&&window.ROAD&&!ROAD.P.done)return ADNDRoad.engageMarked();
@@ -2944,7 +2948,7 @@ function noticedBy(activity=''){
   if(CB||!FOES.length||SC==='road')return null;
   const lit=litAt(tok.x,tok.y),seen=new Set(),moving=activity==='Walk';
   const noise=activity==='Door'?30:activity==='Search'?20:0;
-  const nearby=FOES.filter(f=>active(f)&&inLOS(f.x,f.y)).sort((a,b)=>dist(a,tok)-dist(b,tok));
+  const nearby=FOES.filter(f=>active(f)&&!DungeonFactions.peaceful(grp(f.gid))&&inLOS(f.x,f.y)).sort((a,b)=>dist(a,tok)-dist(b,tok));
   let stop=false;
   for(const f of nearby){
     const g=grp(f.gid),dd=dist(f,tok);
@@ -3396,6 +3400,10 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
     toast('Choose Fight on the encounter card to attack.');return;
   }
   if(!CB&&!forced&&!(g?._resume)&&recovering()){recoveringWin();return;}
+  if(!CB&&!g._resume&&DungeonFactions.peaceful(g)){
+    if(forced||!window.confirm('Attack '+g.faction.key+'? This ends your agreement and drops reputation with them to −6.'))return;
+    DungeonFactions.player().betray(g.faction.key);CampaignDungeons.savePolitics();
+  }
   if(CB)return;clearSighting();stopDungeonWalk();const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
   const canCome=f=>{if(inLOS(f.x,f.y))return true;
@@ -3405,7 +3413,8 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   // Organized allies may answer from 60 feet. Other factions protect
   // their immediate vicinity rather than automatically reinforcing rivals.
   const assist=f=>!g.faction?8:DungeonFactions.allied(g,grp(f.gid))?12:4;
-  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):inLOS(f.x,f.y)&&dist(f,ME())<=sq5(assist(f))));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
+  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):!DungeonFactions.peaceful(grp(f.gid))&&!DungeonFactions.truce(g,grp(f.gid))&&inLOS(f.x,f.y)&&dist(f,ME())<=sq5(assist(f))));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
+  DungeonFactions.contact(g);
   const observed=!resume&&!g.preset&&foes.some(f=>f===pick||personalSight(f));
   if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed&&(!observed||f!==pick&&!personalSight(f))));
   if(SC!=='road')sj(fightKey(),{sc:SC,site:SC==='dungeon'?ADNDDungeon.on?.site:null,lv:LV||null,gid:g.id,camp:ADNDWhere.camp(),personal:personalMode()});
@@ -3672,12 +3681,13 @@ function declWin(){
     <button class="dcl-r" data-fold aria-label="${CB.foldPlans?'Restore':'Minimize'} declarations">${CB.foldPlans?'+':'−'}</button></header>
     <div class="dc-body">${warning?'<div class="dc-line" role="status">'+ESC(warning)+'</div>':''}${rows}${own.map((a,i)=>`<div class="dc-line dc-auto"><b>${ESC(aFirst(a))}</b> Auto · ${allyPlanText(a)||'Waiting'}
       ${a.kind==='henchman'&&allyFights(a)&&!declOf(a)?`<button class="dcl-r" data-manual="${i}" title="Give orders this round only">Edit</button>`:''}</div>`).join('')}</div>
-    <footer>${foePlansBanner()}<button id="decl-go" data-commit aria-keyshortcuts="Space" title="Lock declarations and roll initiative">Commit Actions · Space</button></footer>`;
+    <footer>${foePlansBanner()}${DungeonFactions.canTalk()?'<button class="dcl-r" id="dg-talk">Parley · 2 weeks’ passage</button>':''}<button id="decl-go"  data-commit aria-keyshortcuts="Space" title="Lock declarations and roll initiative">Commit Actions · Space</button></footer>`;
   el.querySelector('.dc-body').scrollTop=scroll;
   el.querySelectorAll('.dc-target button + span').forEach(hint=>{
     const button=hint.previousElementSibling;
     button.title=button.title||hint.textContent;hint.remove();
   });
+  if($('dg-talk'))$('dg-talk').onclick=DungeonFactions.talk;
   $('decl-go').onclick=()=>{if(CB?.phase==='declare'&&!CB.aim)declDone()};
   el.querySelectorAll('[data-expand]').forEach(b=>b.onclick=()=>{
     const w=W(b.dataset.expand),set=CB.openPlans??=new Set();
@@ -3852,7 +3862,7 @@ function pcHold(){
 }
 function newRound(){
   if(!CB||endCheck())return;
-  FOES.forEach(f=>{if(active(f)&&!CB.foes.includes(f)&&(f.gid===CB.group.id||(DungeonFactions.allied(CB.group,grp(f.gid))&&dist(f,tok)<=sq5(12)))&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
+  FOES.forEach(f=>{if(active(f)&&!DungeonFactions.peaceful(grp(f.gid))&&!CB.foes.includes(f)&&(f.gid===CB.group.id||(DungeonFactions.allied(CB.group,grp(f.gid))&&dist(f,tok)<=sq5(12)))&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();CombatPrompt.result('Fight ended','Foes are out of sight.');return;}
   CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}(CB.zones||[]).forEach(z=>cloudRound(z));webRound();foeFxTick();
   bleedRound();if(endCheck())return;
@@ -4811,8 +4821,10 @@ function endCheck(){
   if(CB.foes.some(fighting)){if(CB.pcOut&&!CB.allies.some(allyFights)){pcDown();return true;}return false;}   // routed foes are still on the field until they get away
   if(owedStrikes().length)return false;                                                                    // a tied segment is fought out first
   // XP for every foe overcome — slain, surrendered or driven off (PG 1.5.6), shared with your company (4/2/1)
+  const defeated=CB.foes.filter(f=>!f.xpPaid&&(f.dead||f.surrendered||f.fled));
   const r=payOvercome(),nd=CB.foes.filter(f=>f.dead).length,nf=CB.foes.filter(f=>f.fled).length,ns=CB.foes.filter(f=>f.surrendered).length;
   if(r.failed)return retryReward(endCheck);
+  if(defeated.length)DungeonFactions.victory(defeated);
   card('<div><b class="hit">Victory</b> — '+[nd?nd+' slain':'',ns?ns+' surrendered':'',nf?nf+' driven off':''].filter(Boolean).join(', ')+'.</div><div class="d">Experience: <b>'+r.xp+'</b>'+(r.T?' · your four shares of '+r.T+': <b>'+r.mine+'</b>':'')+(r.res?.bonusAward?' · +'+r.res.bonusAward+' prime requisite = '+r.res.creditedAward+' XP':'')+(r.res?.components?.length>1?' (split between your classes)':'')+' · total '+xpTotal(CUR).toLocaleString()+(xpNext(CUR)?' / '+xpNext(CUR).toLocaleString():'')+'</div>'+(r.notes||[]).map(t=>'<div class="d hit">'+ESC(t)+'</div>').join(''));
   {const n=gatherThrown();if(n){saveChar(CUR);saveRet();nar('The '+(n>1?n+' weapons':'weapon')+' thrown in the fight '+(n>1?'are':'is')+' gathered up.');}}
   if(CB.pcOut){pcDown('company');return true;}
@@ -8564,6 +8576,10 @@ function selBar(){
     row.insertAdjacentHTML('beforeend','<button type="button" id="sneak" class="sb'+(sneaking?' on':'')+'" aria-pressed="'+sneaking+'">'+(sneaking?'Sneaking · ½ speed':'Sneak')+'</button>');
     $('sneak').title='Half speed · '+sneakOdds()+' · Click to change pace';
     $('sneak').onclick=changePace;
+  }
+  if(pc&&DungeonFactions.player()){
+    row.insertAdjacentHTML('beforeend','<button id="dg-reputation" class="sb">Factions</button>');
+    $('dg-reputation').onclick=()=>DungeonFactions.journal();
   }
   $('sel-chip').onclick=$('sel-sheet').onclick=()=>sheetFor(SELID);
   $('sel-tgt').onclick=()=>{TGT_PICK=!TGT_PICK;selBar();};

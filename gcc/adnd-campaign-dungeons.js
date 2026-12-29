@@ -361,5 +361,9 @@ window.CampaignDungeons = (() => {
       document.getElementById('dg-summary').parentNode.after(createBox);
     }catch(e){status.textContent=message(e);}
   }
-  return {prepareDeparture,populate,menu,create,open,close,key,record,flush,prefix,context,message,get active(){return active;}};
+  function savePolitics(){
+    check(active);
+    stage(active,LV);
+  }
+  return {savePolitics,prepareDeparture,populate,menu,create,open,close,key,record,flush,prefix,context,message,get active(){return active;}};
 })();

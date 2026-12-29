@@ -236,6 +236,64 @@ with sync_playwright() as pw:
         else:
             assert first_record==record
     print('PASS RD6 four-PC border war, wounded garrison, GM reports and Firestore reload')
+    page.evaluate('leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      window.treatySite=await CampaignDungeons.create('Treaty Hall','war0','crypt',15,2);
+      await ADNDDungeon.enterSite(treatySite);
+      window.envoy=()=>FOES.find(f=>f.gid==='L1-r4');
+      window.greet=()=>{
+        const f=envoy();f.x=tok.x;f.y=tok.y;
+        inspectFoe(f);
+      };
+      greet();
+    }""")
+    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
+    page.locator('#dg-accept').click(timeout=3500)
+    assert 'Passage' in page.evaluate('win.innerText')
+    page.evaluate("""()=>{
+      closeWin();
+      startCombat(grp(envoy().gid),null,true);
+      if(CB||noticedBy('Walk')?.id===envoy().gid)throw Error('Passage ignored');
+      const foe=FOES.find(f=>f.gid==='L1-r3');
+      foe.x=tok.x;foe.y=tok.y;
+      const group=grp(foe.gid);
+      group._resume=true;
+      startCombat(group);
+      if(!CB||CB.foes.some(f=>f.gid===envoy().gid))throw Error('Protected group joined');
+      for(const t of CB.foes){t.dead=true;t.hp=0;}
+      endCheck();
+      if(DungeonFactions.player().rep('Copper Claw')!==3)throw Error('Rival standing');
+      greet();
+    }""")
+    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
+    page.locator('#dg-accept').click(timeout=3500)
+    assert 'Sworn ally' in page.evaluate('win.innerText')
+    page.evaluate('closeWin();leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate('ADNDDungeon.enterSite(treatySite)')
+    page.locator('#dg-reputation').click(timeout=3500)
+    assert 'Sworn ally' in page.evaluate('win.innerText')
+    page.evaluate("closeWin();startCombat(grp(envoy().gid),envoy())")
+    assert page.evaluate("!CB&&DungeonFactions.peaceful(grp(envoy().gid))")
+    page.once('dialog',lambda d:d.accept())
+    page.evaluate("startCombat(grp(envoy().gid),envoy())")
+    assert page.evaluate("!!CB&&!DungeonFactions.peaceful(grp(envoy().gid))&&DungeonFactions.player().rep('Copper Claw')===-6")
+    page.evaluate("endCombat()")
+    print('PASS RD7 four-PC parley, protected combat, rival reputation, sworn alliance, reload and betrayal')
+    page.evaluate('leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      const id=await CampaignDungeons.create('Parley','war0','crypt',15,2);
+      await ADNDDungeon.enterSite(id);
+      const f=envoy();
+      f.x=tok.x;f.y=tok.y;
+      const random=Math.random;
+      try{Math.random=()=>.75;startCombat(grp(f.gid),null,true);}finally{Math.random=random;}
+    }""")
+    page.locator('#dg-talk').click(timeout=4000)
+    assert page.evaluate("!CB && DungeonFactions.player().safe('Copper Claw') && party().length===3")
+    print('PASS RD7 first-round parley ends combat for all four PCs')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

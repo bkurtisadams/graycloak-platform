@@ -39,7 +39,7 @@ window.DungeonRest=(()=>{
     if(!here()||CB||!segCache)return null;
     const listeners=new Map();
     for(const f of FOES){
-      if(!active(f)||f.hp<=0||dist(f,tok)>sq5(feet/5))continue;
+      if(!active(f)||window.DungeonFactions?.peaceful(grp(f.gid))||f.hp<=0||dist(f,tok)>sq5(feet/5))continue;
       listeners.set(ci(f.x)+','+ci(f.y),f.gid);
     }
     if(!listeners.size)return null;
@@ -76,7 +76,7 @@ window.DungeonRest=(()=>{
     }
     return nodes;
   }
-  const mobile=f=>active(f)&&f.hp>0&&!f.actorId&&!helpless(f)&&f.M.move!==0;
+  const mobile=f=>active(f)&&!window.DungeonFactions?.peaceful(grp(f.gid))&&f.hp>0&&!f.actorId&&!helpless(f)&&f.M.move!==0;
   function residents(map,exclude){
     return FOES.filter(f=>mobile(f)&&map.has(where(f))&&!exclude?.has(f.gid)&&grp(f.gid))
       .sort((a,b)=>map.get(where(a)).steps-map.get(where(b)).steps);

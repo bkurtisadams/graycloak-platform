@@ -20,6 +20,208 @@ window.DungeonFactions=(()=>{
     const name=ADNDBestiary.get(kind)?.name||kind;
     return {key:kind,name,folk:'Independent',organized:false};
   }
+  // RD7. Treaty terms belong to the floor. A player's standing follows
+  // their campaign account across character changes and party leadership.
+  function registry(r){
+    return r.factions.diplomacy??={pacts:[],history:[],players:[]};
+  }
+  const pair=(t,a,b)=>t.a===a&&t.b===b||t.a===b&&t.b===a;
+  function treaty(r,a,b){
+    if(!r||!a||!b)return null;
+    return registry(r).pacts.find(t=>pair(t,a,b)&&t.until>r.serial)||null;
+  }
+  function sign(r,a,b,kind,reason){
+    const d=registry(r);
+    d.pacts=d.pacts.filter(t=>!pair(t,a,b));
+    if(kind!=='rival')d.pacts.push({a,b,kind,until:r.serial+(kind==='alliance'?8:3)});
+    d.history.unshift({week:r.serial,a,b,kind,reason});
+    d.history.length=Math.min(8,d.history.length);
+  }
+  function negotiate(r,keys,random){
+    const d=registry(r);
+    for(const t of [...d.pacts])if(t.until<=r.serial)sign(r,t.a,t.b,'rival','Term ended');
+    for(const p of d.players){
+      if(p.sponsor&&p.until!==null&&p.until<=r.serial){
+        changeRep(r,p,p.sponsor,1,'Passage honored');
+        p.sponsor=null;
+      }
+      if(r.serial%4===0)for(const k in p.rep)if(p.rep[k]<0)changeRep(r,p,k,1,'Time passed');
+    }
+    const wars=r.factions.wars.filter(w=>r.serial-w.week<=8);
+    const enemies=k=>new Set(wars.filter(w=>w.attacker===k||w.defender===k)
+      .map(w=>w.attacker===k?w.defender:w.attacker));
+    const offers=[];
+    for(const a of keys)for(const b of keys){
+      if(a>=b||treaty(r,a,b))continue;
+      const shared=[...enemies(a)].some(k=>keys.includes(k)&&enemies(b).has(k));
+      const fights=wars.filter(w=>[w.attacker,w.defender].includes(a)&&[w.attacker,w.defender].includes(b));
+      if(shared&&!fights.length)offers.push([a,b,'alliance','Common enemy']);
+      else if(fights.length>=2)offers.push([a,b,'truce','War weariness']);
+    }
+    if(offers.length&&random()<1/3)sign(r,...offers[Math.floor(random()*offers.length)]);
+  }
+  function changeRep(r,p,k,n,reason){
+    const old=p.rep[k]||0;
+    p.rep[k]=Math.max(-6,Math.min(6,old+n));
+    if(old===p.rep[k])return;
+    const log=p.log??=[];
+    log.unshift({week:r.serial,k,reason,delta:p.rep[k]-old});
+    log.length=Math.min(log.length,6);
+  }
+  function standing(r,uid){
+    const d=registry(r);
+    let p=d.players.find(p=>p.uid===uid);
+    const save=()=>{if(!p){p={uid,rep:{},met:[],greeted:[],blocked:{}};d.players.push(p);}return p;};
+    const rep=k=>p?.rep[k]||0;
+    const adjust=(k,n,why)=>changeRep(r,save(),k,n,why);
+    const meet=k=>{if(!save().met.includes(k))p.met.push(k);};
+    const sponsor=()=>p?.sponsor&&(p.until>r.serial||p.until===null)?p.sponsor:null;
+    const safe=k=>!!(k&&sponsor()&&rep(k)>=0&&(k===sponsor()||
+      (p.until===null&&treaty(r,sponsor(),k)?.kind==='alliance')));
+    function terms(k){
+      if(rep(k)<0)return 'Hostile';
+      if(sponsor()===k)return p.until===null?'Sworn ally':'Passage · '+(p.until-r.serial)+' weeks left';
+      if(safe(k))return 'Allied passage';
+      return rep(k)>=3?'Trusted':rep(k)>0?'Friendly':'Neutral';
+    }
+    function offer(k){
+      if(!k||rep(k)<0||p?.blocked[k]>r.serial)return '';
+      if(sponsor())return sponsor()===k&&p.until!==null&&rep(k)>=3?'Swear alliance':'';
+      return 'Ask for passage';
+    }
+    function accept(k){
+      if(!offer(k))return false;
+      meet(k);
+      if(!p.greeted.includes(k)){p.greeted.push(k);adjust(k,1,'First agreement');}
+      p.until=sponsor()===k?null:r.serial+2;
+      p.sponsor=k;
+      return true;
+    }
+    function release(){
+      const k=sponsor();
+      if(k){p.blocked[k]=r.serial+2;p.sponsor=null;}
+    }
+    function betray(k){
+      if(!safe(k))return;
+      const s=sponsor();
+      release();meet(k);
+      adjust(k,-12,'Betrayal');p.blocked[k]=r.serial+2;
+      if(s!==k)adjust(s,-3,'Attacked an ally');
+    }
+    function victory(keys,rivals){
+      const change=new Map();
+      for(const k of new Set(keys)){
+        meet(k);change.set(k,-2);
+        for(const other of p.met){
+          if(keys.includes(other))continue;
+          const pact=treaty(r,k,other);
+          if(pact?.kind==='alliance')change.set(other,-1);
+          else if(!pact&&rivals(k,other)&&!change.has(other))change.set(other,2);
+        }
+      }
+      for(const [k,n] of change)adjust(k,n,n>0?'Rival defeated':n===-1?'Ally defeated':'Defeated in battle');
+      if(sponsor()&&rep(sponsor())<0)release();
+      return [...change.keys()].map(k=>k+' '+rep(k)).join(' · ');
+    }
+    function mediate(a,b){
+      if(a===b||rep(a)<1||rep(b)<1||treaty(r,a,b)||!p?.met.includes(a)||!p.met.includes(b))return false;
+      sign(r,a,b,'alliance','Player mediation');
+      return true;
+    }
+    return {meet,rep,safe,sponsor,terms,offer,accept,release,betray,victory,mediate,history:()=>p?.log||[],known:()=>p?.met||[]};
+  }
+  function floor(){
+    return typeof SC!=='undefined'&&SC==='dungeon'&&window.CampaignDungeons?.active?.renewal[LV];
+  }
+  function player(){
+    const r=floor();
+    return r?.factions?standing(r,CampaignDungeons.active.uid):null;
+  }
+  const banner=g=>g?.faction?.organized?g.faction.key:null;
+  const peaceful=g=>!!(banner(g)&&player()?.safe(banner(g)));
+  function truce(a,b){
+    return treaty(floor(),banner(a),banner(b))?.kind==='truce';
+  }
+  function rivals(a,b){
+    const r=floor();
+    if(r.factions.wars.some(w=>[w.attacker,w.defender].includes(a)&&[w.attacker,w.defender].includes(b)))return true;
+    const L=ADNDDungeon.levels[Number(LV.slice(1))];
+    const {residents}=census(ENC.groups,FOES,LV);
+    return L.rooms.some(({p})=>p.faction?.key===a&&p.neighbors?.some(id=>residents.get(id)?.key===b));
+  }
+  function victory(foes){
+    const keys=foes.map(f=>banner(grp(f.gid))).filter(Boolean);
+    if(!keys.length||!player())return;
+    const result=player().victory(keys,rivals);
+    CampaignDungeons.savePolitics();
+    logl(ESC('Reputation · '+result));
+  }
+  function diplomacyPanel(){
+    const r=floor();
+    if(!r)return '';
+    const d=registry(r);
+    return '<div class="cat" id="dg-treaties">Diplomacy · '+d.pacts.length+' active</div>'+
+      d.pacts.map(t=>'<div>'+ESC(t.a+' & '+t.b+' · '+t.kind+' · '+(t.until-r.serial)+' weeks left')+'</div>').join('')+
+      d.history.slice(0,4).map(t=>'<div><small>'+ESC('Week '+t.week+' · '+t.a+' & '+t.b+' · '+t.kind+' · '+t.reason)+'</small></div>').join('');
+  }
+  function contact(g){
+    const k=banner(g),p=player();
+    if(k&&p&&!p.known().includes(k)){p.meet(k);CampaignDungeons.savePolitics();}
+  }
+  function journal(f){
+    const p=player(),r=floor();
+    if(!p||CB)return;
+    stopDungeonWalk();path=[];
+    const k=f&&sightValid(f)&&personalSight(f)&&ftApart(ME0,f)<=60?banner(grp(f.gid)):null;
+    if(k){p.meet(k);CampaignDungeons.savePolitics();}
+    clearSighting();
+    const known=p.known(),off=k&&p.offer(k);
+    const choices=known.filter(b=>k&&b!==k&&p.rep(k)>0&&p.rep(b)>0&&!treaty(r,k,b)&&
+      FOES.some(t=>active(t)&&banner(grp(t.gid))===b));
+    const sponsor=p.sponsor();
+    const rows=known.map(b=>{
+      const friends=known.filter(c=>treaty(r,b,c)).map(c=>c+' · '+treaty(r,b,c).kind);
+      return '<div class="row"><span class="nm"><b>'+ESC(b)+'</b> · '+ESC(p.terms(b))+
+        (friends.length?'<br><small>'+ESC(friends.join(', '))+'</small>':'')+'</span><b>'+(p.rep(b)>0?'+':'')+p.rep(b)+'</b></div>';
+    }).join('');
+    const log=p.history().map(e=>'<div><small>'+ESC('Week '+e.week+' · '+e.k+' '+(e.delta>0?'+':'')+e.delta+' · '+e.reason)+'</small></div>').join('');
+    const body=(k?'<div class="cat">Parley · '+ESC(k)+'</div>'+
+      (off?'<button class="buy" id="dg-accept">'+off+'</button>':
+      '<div>'+ESC(p.rep(k)<0?'They refuse to negotiate.':sponsor?'Your agreement with '+sponsor+' is in force.':'They will not renew passage yet.')+'</div>')+
+      choices.map((b,i)=>'<div class="row"><span class="nm">'+ESC(k+' & '+b)+'</span><button class="buy" data-mediate="'+i+'">Broker alliance · 8 weeks</button></div>').join(''):'')+
+      '<div class="cat">Your reputation · '+ESC(LV)+'</div>'+(rows||'<p>No banners encountered yet.</p>')+
+      (sponsor?'<button class="btn" id="dg-release">Renounce '+ESC(sponsor)+' · 2 weeks before renewal</button>':'')+
+      (log?'<div class="cat">Recent changes · weeks away</div>'+log:'')+
+      '<p>Inspect a visible resident within 60 feet to parley. One banner can grant your party passage for two weeks away. First terms earn +1. Each completed agreement earns +1.</p>'+
+      '<p>Defeat a rival for +2 with its known enemies. At +3, return to your sponsor to swear a lasting alliance. Its allies also grant passage while your standing with them is nonnegative.</p>'+
+      '<p>At +1 with two banners, you can broker an alliance for this floor. A victory costs 2 with defeated banners and 1 with their known allies. Betrayal drops standing to −6. Negative standing recovers by one every fourth week away.</p>';
+    winShell('Faction diplomacy',ADNDDungeon.on.name,body,'<div class="win-f"><button class="btn" data-close>Close</button></div>','',460);bindClose();
+    const act=(fn,msg)=>{
+      if(CB||floor()!==r||!player()||!fn())return;
+      CampaignDungeons.savePolitics();logl(ESC(msg));toast(msg);journal(f);
+    };
+    const near=()=>k&&sightValid(f)&&personalSight(f)&&ftApart(ME0,f)<=60;
+    if($('dg-accept'))$('dg-accept').onclick=()=>act(()=>near()&&p.accept(k),k+' · '+off+' accepted.');
+    if($('dg-release'))$('dg-release').onclick=()=>act(()=>{p.release();return true;},'Agreement with '+sponsor+' ended.');
+    win.querySelectorAll('[data-mediate]').forEach(btn=>{
+      const b=choices[+btn.dataset.mediate];
+      btn.onclick=()=>act(()=>near()&&p.mediate(k,b),k+' and '+b+' formed an alliance.');
+    });
+  }
+  function canTalk(){
+    const k=banner(CB?.group);
+    return k&&CB.round===1&&CB.phase==='declare'&&!CB.aim&&player()?.offer(k)==='Ask for passage'&&
+      CB.foes.every(f=>active(f)&&banner(grp(f.gid))===k)&&
+      CB.foes.some(f=>personalSight(f)&&ftApart(ME0,f)<=60);
+  }
+  function talk(){
+    if(!canTalk())return;
+    const k=banner(CB.group);
+    if(!player().accept(k))return;
+    CampaignDungeons.savePolitics();
+    CB.round=0;endCombat();
+    nar(k+' grants your party passage for two weeks away.');selBar();
+  }
   const living=f=>f&&!f.dead&&!f.fled&&!f.surrendered&&f.hp>0;
   const groupId=(n,base)=>n?base+'-v'+n:base;
   const ready=a=>a.units.filter(u=>u.live.length);
@@ -100,6 +302,7 @@ window.DungeonFactions=(()=>{
     }
     // RD6. Only real, saved residents can fight. Recruits and new settlers
     // first need to be placed by the game. No second pool of simulated HP.
+    registry(r);
     const wars=state.wars??=[];
     if(!Array.isArray(wars)||wars.length>12)throw Error('Invalid border history.');
     const atHome=u=>u.live.filter(i=>{
@@ -128,7 +331,7 @@ window.DungeonFactions=(()=>{
         if(a.home.length<3||!led(a.u.side))continue;
         for(const link of a.u.node.links){
           const b=armies.get(link);
-          if(b&&a.u.side!==b.u.side)fronts.push([a,b]);
+          if(b&&a.u.side!==b.u.side&&!treaty(r,a.u.side.key,b.u.side.key))fronts.push([a,b]);
         }
       }
       if(!fronts.length)return;
@@ -187,6 +390,7 @@ window.DungeonFactions=(()=>{
       wars.length=Math.min(12,wars.length);
     }
     function finishWeek(){
+      negotiate(r,[...sides.values()].filter(a=>a.organized&&ready(a).length).map(a=>a.key),roll('diplomacy'));
       clash();
       // Reinforce at most one damaged holding per floor each week. Append
       // fresh indices so old bodies, XP receipts and survivor HP stay intact.
@@ -225,7 +429,8 @@ window.DungeonFactions=(()=>{
     return {replace,finishWeek,apply};
   }
   function allied(a,b){
-    return !!(a?.faction?.organized&&a.faction.key===b?.faction?.key);
+    const x=banner(a),y=banner(b);
+    return !!(x&&y&&(x===y||treaty(floor(),x,y)?.kind==='alliance'));
   }
   function census(groups,foes,level){
     const residents=new Map(),list=new Map();
@@ -255,9 +460,10 @@ window.DungeonFactions=(()=>{
         if(id<=p.id||!centers.has(id))continue;
         const [tx,ty]=centers.get(id);
         const other=residents.get(id);
-        const hostile=a?.organized&&other?.organized&&a!==other;
+        const pact=treaty(floor(),a?.key,other?.key);
+        const hostile=a?.organized&&other?.organized&&a!==other&&!pact;
         if(hostile)fronts++;
-        edges+='<line x1="'+cx+'" y1="'+cy+'" x2="'+tx+'" y2="'+ty+'" stroke="'+(hostile?'#ff725f':'#899bb1')+'" stroke-width="'+(hostile?1.1:.55)+'" />';
+        edges+='<line x1="'+cx+'" y1="'+cy+'" x2="'+tx+'" y2="'+ty+'" stroke="'+(hostile?'#ff725f':pact?.kind==='alliance'?'#63e6ad':pact?'#8ac9ff':'#899bb1')+'" stroke-width="'+(hostile||pact?1.1:.55)+'" />';
       }
       const chief=a?.chief===p.id,label=p.stock.start?'↑':p.stock.stairs?'↓':p.id;
       tiles+='<g><title>'+ESC('Room '+p.id+' · '+(a?.name||'Unclaimed')+(chief?' · Leader':''))+'</title>'+
@@ -274,11 +480,12 @@ window.DungeonFactions=(()=>{
     const history=(L.restock.events||[]).map(e=>'<div>'+ESC('Week '+e.week+' · Room '+e.room+' · '+faction(e.kind).name+' · '+e.what)+'</div>').join('');
     return '<details id="dg-factions" open><summary class="cat" style="cursor:pointer">Factions &amp; territory · '+total+' active · '+residents.size+' rooms held</summary>'+
       '<svg role="img" aria-label="Territory by home room" style="display:block;width:100%;max-height:300px;background:#142132;border-radius:6px" viewBox="'+[x-2,y-2,X-x+4,Y-y+4].join(' ')+'">'+edges+tiles+'</svg>'+
-      '<small>Red paths mark rival borders ('+fronts+'). Gold outline marks a leader. Gray rooms are unclaimed. Patrols count at home.</small>'+
+      '<small>Red paths mark rival borders ('+fronts+'). Green paths mark alliances, blue paths mark truces. Gold outline marks a leader. Gray rooms are unclaimed. Patrols count at home.</small>'+
       rows.map(a=>'<div class="row"><span class="nm"><b style="color:'+colors.get(a)+'">■</b> <b>'+ESC(a.name)+'</b> · '+a.folk+
         ' · '+a.count+' active · '+a.lost+' lost<br><small>'+(a.count?'Rooms '+a.rooms.join(', ')+(a.organized?(a.chief!=null?' · Leader in '+a.chief:' · Succession pending'):''):'No holdings')+'</small></span></div>').join('')+
+      diplomacyPanel()+
       (reports?'<div class="cat" id="dg-wars">Border conflicts · weeks away</div>'+reports:'')+
       (history?'<div class="cat">Recent changes · weeks away</div>'+history:'')+'</details>';
   }
-  return {prepare,allied,census,faction,panel};
+  return {prepare,allied,census,faction,panel,standing,registry,negotiate,treaty,player,banner,peaceful,truce,victory,journal,contact,canTalk,talk};
 })();
