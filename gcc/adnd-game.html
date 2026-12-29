@@ -589,7 +589,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=rd5"></script>
-<script src="adnd-dungeon-factions.js?v=rd7"></script>
+<script src="adnd-dungeon-factions.js?v=rd8"></script>
+<script src="adnd-dungeon-missions.js?v=rd8"></script>
 <script src="adnd-campaign-dungeons.js?v=rd7"></script>
 <script src="adnd-dungeon.js?v=rd6"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
@@ -1494,6 +1495,7 @@ async function loadScene(sc,lv,beforeSwitch){
   buildRegions();EXPL=lj(explKey())||{};
   if($('leave-btn'))$('leave-btn').textContent=exitLabel();
   loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
+  if(sc==='dungeon')DungeonMissions.checkCurrent();
   });
 }
 // Explored rooms: each dungeon level's rooms come from flood-filling its walls and doors; the maps show only rooms entered.
@@ -2247,7 +2249,7 @@ function walkTo(tx,ty,then,allowed=null){
         if(drop?.drop&&!stairHold&&(drop===allowed||!ADNDTraps.known(drop))){path=[];finishWalk(done,null);return;}
       }
       if(SC==='dungeon'&&window.ADNDTraps){const tp=ADNDTraps.at(tok.x,tok.y);if(tp){path=[];finishWalk(done,null);ADNDTraps.spring(tp);return;}}
-      if(delve){if(DungeonRest.explore(elapsed,'Walk'))return;}
+      if(delve){DungeonMissions.step();if(DungeonRest.explore(elapsed,'Walk'))return;}
       else{const g=noticedBy('Walk');if(g){path=[];finishWalk(done,null);startCombat(g,null,true);return;}}
       famListen();}
     else{tok.x+=dx/d*sp;tok.y+=dy/d*sp;visCache=null;}
@@ -3402,7 +3404,7 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   if(!CB&&!forced&&!(g?._resume)&&recovering()){recoveringWin();return;}
   if(!CB&&!g._resume&&DungeonFactions.peaceful(g)){
     if(forced||!window.confirm('Attack '+g.faction.key+'? This ends your agreement and drops reputation with them to −6.'))return;
-    DungeonFactions.player().betray(g.faction.key);CampaignDungeons.savePolitics();
+    DungeonFactions.player().betray(g.faction.key);DungeonMissions.checkCurrent();CampaignDungeons.savePolitics();
   }
   if(CB)return;clearSighting();stopDungeonWalk();const resume=!!g._resume;delete g._resume;if(SCOUT_PICK)scoutToggle();GCCLifecycle.cancel(walking);path=[];closeWin();snapParty();
   // the whole group comes if it can get to you this round or next; others nearby join if they can see you
@@ -8881,7 +8883,7 @@ async function boot(){
 }
 </script>
 <script src="adnd-create.js?v=1102701"></script>
-<script src="adnd-quests.js?v=personal1"></script>
+<script src="adnd-quests.js?v=rd8"></script>
 <script src="adnd-charwin.js?v=1103704"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>

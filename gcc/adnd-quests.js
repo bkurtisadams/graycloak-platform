@@ -294,7 +294,8 @@
   }
   function journalBody() {
     const c = CUR, act = active(c), done = Object.keys(lg(c).done);
-    let h = act.length ? '' : '<div class="empty" style="padding:8px 0">No work in hand. The innkeeper hears most of what needs doing: ask for rumours.</div>';
+    const mission=window.DungeonMissions?.journal()||'';
+    let h = act.length||mission ? mission : '<div class="empty" style="padding:8px 0">No work in hand. The innkeeper hears most of what needs doing: ask for rumours.</div>';
     act.forEach(({ q, st }) => {
       const place=townTarget(q,st);
       const show=place&&typeof SC!=='undefined'&&SC==='hommlet'&&!CB?

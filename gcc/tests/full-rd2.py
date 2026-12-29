@@ -251,6 +251,7 @@ with sync_playwright() as pw:
     page.locator('#sighting [data-do="parley"]').click(timeout=3500)
     page.locator('#dg-accept').click(timeout=3500)
     assert 'Passage' in page.evaluate('win.innerText')
+    page.locator('[data-mission="raid"]').click(timeout=3000)
     page.evaluate("""()=>{
       closeWin();
       startCombat(grp(envoy().gid),null,true);
@@ -264,6 +265,7 @@ with sync_playwright() as pw:
       for(const t of CB.foes){t.dead=true;t.hp=0;}
       endCheck();
       if(DungeonFactions.player().rep('Copper Claw')!==3)throw Error('Rival standing');
+      if(!DungeonMissions.journal().includes("Ready for payment"))throw Error("Bounty missed");
       greet();
     }""")
     page.locator('#sighting [data-do="parley"]').click(timeout=3500)
@@ -294,6 +296,81 @@ with sync_playwright() as pw:
     page.locator('#dg-talk').click(timeout=4000)
     assert page.evaluate("!CB && DungeonFactions.player().safe('Copper Claw') && party().length===3")
     print('PASS RD7 first-round parley ends combat for all four PCs')
+    page.evaluate('greet()')
+    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
+    page.locator('[data-mission="survey"]').click(timeout=3500)
+    page.evaluate("""()=>{
+      window.jobSite=ADNDDungeon.on.site;
+      window.visitRoom=i=>{
+        const r=ADNDDungeon.levels[1].rooms.filter(({p})=>!p.stock.start&&!p.stock.stairs)[i];
+        const [x,y]=ADNDDungeon.spotsIn(r.poly,()=>0)[0];
+        const old=[tok.x,tok.y];tok.x=x;tok.y=y;
+        DungeonMissions.step();DungeonMissions.step();
+        [tok.x,tok.y]=old;
+      };
+      closeWin();visitRoom(0);openWin('quests');
+    }""")
+    assert '1/2 surveyed' in page.evaluate('win.innerText')
+    page.evaluate('closeWin();leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate('ADNDDungeon.enterSite(jobSite)')
+    assert page.evaluate("DungeonMissions.journal().includes('1/2 surveyed')")
+    page.evaluate("""()=>{
+      visitRoom(1);greet();
+      window.wealth=()=>[purse(CUR).gp,xpTotal(CUR),...personalMembers.map(m=>m.xp||0)];
+      window.was=wealth();
+      window.economyRun=SceneEconomy.run;SceneEconomy.run=()=>false;
+    }""")
+    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
+    page.locator('#dg-pay').click(timeout=3000)
+    page.wait_for_function("document.querySelector('#dg-pay')?.textContent==='Retry payment'",timeout=4500)
+    assert page.evaluate("JSON.stringify(wealth())===JSON.stringify(was)")
+    page.evaluate("""()=>{
+      SceneEconomy.run=economyRun;
+      const b=document.querySelector('#dg-pay');b.click();b.click();
+    }""")
+    page.wait_for_function("!DungeonMissions.journal() && !document.querySelector('#dg-pay')",timeout=5000)
+    print('RD8 payout',page.evaluate('[was,wealth()]'))
+    assert page.evaluate("wealth()[0]===was[0]+4&&wealth()[1]>=was[1]+5&&DungeonFactions.player().rep('Copper Claw')===2")
+    page.evaluate("window.paid=wealth();closeWin();leaveTown()")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate('ADNDDungeon.enterSite(jobSite)')
+    page.evaluate('greet()')
+    page.locator('#sighting [data-do="parley"]').click(timeout=3500)
+    assert not page.locator('#dg-pay,[data-mission]').count()
+    assert page.evaluate("wealth()[0]===paid[0]&&wealth()[1]===paid[1]&&win.innerText.includes('New work in 2 weeks')")
+    print('PASS RD8 four-PC scouting, saved progress, failed payment recovery, double click and cooldown')
+    page.evaluate("""async()=>{
+      closeWin();leaveTown();
+    }""")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      const id=await CampaignDungeons.create('The Embassy','war0','crypt',15,2);
+      await ADNDDungeon.enterSite(id);
+      greet();
+    }""")
+    def parley():
+        page.locator('#sighting [data-do="parley"]').click(timeout=4000)
+    parley()
+    page.locator('#dg-accept').click(timeout=4000)
+    page.locator('[data-mission="envoy"]').click(timeout=4000)
+    page.evaluate("""()=>{
+      closeWin();
+      const r=CampaignDungeons.active.renewal.L1;
+      window.receiver=DungeonFactions.registry(r).players.find(p=>p.uid==='u').mission.target;
+      const t=FOES.find(f=>DungeonFactions.banner(grp(f.gid))===receiver);
+      t.x=tok.x;t.y=tok.y;inspectFoe(t);
+    }""")
+    parley()
+    page.locator('#dg-letter').click(timeout=4000)
+    assert page.evaluate("DungeonFactions.treaty(CampaignDungeons.active.renewal.L1,'Copper Claw',receiver)?.kind==='truce'")
+    assert not page.locator('#dg-pay').count()
+    page.evaluate("closeWin();window.beforeLetter=wealth();greet()")
+    parley()
+    page.locator('#dg-pay').click(timeout=4000)
+    page.wait_for_function("!DungeonMissions.journal()&&!document.querySelector('#dg-pay')",timeout=5000)
+    assert page.evaluate("wealth()[0]===beforeLetter[0]+8 && DungeonFactions.player().rep('Copper Claw')===3")
+    print('PASS RD8 delivery at rival, three-week treaty and hand-in at issuer')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

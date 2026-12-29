@@ -128,7 +128,15 @@ window.DungeonFactions=(()=>{
       sign(r,a,b,'alliance','Player mediation');
       return true;
     }
-    return {meet,rep,safe,sponsor,terms,offer,accept,release,betray,victory,mediate,history:()=>p?.log||[],known:()=>p?.met||[]};
+    function deliver(a,b){
+      const m=p?.mission;
+      if(!m||m.ready||m.type!=='envoy'||m.giver!==a||m.target!==b||a===b||
+         rep(a)<0||rep(b)<0||treaty(r,a,b))return false;
+      sign(r,a,b,'truce','Envoy mission');
+      return true;
+    }
+    const missionReward=(k,n)=>adjust(k,n,'Mission completed');
+    return {deliver,missionReward,meet,rep,safe,sponsor,terms,offer,accept,release,betray,victory,mediate,history:()=>p?.log||[],known:()=>p?.met||[]};
   }
   function floor(){
     return typeof SC!=='undefined'&&SC==='dungeon'&&window.CampaignDungeons?.active?.renewal[LV];
@@ -153,6 +161,7 @@ window.DungeonFactions=(()=>{
     const keys=foes.map(f=>banner(grp(f.gid))).filter(Boolean);
     if(!keys.length||!player())return;
     const result=player().victory(keys,rivals);
+    DungeonMissions.victory(foes);
     CampaignDungeons.savePolitics();
     logl(ESC('Reputation · '+result));
   }
@@ -189,6 +198,7 @@ window.DungeonFactions=(()=>{
       (off?'<button class="buy" id="dg-accept">'+off+'</button>':
       '<div>'+ESC(p.rep(k)<0?'They refuse to negotiate.':sponsor?'Your agreement with '+sponsor+' is in force.':'They will not renew passage yet.')+'</div>')+
       choices.map((b,i)=>'<div class="row"><span class="nm">'+ESC(k+' & '+b)+'</span><button class="buy" data-mediate="'+i+'">Broker alliance · 8 weeks</button></div>').join(''):'')+
+      DungeonMissions.board(k)+
       '<div class="cat">Your reputation · '+ESC(LV)+'</div>'+(rows||'<p>No banners encountered yet.</p>')+
       (sponsor?'<button class="btn" id="dg-release">Renounce '+ESC(sponsor)+' · 2 weeks before renewal</button>':'')+
       (log?'<div class="cat">Recent changes · weeks away</div>'+log:'')+
@@ -201,6 +211,7 @@ window.DungeonFactions=(()=>{
       CampaignDungeons.savePolitics();logl(ESC(msg));toast(msg);journal(f);
     };
     const near=()=>k&&sightValid(f)&&personalSight(f)&&ftApart(ME0,f)<=60;
+    DungeonMissions.bind(f,k,near);
     if($('dg-accept'))$('dg-accept').onclick=()=>act(()=>near()&&p.accept(k),k+' · '+off+' accepted.');
     if($('dg-release'))$('dg-release').onclick=()=>act(()=>{p.release();return true;},'Agreement with '+sponsor+' ended.');
     win.querySelectorAll('[data-mediate]').forEach(btn=>{
@@ -487,5 +498,5 @@ window.DungeonFactions=(()=>{
       (reports?'<div class="cat" id="dg-wars">Border conflicts · weeks away</div>'+reports:'')+
       (history?'<div class="cat">Recent changes · weeks away</div>'+history:'')+'</details>';
   }
-  return {prepare,allied,census,faction,panel,standing,registry,negotiate,treaty,player,banner,peaceful,truce,victory,journal,contact,canTalk,talk};
+  return {prepare,allied,census,faction,panel,standing,registry,negotiate,treaty,player,rivals,banner,peaceful,truce,victory,journal,contact,canTalk,talk};
 })();
