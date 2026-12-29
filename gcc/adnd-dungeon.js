@@ -320,7 +320,7 @@
       const id='cache-'+g.id;
       if(LOOT.some(c=>c.id===id))continue;
       const members=foes.filter(f=>f.gid===g.id);
-      if(!members.length || members.some(f=>!f.dead&&!f.fled&&!f.surrendered))continue;
+      if(!members.length || members.some(f=>f.warCleared||(!f.dead&&!f.fled&&!f.surrendered)))continue;
       const rnd=OSRICDungeon.mulberry32(OSRICDungeon.seedOf(g.cacheSeed+'-spoils'));
       const roll=n=>1+Math.floor(rnd()*n), depth=Number(LV.slice(1));
       const coins={cp:0,sp:roll(10)+roll(10),ep:0,gp:depth*(roll(6)+roll(6)),pp:0};

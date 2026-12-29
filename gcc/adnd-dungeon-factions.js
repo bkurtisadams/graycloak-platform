@@ -47,6 +47,7 @@ window.DungeonFactions=(()=>{
   function sign(r,a,b,kind,reason){
     const d=registry(r);
     d.pacts=d.pacts.filter(t=>!pair(t,a,b));
+    if(kind!=='rival')setHostile(r,a,b,false);
     if(kind!=='rival')d.pacts.push({a,b,kind,until:r.serial+(kind==='alliance'?8:3)});
     d.history.unshift({week:r.serial,a,b,kind,reason});
     d.history.length=Math.min(8,d.history.length);
@@ -164,13 +165,18 @@ window.DungeonFactions=(()=>{
   function truce(a,b){
     return treaty(floor(),banner(a),banner(b))?.kind==='truce';
   }
-  function rivals(a,b){
-    const r=floor();
-    if(r.factions.wars.some(w=>[w.attacker,w.defender].includes(a)&&[w.attacker,w.defender].includes(b)))return true;
-    const L=ADNDDungeon.levels[Number(LV.slice(1))];
-    const {residents}=census(ENC.groups,FOES,LV);
-    return L.rooms.some(({p})=>p.faction?.key===a&&p.neighbors?.some(id=>residents.get(id)?.key===b));
+  // RD6.1. A shared passage or a past battle is not a standing feud.
+  function hostile(r,a,b){
+    return !!(r?.factions&&a&&b&&a!==b&&!treaty(r,a,b)&&
+      r.factions.hostilities?.some(t=>pair(t,a,b)));
   }
+  function setHostile(r,a,b,on){
+    if(!a||!b||a===b||on&&treaty(r,a,b))throw Error('Choose distinct tribes without a current pact.');
+    const list=(r.factions.hostilities||[]).filter(t=>!pair(t,a,b));
+    if(on)list.push({a,b});
+    r.factions.hostilities=list;
+  }
+  const rivals=(a,b)=>hostile(floor(),a,b);
   function victory(foes){
     const keys=foes.map(f=>banner(grp(f.gid))).filter(Boolean);
     if(!keys.length||!player())return;
@@ -250,7 +256,7 @@ window.DungeonFactions=(()=>{
   const living=f=>f&&!f.dead&&!f.fled&&!f.surrendered&&f.hp>0;
   const groupId=(n,base)=>n?base+'-v'+n:base;
   const ready=a=>a.units.filter(u=>u.live.length);
-  function prepare(level,rooms,foes,r,seed,settle,capacity,inside=()=>false){
+  function prepare(level,rooms,foes,r,seed,settle,capacity,inside=()=>false,autoWar=false){
     const state=r.factions??={claims:{},recruits:{},events:[]};
     const {claims,recruits,events}=state;
     // RD5.1. The old elected seat anchors legacy history only. Its occupant
@@ -322,7 +328,7 @@ window.DungeonFactions=(()=>{
       occupy(node,arrival);
       event(base,'settled',node.unit.mon.osricId);
     }
-    // RD6. Only real, saved residents can fight. Recruits and new settlers
+    // Optional RD6 house rule. Only real, saved residents can fight. Recruits and new settlers
     // first need to be placed by the game. No second pool of simulated HP.
     registry(r);
     const wars=state.wars??=[];
@@ -413,7 +419,8 @@ window.DungeonFactions=(()=>{
     }
     function finishWeek(){
       negotiate(r,[...sides.values()].filter(a=>a.organized&&ready(a).length).map(a=>a.key),roll('diplomacy'));
-      clash();
+      if(r.skipWar>0)r.skipWar--;
+      else if(autoWar===true)clash();
       // Time alone never repairs a roster. The GM may move real residents.
     }
     function apply(){
@@ -464,7 +471,7 @@ window.DungeonFactions=(()=>{
         const [tx,ty]=centers.get(id);
         const other=residents.get(id);
         const pact=treaty(floor(),a?.key,other?.key);
-        const hostile=a?.organized&&other?.organized&&a!==other&&!pact;
+        const hostile=a?.organized&&other?.organized&&rivals(a.key,other.key);
         if(hostile)fronts++;
         edges+='<line x1="'+cx+'" y1="'+cy+'" x2="'+tx+'" y2="'+ty+'" stroke="'+(hostile?'#ff725f':pact?.kind==='alliance'?'#63e6ad':pact?'#8ac9ff':'#899bb1')+'" stroke-width="'+(hostile||pact?1.1:.55)+'" />';
       }
@@ -483,12 +490,12 @@ window.DungeonFactions=(()=>{
     const history=(L.restock.events||[]).map(e=>'<div>'+ESC('Week '+e.week+' · Room '+e.room+' · '+(e.tribe||faction(e.kind).name)+' · '+e.what)+'</div>').join('');
     return '<details id="dg-factions" open><summary class="cat" style="cursor:pointer">Factions &amp; territory · '+total+' active · '+residents.size+' rooms held</summary>'+
       '<svg role="img" aria-label="Territory by home room" style="display:block;width:100%;max-height:300px;background:#142132;border-radius:6px" viewBox="'+[x-2,y-2,X-x+4,Y-y+4].join(' ')+'">'+edges+tiles+'</svg>'+
-      '<small>Red paths mark rival borders ('+fronts+'). Green paths mark alliances, blue paths mark truces. Gold outline marks a leader. Gray rooms are unclaimed. Patrols count at home.</small>'+
+      '<small>Gray paths show connections only. Red paths mark declared hostilities ('+fronts+'). Green paths mark alliances, blue paths mark truces. Gold outline marks a leader. Gray rooms are unclaimed. Patrols count at home.</small>'+
       rows.map(a=>'<div class="row"><span class="nm"><b style="color:'+colors.get(a)+'">■</b> <b>'+ESC(a.name)+'</b> · '+a.folk+
         ' · '+a.count+' active · '+a.lost+' lost<br><small>'+(a.count?'Rooms '+a.rooms.join(', ')+(a.organized?(a.chief!=null?' · '+ESC(a.rank)+' in '+a.chief:' · No active leader'):''):'No holdings')+'</small></span></div>').join('')+
       diplomacyPanel()+
-      (reports?'<div class="cat" id="dg-wars">Border conflicts · weeks away</div>'+reports:'')+
+      (reports?'<div class="cat" id="dg-wars">Automatic battles · house rule history</div>'+reports:'')+
       (history?'<div class="cat">Population history</div>'+history:'')+'</details>';
   }
-  return {prepare,allied,census,faction,panel,standing,registry,negotiate,treaty,player,rivals,banner,peaceful,truce,victory,journal,contact,canTalk,talk};
+  return {hostile,setHostile,prepare,allied,census,faction,panel,standing,registry,negotiate,treaty,player,rivals,banner,peaceful,truce,victory,journal,contact,canTalk,talk};
 })();

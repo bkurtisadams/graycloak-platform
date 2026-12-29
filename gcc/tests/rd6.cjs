@@ -3,7 +3,7 @@ const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/
 global.window=global;
 global.addEventListener=()=>{};
 global.document={addEventListener(){}};
-for(const file of ['vendor/gc-map-tools/foundry-shim','vendor/gc-map-tools/dungeon-data','osric-dungeon-data','vendor/gc-map-tools/dungeon-generator','adnd-bestiary','osric-dungeon','adnd-dungeon-factions','adnd-campaign-dungeons']){
+for(const file of ['vendor/gc-map-tools/foundry-shim','vendor/gc-map-tools/dungeon-data','osric-dungeon-data','vendor/gc-map-tools/dungeon-generator','adnd-bestiary','osric-dungeon','adnd-dungeon-factions','adnd-dungeon-conflict','adnd-campaign-dungeons']){
   vm.runInThisContext(fs.readFileSync(__dirname+'/../'+file+'.js','utf8'),{filename:file});
 }
 const F=DungeonFactions;
@@ -15,15 +15,43 @@ function fixture(n=1){
     foes:{'L1-r1':Array.from({length:6},(_,j)=>resident(1,j)),
           'L1-r2':Array.from({length:n},(_,j)=>resident(2,j))}};
 }
-function visit(s,seed,due=1){
+function visit(s,seed,due=1,enabled=true){
   const {rooms,r,foes}=s;
   r.due=due;
   const inside=(x,y,poly)=>x===poly;
-  const politics=F.prepare(1,rooms,foes,r,seed,(_,m)=>m,()=>30,inside);
+  const politics=F.prepare(1,rooms,foes,r,seed,(_,m)=>m,()=>30,inside,enabled);
   DungeonRenewal.populate(1,rooms,foes,r,seed,inside,politics);
   politics.apply();
   return r.factions.wars;
 }
+const C=DungeonConflict,orc=key=>({kind:'orc',key});
+const a=orc('A'),b=orc('B');
+assert.equal(C.orcMeeting(a,b,false,()=>.749).result,'Fight');
+assert.equal(C.orcMeeting(a,b,false,()=>.75).result,'No fight');
+assert.equal(C.orcMeeting(a,b,true,()=>assert.fail()).result,'Under common control');
+assert.throws(()=>C.orcMeeting(a,a,false));
+assert.throws(()=>C.orcMeeting(a,{...b,kind:'goblin'},false));
+for(let seed=0;seed<100;seed++){
+  const s=fixture(),before=structuredClone(s.foes);
+  assert.equal(visit(s,seed,52,false).length,0);
+  assert.deepEqual(s.foes,before);
+  const [x,y]=s.rooms.map(v=>v.p.faction.key);
+  assert(!F.hostile(s.r,x,y));
+  F.setHostile(s.r,x,y,true);assert(F.hostile(s.r,y,x));
+  F.setHostile(s.r,y,x,false);assert(!F.hostile(s.r,x,y));
+  s.r.skipWar=52;
+  assert.equal(visit(s,seed,52,true).length,0);
+  assert.deepEqual(s.foes,before);
+}
+const f={i:0,hp:4},one={id:'a',members:[f]},two={id:'b',members:[]};
+const injury={id:'a',index:0,before:4,hp:1,fled:false};
+assert.equal(C.validate(one,two,[injury])[0].hp,1);
+for(const invalid of [{hp:-1},{hp:0,fled:true},{before:3},{hp:5},{id:'c'},{hp:NaN}]){
+  assert.throws(()=>C.validate(one,two,[injury,{...injury,...invalid}]));
+  assert.throws(()=>C.validate(one,two,[{...injury,...invalid}]));
+}
+assert.equal(f.hp,4);
+console.log('PASS RD6.1 meeting checks, explicit rivalry, casualty validation and 100 peaceful years with no retroactive rolls');
 const found={};
 for(let seed=0;seed<500;seed++){
   const state=fixture(),reports=visit(state,seed);

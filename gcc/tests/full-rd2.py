@@ -277,6 +277,31 @@ with sync_playwright() as pw:
       window.battleSite=await CampaignDungeons.create('Border War','war0','crypt',15,2);
       await ADNDDungeon.enterSite(battleSite);
       if(DungeonFactions.allied(grp('L1-r10'),grp('L1-r12')))throw Error('Species alliance');
+      gmWin('world');
+    }""")
+    assert page.locator('#dg-war-auto').inner_text()=='Off'
+    page.click('#dg-meeting summary')
+    page.select_option('#dg-side-a','L1-r10')
+    page.select_option('#dg-side-b','L1-r12')
+    page.click('[data-conflict="control"]')
+    page.wait_for_function("document.querySelector('#dg-meetings')?.innerText.includes('Under common control')")
+    page.evaluate("""async()=>{
+      closeWin();
+      const census=()=>FOES.map(f=>[f.gid,f.i,f.hp,f.dead,f.fled]);
+      window.peaceSnapshot=census();
+      saveFoes();leaveTown();
+    }""")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      addMinutes(CUR,52*7*1440);await ADNDDungeon.enterSite(battleSite);
+      if(JSON.stringify(peaceSnapshot)!==JSON.stringify(FOES.map(f=>[f.gid,f.i,f.hp,f.dead,f.fled])))throw Error('Unordered losses');
+      if(CampaignDungeons.active.renewal.L1.factions.wars.length)throw Error('Automatic fighting');
+      gmWin('world');
+    }""")
+    page.click('#dg-war-auto')
+    page.wait_for_function("document.querySelector('#dg-war-auto')?.innerText==='On'")
+    page.evaluate("""async()=>{
+      closeWin();
       await DungeonCommand.install('L1-r10','lair');
       const retinue=FOES.filter(f=>f.gid==='L1-r10'&&f.i>=11);
       if(retinue.length<6||retinue.length>31||retinue.some(f=>f.hpMax!==15||f.M.ac!==4||f.M.hd.hitDice!==3||f.M.attacks[0].dmg!=='2d4'))throw Error('Bad orc command');
@@ -320,8 +345,58 @@ with sync_playwright() as pw:
     page.evaluate('leaveTown()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
+      window.gmSite=await CampaignDungeons.create('GM Battle','war0','crypt',15,2);
+      await ADNDDungeon.enterSite(gmSite);
+      const attack='L1-r4',defend='L1-r3';
+      const saved=ADNDParty.isCampaignGM;
+      ADNDParty.isCampaignGM=async()=>false;
+      try{
+        await DungeonConflict.resolve('toggle');throw Error('Unexpected access');
+      }catch(e){if(!e.message.includes('GM access'))throw e;}finally{ADNDParty.isCampaignGM=saved;}
+      await DungeonConflict.resolve('hostile',attack,defend);
+      const enemies=FOES.filter(f=>f.gid===defend);
+      window.priorXp=xpTotal(CUR);
+      await DungeonConflict.resolve('battle',attack,defend,enemies.map((f,i)=>({
+        id:defend,index:f.i,before:f.hp,hp:i?0:f.hp,fled:!i
+      })),'Defenders driven out');
+      if(!enemies.some(f=>f.warCleared))throw Error('Missing NPC clearance receipt');
+      const partial=FOES.find(f=>f.gid==='L1-r10');
+      await DungeonConflict.resolve('battle','L1-r10','L1-r12',[
+        {id:partial.gid,index:partial.i,before:partial.hp,hp:0,fled:false}
+      ]);
+      if(!partial.warLoss||partial.warCleared)throw Error('Partial loss marked as clearance');
+      const sample={...grp(partial.gid),cacheSeed:'fixture',id:'fixture'};
+      const original=LOOT.slice();
+      ADNDDungeon.spoils([sample],enemies.map(f=>({...f,gid:'fixture'})));
+      if(LOOT.length!==original.length)throw Error('NPC battle created a cache');
+      ADNDDungeon.spoils([sample],[{...partial,gid:'fixture'},{gid:'fixture',dead:true}]);
+      if(!LOOT.some(c=>c.id==='cache-fixture'))throw Error('Later PC victory lost its cache');
+      LOOT=original;saveLoot();
+      if(grp(defend).faction.kind!=='bandit-brigand-footman')throw Error('Automatic capture');
+      ensureLoot();
+      if(LOOT.some(c=>c.id?.startsWith('body-'+defend)))throw Error('NPC loot');
+      leaveTown();
+    }""")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      await ADNDDungeon.enterSite(gmSite);
+      const losses=FOES.filter(f=>f.gid==='L1-r3');
+      if(losses.length!==4||losses.some(f=>!f.warLoss||!f.xpPaid)||!losses[0].fled||!losses[1].dead)throw Error('Losses not saved');
+      if(xpTotal(CUR)!==priorXp||LOOT.some(c=>c.id?.startsWith('body-L1-r3')))throw Error('NPC rewards');
+      await DungeonPopulation.order('L1-r3','L1-r4',1);
+      if(!ENC.groups.some(g=>g.id.startsWith('L1-r3-v')&&DungeonFactions.allied(g,grp('L1-r4'))))throw Error('Occupation failed');
+      leaveTown();
+    }""")
+    print('PASS RD6.1 GM access, 52 peaceful weeks, casualties, no XP or body loot, reload and occupation')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
       window.treatySite=await CampaignDungeons.create('Treaty Hall','war0','crypt',15,2);
       await ADNDDungeon.enterSite(treatySite);
+      const a=grp('L1-r4').faction.key,b=grp('L1-r3').faction.key;
+      if(DungeonFactions.rivals(a,b))throw Error('Adjacency caused hostility');
+      if(CampaignDungeons.active.renewal.L1.autoWar)throw Error('Setting leaked between sites');
+      await DungeonConflict.resolve('hostile','L1-r4','L1-r3');
+      if(!DungeonFactions.rivals(a,b))throw Error('Missing hostility');
       window.envoy=()=>FOES.find(f=>f.gid==='L1-r4');
       window.greet=()=>{
         const f=envoy();f.x=tok.x;f.y=tok.y;

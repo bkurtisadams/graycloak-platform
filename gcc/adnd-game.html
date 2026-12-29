@@ -589,12 +589,13 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
 <script src="osric-dungeon.js?v=rd5"></script>
-<script src="adnd-dungeon-factions.js?v=rd52"></script>
+<script src="adnd-dungeon-factions.js?v=rd61"></script>
+<script src="adnd-dungeon-conflict.js?v=rd61"></script>
 <script src="adnd-dungeon-population.js?v=rd52"></script>
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd8"></script>
-<script src="adnd-campaign-dungeons.js?v=rd52"></script>
-<script src="adnd-dungeon.js?v=rd52"></script>
+<script src="adnd-campaign-dungeons.js?v=rd61"></script>
+<script src="adnd-dungeon.js?v=rd61"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -2822,7 +2823,7 @@ function loadFoes(){
   ENC.groups.filter(g=>g.level===LV).forEach(g=>g.members.forEach((m,i)=>{
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
-    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:s?.patrol?.x??m.x,hy:s?.patrol?.y??m.y,patrol:s?.patrol,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),sense:s?.sense,xpPaid:!!(s&&s.xpPaid),reassigned:!!s?.reassigned});
+    FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:s?.patrol?.x??m.x,hy:s?.patrol?.y??m.y,patrol:s?.patrol,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),sense:s?.sense,xpPaid:!!(s&&s.xpPaid),warCleared:!!s?.warCleared,warLoss:!!s?.warLoss,reassigned:!!s?.reassigned});
   }));
   GCCCreatureScenes.refresh(true);
   saveFoes();
@@ -2838,7 +2839,7 @@ const leaderLost=gid=>{const L=leadersOf(gid);return L.length>0&&L.every(leaderD
 function saveFoes(){
   if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
   GCCCreatureScenes.save();
-  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid,...(f.reassigned?{reassigned:true}:{}),...(f.sense?{sense:f.sense}:{}),...(f.patrol?{patrol:f.patrol}:{})};});
+  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid,...(f.warCleared?{warCleared:true}:{}),...(f.warLoss?{warLoss:true}:{}),...(f.reassigned?{reassigned:true}:{}),...(f.sense?{sense:f.sense}:{}),...(f.patrol?{patrol:f.patrol}:{})};});
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
@@ -3417,7 +3418,7 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   // Organized allies may answer from 60 feet. Other factions protect
   // their immediate vicinity rather than automatically reinforcing rivals.
   const assist=f=>!g.faction?8:DungeonFactions.allied(g,grp(f.gid))?12:4;
-  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):!DungeonFactions.peaceful(grp(f.gid))&&!DungeonFactions.truce(g,grp(f.gid))&&inLOS(f.x,f.y)&&dist(f,ME())<=sq5(assist(f))));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
+  const reach=sq5(g.preset?200:24),foes=FOES.filter(f=>active(f)&&(f.gid===g.id?resume||f===pick||(dist(f,ME())<=reach&&(g.preset||canCome(f))):!DungeonFactions.peaceful(grp(f.gid))&&!DungeonFactions.truce(g,grp(f.gid))&&!DungeonFactions.rivals(DungeonFactions.banner(g),DungeonFactions.banner(grp(f.gid)))&&inLOS(f.x,f.y)&&dist(f,ME())<=sq5(assist(f))));if(!foes.length){if(resume)try{localStorage.removeItem(fightKey());}catch(e){}return;}
   DungeonFactions.contact(g);
   const observed=!resume&&!g.preset&&foes.some(f=>f===pick||personalSight(f));
   if(!resume)unstickFoes(foes.filter(f=>!grp(f.gid)?.placed&&(!observed||f!==pick&&!personalSight(f))));
@@ -6074,7 +6075,7 @@ function addLoot(id,x,y,name,kind,specs){
 // called after fights and on arriving in a scene: bodies with carried loot, and hoards of beaten lairs
 function ensureLoot(){
   if(!window.ADNDTreasure||!CUR)return;let made=[];
-  FOES.forEach(f=>{const L=f.M.loot;if(!L||!L.carried||!(f.dead||f.surrendered))return;
+  FOES.forEach(f=>{const L=f.M.loot;if(f.warLoss||!L||!L.carried||!(f.dead||f.surrendered))return;
     const c=addLoot('body-'+f.gid+'-'+f.i,f.x,f.y,f.surrendered?f.name+'’s purse':f.name+' (body)','body',L.carried);
     if(c&&f.surrendered){takeAll(c,true);made.push('The surrendered '+f.name.toLowerCase()+' hands over his purse.');}});
   (ENC&&ENC.groups||[]).filter(g=>g.level===LV&&g.lair&&g.hoard).forEach(g=>{
@@ -8713,7 +8714,7 @@ function gmWin(tab){
       '<div class="cat">THIS LEVEL</div><div class="row"><span class="nm">Find every hidden door and unlock every locked one</span><button class="buy" id="gm-doors">Reveal doors</button></div>'+
       (renewal?DungeonPopulation.panel(renewal):
       '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>')+
-      (renewal?DungeonCommand.options(ENC.groups,FOES,LV)+DungeonFactions.panel(ADNDDungeon.levels[Number(LV.slice(1))],ENC.groups,FOES,LV):'')+
+      (renewal?DungeonCommand.options(ENC.groups,FOES,LV)+DungeonConflict.panel()+DungeonFactions.panel(ADNDDungeon.levels[Number(LV.slice(1))],ENC.groups,FOES,LV):'')+
       (SC==='hommlet'&&RET?'<div class="row"><span class="nm">Would-be henchmen in or near Hommlet (GM number)</span><input id="gm-pool" class="gm-in" type="number" min="0" value="'+(SCENES.hommlet.henchPool||0)+'" style="width:56px"><button class="btn" id="gm-poolset">Set for this visit</button></div>':'');
     foot='<div class="win-f">'+(CB?'Teleporting waits until the fight is over.':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }
@@ -8759,6 +8760,7 @@ function gmWin(tab){
     W('gm-tp').onclick=()=>{if(CB)return;gmTeleport=true;closeWin();$('hint').textContent='GM teleport: click where you want to appear · Esc cancels';toast('Click the map to teleport.');};
     W('gm-jump').onclick=async()=>{if(CB)return;const [sc,lv]=W('gm-scene').value.split('|');closeWin();await gmJump(sc,lv||null);};
     W('gm-time').onclick=()=>{const n=Math.max(1,+W('gm-hrs').value||1)*(+W('gm-unit').value);addMinutes(CUR,n);gmLog('moved the clock on '+(n>=1440?n/1440+' day'+(n>1440?'s':''):n/60+' hour'+(n>60?'s':''))+'.');hud();draw();};
+    if(W('dg-conflict'))DungeonConflict.bind(W);
     if(W('dg-population'))DungeonPopulation.bind(W);
     if(W('dg-install'))W('dg-install').onclick=async e=>{
       const button=e.currentTarget,status=W('dg-command-status');

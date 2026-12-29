@@ -297,9 +297,9 @@ window.CampaignDungeons = (() => {
     const s=active,l='L'+level;
     const r=s.renewal[l]??=DungeonRenewal.arrive(null,s.now,false);
     const seed=JSON.stringify([s.camp,s.ref.id,s.cfg.seed]);
-    if(s.resumeFloor===l){r.due=0;r.skipAuto=0;}
+    if(s.resumeFloor===l){r.due=0;r.skipAuto=0;r.skipWar=0;}
     const weeks=r.due;
-    const politics=DungeonFactions.prepare(level,rooms,s.state.foes,r,seed,settle,capacity,inside);
+    const politics=DungeonFactions.prepare(level,rooms,s.state.foes,r,seed,settle,capacity,inside,s.renewal.L1?.autoWar===true);
     const count=DungeonRenewal.populate(level,rooms,s.state.foes,r,seed,inside,politics,s.renewal.L1?.autoRestock===true);
     const events=politics.apply();
     const wars=r.factions.wars;
