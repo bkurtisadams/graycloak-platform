@@ -21,7 +21,7 @@
 
   // Names on the dungeon tables that the bestiary files differently.
   const ALIAS = {
-    'Men, Bandit': 'bandit-brigand-footman', 'Men, Berserker': 'berserker', 'Bat': 'bat-ordinary', 'Rat, Giant': 'rat-giant-big', 'Giant Ant, Worker': 'ant-giant-worker',
+    'Men, Bandit': 'bandit-brigand-footman', 'Men, Berserker': 'berserker', 'Bat': 'bat-ordinary', 'Rat, Giant': 'rat-giant-sumatran', 'Giant Ant, Worker': 'ant-giant-worker',
     'Zombie': 'zombie-zombie', 'Zombie, Monster': 'zombie-monster-zombie', 'Spider, Giant (big)': 'spider-giant-big', 'Spider, Giant (bigger)': 'spider-giant-bigger',
     'Spider, Giant (biggest)': 'spider-giant-biggest', 'Centipede, giant (big)': 'centipede-giant-big', 'Centipede, Giant (biggest)': 'centipede-giant-biggest',
     'Ape, Carnivorous': 'ape-carnivorous', 'Lizard, Giant': 'lizard-giant-giant', 'Demon, Quasit': 'quasit', 'Demon, Dretch': 'dretch', 'Demon, Shub': 'shub-rutterkith',
@@ -365,9 +365,11 @@
           name='Dragon, '+dragon.colour.replace(/^2× /,'');
         }
         const id=bestiaryId(name), entry=id&&window.ADNDBestiary.get(id);
-        if(!entry || entry.unique || !playable(entry))continue;
+        if(entry?.unique)continue;
         const formula=scaleFormula(row.wand,ml,depth);
-        return {id,formula,number:dice(formula)};
+        const number=dice(formula);
+        if(!entry||!playable(entry))return {id:id||null,name,formula,number,gmOnly:true};
+        return {id,formula,number};
       }
       return null;
     }
@@ -380,7 +382,12 @@
           const room={};
           this._stockMonster(room,false);
           const m=room.stock?.monster, entry=m?.osricId&&window.ADNDBestiary?.get(m.osricId);
-          if(entry && !entry.unique && (entry.hd||entry.hp) && entry.attacks?.length)return m;
+          // An original room passed as fallback denotes a pre-PT1 regeneration.
+          if(original&&window.ADNDBestiary?.legacySettler){
+            if(entry&&ADNDBestiary.legacySettler(m.osricId))return m;
+            continue;
+          }
+          if(entry && !entry.unique && Number.isFinite(entry.ac) && (entry.hd?.hitDice>0||entry.hp))return m;
         }
         return original;
       } finally {

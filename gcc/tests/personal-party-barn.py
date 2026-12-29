@@ -61,6 +61,29 @@ with sync_playwright() as pw:
       g._resume=true;startCombat(g,rat);
     }""")
     page.wait_for_selector('#decl-go')
+    assert page.evaluate("""()=>{
+      const f=CB.foes[0],bite=f.M.attacks[0],a=CB.allies[0],random=Math.random,write=sys;
+      if(!f.M.fearFire||f.M.ac!==7||f.M.hp!=='1d4'||bite.dmg!=='1d3')return false;
+      try{
+        const log={textContent:''},before='';sys=t=>{log.textContent+=t};
+        Math.random=()=>.055;
+        woundEffect(f,bite,ME0,16,0,0);
+        if(log.textContent!==before)return false;
+        const seq=[.045,.01,.045,.99];
+        Math.random=()=>seq.shift();
+        woundEffect(f,bite,ME0,16,0,0);
+        woundEffect(f,bite,a,14,0,0);
+        const hp=curHp(),ally=aHp(a);
+        for(const id of ['rust-monster','carcass-creeper']){
+          const M=ADNDRoad.statBlock(id),manual={...f,M,name:M.name};
+          if(foePlan(manual).k!=='none')return false;
+          foeAct(manual,true);CB.acted.delete(manual);
+          if(!log.textContent.includes(M.gmAttack)||curHp()!==hp||aHp(a)!==ally)return false;
+        }
+        return !seq.length&&log.textContent.includes('serious disease')&&log.textContent.includes('no infection');
+      }finally{Math.random=random;sys=write}
+    }""")
+    print('PASS PT1 rat barn, 6% roll, 5% threshold, failed leader and successful ally saves')
     assert page.locator("select[data-dk]").count() == 3
     for name,order in [("Bren","flee"),("Alden","parry"),("Corin","attack")]:
         page.get_by_label("Action for "+name,exact=True).select_option(order)

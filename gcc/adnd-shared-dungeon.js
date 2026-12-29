@@ -708,7 +708,7 @@ function enlist(s,id,p,map,uid){
   speed:p.ranged||!Number.isFinite(p.speed)?null:clamp(p.speed,0,30),reaction:clamp(p.reaction,-5,5),
   scout:p.scout===true,lightfoot:p.lightfoot===true,
   gear:clamp(p.gear,-10,10),stalwart:clamp(p.stalwart,0,5),familiar:clamp(p.familiar,0,2),
-  saveSpell:clamp(p.saveSpell||15,1,25),mental:clamp(p.mental,-5,5),dex:clamp(p.dex,-5,0),ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
+  savePPD:p.savePPD?clamp(p.savePPD,1,25):null,saveSpell:clamp(p.saveSpell||15,1,25),mental:clamp(p.mental,-5,5),dex:clamp(p.dex,-5,0),ac:clamp(p.ac,-20,10),th:clamp(p.th,1,25),move:clamp(p.move,1,24),hit:clamp(p.hit,-12,20),bonus:clamp(p.bonus,-12,30),
   fistHit:clamp(p.fistHit,-12,20),fistDmg:clamp(p.fistDmg,-12,30),
   weapon:p.ranged?'Fists':String(p.weapon).slice(0,48),dmg:p.ranged?'1d2':bounded(p.dmg),large:p.ranged?'1d2':bounded(p.large||p.dmg),
   pick:clamp(p.pick,-1,100),kit:readKit(p.kit,bounded),ammoSpent:old?.ammoSpent||{},lostThrows:old?.lostThrows||{},thrown:0,
@@ -851,6 +851,17 @@ function strike(s,a,b,th,modifier,dmg,bonus,what,ranged=false,multiple=1){
  const damage=ok?multiple*Math.max(1,ADNDMonsters.rollDice(dmg)+bonus+mighty):0;
  impact(s,b,damage);
  b.hp=Math.max(0,b.hp-damage);
+ if(damage&&what==='bite'&&a.type&&ADNDMonsters.get(a.type)?.disease&&dice(100)<=ADNDMonsters.get(a.type).disease){
+  if(!b.savePPD)note(s,b.name+' · GM resolution · save vs poison or contract serious disease.');
+  else{
+   const ward=has(s,b,'protection from evil')&&evil({M:ADNDMonsters.get(a.type)})?2:0;
+   const result=ADNDProtection.save(dice(20),b.savePPD,{extraSave:b.gear||0},{
+    Stalwart:b.stalwart||0,familiar:b.familiar||0,protection:ward
+   });
+   note(s,b.name+' · Rat bite · save vs poison '+result.text.replace(/<[^>]+>/g,'')+
+    (result.ok?' · saved':' · serious disease — GM resolution required.'));
+  }
+ }
  note(s,a.name+' → '+b.name+' · '+what+' · d20 '+roll+(hit?' ('+(hit>0?'+':'')+hit+')':'')+' vs '+gate.need+(ok?' · '+damage+' damage'+(!b.hp?' · down':''):' · miss'));
 }
 function award(s,enc){
@@ -902,6 +913,7 @@ function beginBattle(s,map,enc,f,initiator){
   p.casting={level:role.level,book:role.book.slice()};
  }
  note(s,g.intro);
+ if(g.members.some(m=>ADNDMonsters.get(m.type)?.fearFire))note(s,'GM · Giant rats flee fire and avoid strong parties unless commanded to fight.');
  openFight(s,map);
 }
 function spellDefence(c){
@@ -918,7 +930,7 @@ function spellDefence(c){
  const wis=+c.wis||10;
  try{mental=wis>=19?5:RULES.getWisdomDisplayProfile(wis).magicalAttackAdjustment}catch{}
  const gear=protectionOf(c);
- return {saveSpell:save||15,mental:+mental||0,gear:(gear.ringSave||0)+(gear.extraSave||0),
+ return {savePPD:+c.savePPD||null,saveSpell:save||15,mental:+mental||0,gear:(gear.ringSave||0)+(gear.extraSave||0),
   stalwart:ADNDChargen.stalwartBonus(c),familiar:famSaveBonus()};
 }
 const held=(s,p)=>has(s,p,'hold person');

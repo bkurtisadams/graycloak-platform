@@ -279,9 +279,14 @@
     L.rooms.forEach(({ p, poly }) => {
       if(only&&only.id!==p.id)return;
       if(only)p=only;
-      const wave=p.settlers, m = wave?.monster || p.stock.monster; if (!m || !m.osricId || !window.ADNDRoad || !ADNDRoad.statBlock) return;
+      const wave=p.settlers, m = wave?.monster || p.stock.monster; if (!m || !window.ADNDRoad?.statBlock) return;
+      const flag=reason=>{p.review=m.name+' × '+m.number+' · '+reason;};
+      delete p.review;
+      if(!m.osricId)return flag('No matching bestiary entry');
       const r = OSRICDungeon.mulberry32(OSRICDungeon.seedOf(ON.seed) + l * 1000 + p.id), type = 'dg:' + m.osricId;
-      if (!ADNDMonsters.get(type)) { const M = ADNDRoad.statBlock(m.osricId, r); if (!M) return; ADNDMonsters.register(type, M); }
+      if (!ADNDMonsters.get(type)) { const M = ADNDRoad.statBlock(m.osricId, r); if (M.gmOnly) return flag(M.gmAttack); ADNDMonsters.register(type, M); }
+      const stats=ADNDMonsters.get(type);
+      if(stats.gmAttack||stats.gmEffect)flag(stats.gmAttack||stats.gmEffect);
       // Keep replacement positions independent of which stat blocks this browser already cached.
       const spots = spotsIn(poly, wave?OSRICDungeon.mulberry32(OSRICDungeon.seedOf(wave.seed+'-position')):r), n = Math.min((m.number || 1)+(p.faction?.extra||0)+(p.faction?.command?.roles.length||0), spots.length);
       if (!n) return;

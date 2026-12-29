@@ -8,8 +8,8 @@ const rand=OSRICDungeon.mulberry32(84);
 Math.random=rand;
 let rolls=0;
 for(let depth=1;depth<=10;depth++)for(let i=0;i<100;i++){
- const m=OSRICDungeon.wandering(depth,GCCMonsterBook.playable);
- assert(m&&m.number>=1&&GCCMonsterBook.playable(ADNDBestiary.get(m.id)));rolls++;
+ const m=OSRICDungeon.wandering(depth,GCCMonsterBook.placeable);
+ assert(m&&m.number>=1&&(m.gmOnly?m.name&&!GCCMonsterBook.placeable(ADNDBestiary.get(m.id)):GCCMonsterBook.placeable(ADNDBestiary.get(m.id))));rolls++;
 }
 Object.assign(global,{
  SC:'dungeon',SCENES:{dungeon:{dungeon:true}},CUR:{},LV:'L2',segCache:{},FOES:[],CB:null,
@@ -81,3 +81,12 @@ assert(DungeonRest.check(1));assert.equal(CB.g.id,'local');
 CB=null;clock=59;FOES[1].dead=true;
 assert(DungeonRest.check(1));assert.equal(CB.g.id,'rival');
 console.log('PASS RD5 patrol preference ends when the holding falls');
+// An unindexed monster has no combat stats. Preserve the rolled result on the floor.
+CB=null;clock=89;corner=9;FOES=[];saved={};ENC.groups=[];
+global.toast=s=>msgs.push(s);
+OSRICDungeon.wandering=()=>({name:'Barghest',number:1,gmOnly:true,id:null,formula:'1'});
+assert(DungeonRest.check(1));
+assert.equal(CB,null);
+assert.equal(saved['L2-review'].rolls[0].name,'Barghest');
+assert(msgs.some(x=>x.includes('GM resolution')&&x.includes('Barghest')));
+console.log('PASS PT1 unindexed wanderer retained for GM resolution');

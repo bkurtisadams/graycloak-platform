@@ -158,6 +158,7 @@ window.DungeonPopulation=(()=>{
       const serial='gm'+(r.orders=(r.orders||0)+1);
       r.rooms[base]=serial;
       gid=DungeonRenewal.id(base,serial);
+      (r.pt1??={})[base]=gid;
       delete foes[to];delete state.tribes[to];delete state.commands[to];
       delete state.recruits[to];delete state.claims[base];
       if(a)state.claims[base]={serial,kind:a.g.faction.kind,tribe:a.g.faction.key,number:count,relocation:true};

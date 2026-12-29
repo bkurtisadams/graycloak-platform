@@ -78,29 +78,37 @@
   const terrainOf = t => TERRAIN[t] || TERRAIN.plains;
 
   // ── the monster ──
-  function monsterFor(P, r) {
-    const B = window.ADNDBestiary, id = B && ((P.osricId && B.get(P.osricId) ? P.osricId : null) || B.find(P.monster || ''));
-    const e = P.template || (id ? B.get(id) : null);
-    let M;
-    if (e && (e.hd || e.hp) && e.attacks && e.attacks.length) {
-      let hd = e.hd ? Object.assign({}, e.hd) : { hitDice: 0, modifier: null, bonus: 0 };
-      if (e.hdRange) hd = { hitDice: e.hdRange[0] + Math.floor(r() * (e.hdRange[1] - e.hdRange[0] + 1)), modifier: null, bonus: 0 };
-      const xp = e.xp || (e.xpByHd && e.xpByHd[hd.hitDice]) || xpByTable(hd.hitDice + (hd.modifier === 'plus' ? 1 : 0));
-      M = { name: shortName(e.name), book: e.name, page: e.page, ac: e.ac != null ? e.ac : 7, hd, hp: e.hp, move: e.move || e.fly || e.swim || 90,
-        attacks: e.attacks.map(a => ({ name: a.name, dmg: a.byWeapon ? '1d6' : a.dmg })), xp, morale: e.morale != null ? e.morale : null,
-        size: ({ H: 'L', G: 'L' })[e.size] || e.size || 'M', infravision: /infravision/i.test(e.senses || ''), loot: e.loot && Object.keys(e.loot).length ? e.loot : null,
-        lairChance: e.lair || 0, int: e.int || '', noEnc: e.noEnc || '', source: 'osric' };
-    } else {
-      const mm = P.mm || {};
-      const hdm = String(mm.hitDice || '1').match(/^(\d+)\s*([+-])?\s*(\d+)?/);
-      const hd = hdm ? { hitDice: +hdm[1], modifier: hdm[2] ? (hdm[2] === '+' ? 'plus' : 'minus') : null, bonus: +(hdm[3] || 0) } : { hitDice: 1, modifier: null, bonus: 0 };
-      const n = Math.max(1, parseInt(mm.attacks, 10) || 1), dmg = (String(mm.damage || '1d6').match(/\d+d\d+(?:[+-]\d+)?/) || ['1d6'])[0];
-      M = { name: shortName(mm.name || P.monster || 'Monster'), book: (mm.name || P.monster) + (e ? ' (OSRIC · simplified)' : ' (Monster Manual — not in OSRIC)'), ac: Number.isFinite(parseInt(mm.armorClass,10)) ? parseInt(mm.armorClass,10) : 7, hd,
-        move: parseInt(mm.move, 10) || 90, attacks: Array.from({ length: n }, () => ({ name: 'attack', dmg })), xp: xpByTable(hd.hitDice), morale: null,
-        size: /large/i.test(mm.size || '') ? 'L' : /small/i.test(mm.size || '') ? 'S' : 'M', infravision: false, loot: null,
-        lairChance: parseInt(mm.lairProbability, 10) || 0, int: mm.intelligence || '', noEnc: mm.numberAppearing || '', source: 'mm' };
-    }
-    if (e) Object.assign(M, spellTags(P.template?.baseId||id||'', e));
+  // No inferred combat profile for a missing monster or a special attack.
+  const damageExpr=x=>/^[1-9]\d*(?:d[1-9]\d*)?(?:\s*[+-]\s*\d+)?$/.test(x);
+  function manualEntry(mm,name){
+    const h=String(mm.hitDice??'').trim().match(/^(\d+)\s*(?:([+-])\s*(\d+))?$/);
+    const ac=Number(mm.armorClass);
+    if(!h||!+h[1]||!String(mm.armorClass??'').trim()||!Number.isFinite(ac))return null;
+    const n=Number(mm.attacks),parts=String(mm.damage||'').split('/').map(x=>x.trim());
+    const ok=Number.isInteger(n)&&n>0&&n<=100&&(parts.length===1||parts.length===n)&&parts.every(damageExpr);
+    return {name:mm.name||name,ac,hd:{hitDice:+h[1],modifier:h[2]?(h[2]==='+'?'plus':'minus'):null,bonus:+h[3]||0},
+      move:parseInt(mm.move,10),size:/^(S|small)$/i.test(mm.size)?'S':/^(L|large)$/i.test(mm.size)?'L':'M',
+      attacks:ok?Array.from({length:n},(_,i)=>({name:'attack',dmg:parts[i]||parts[0]})):[],
+      atkText:mm.damage,lair:parseInt(mm.lairProbability,10)||0,int:mm.intelligence,noEnc:mm.numberAppearing};
+  }
+  function monsterFor(P, r=Math.random) {
+    const B=window.ADNDBestiary,id=P.osricId||B?.find(P.monster||P.mm?.name||'');
+    const book=P.template||(id&&B?.get(id==='rat-giant'?'rat-giant-sumatran':id)),name=book?.name||P.monster||P.mm?.name||id||'Unidentified encounter';
+    const hasCore=e=>e&&Number.isFinite(e.ac)&&(e.hd?.hitDice>0||damageExpr(e.hp)||e.hdRange?.[0]>0);
+    const e=hasCore(book)||P.template?book:(P.mm&&manualEntry(P.mm,name));
+    if(!hasCore(e))
+      return {name,book:name,source:'review',gmOnly:true,gmAttack:'Incomplete AC or hit dice. Resolve the encounter manually.',attacks:[]};
+    const automatic=!e.gmAttack&&e.attacks?.length&&e.attacks.every(a=>a.byWeapon||damageExpr(a.dmg));
+    let hd = e.hd ? Object.assign({}, e.hd) : { hitDice: 0, modifier: null, bonus: 0 };
+    if (e.hdRange) hd = { hitDice: e.hdRange[0] + Math.floor(r() * (e.hdRange[1] - e.hdRange[0] + 1)), modifier: null, bonus: 0 };
+    const xp = e.xp || (e.xpByHd && e.xpByHd[hd.hitDice]) || xpByTable(hd.hitDice + (hd.modifier === 'plus' ? 1 : 0));
+    const M = { name: e.fearFire?'Giant rat (Sumatran)':shortName(e.name), book: e.name, page: e.page, ac: e.ac, hd, hp: e.hp, move: e.move || e.fly || e.swim || 0,
+      attacks: automatic?e.attacks.map(a => ({ name: a.name, dmg: a.byWeapon ? '1d6' : a.dmg })):[], xp, morale: e.morale != null ? e.morale : null,
+      size: ({ H: 'L', G: 'L' })[e.size] || e.size || 'M', infravision: /infravision/i.test(e.senses || ''), loot: e.loot && Object.keys(e.loot).length ? e.loot : null,
+      lairChance: e.lair || 0, int: e.int || '', noEnc: e.noEnc || '', source: e===book?'osric':'mm' };
+    if(!automatic)M.gmAttack=e.gmAttack||e.atkText||'Attack requires adjudication';
+    for(const key of ['gmEffect','fearFire','disease','swim','treasureType','abilities'])if(e[key]!=null)M[key]=e[key];
+    if (e===book) Object.assign(M, spellTags(P.template?.baseId||id||'', e));
     if(P.template){
       if(Array.isArray(e.creatureFamilies))M.creatureFamilies=e.creatureFamilies.slice();
       else if(e.baseId&&window.ADNDItemRules&&window.ADNDBestiary?.get(e.baseId)){
@@ -262,6 +270,13 @@
     const r = rng(P.stagedAt % 2147483647);
     const ph = r(); if (P.phase == null) P.phase = ph * 6;
     const M = monsterFor(P, r);
+    if(M.gmOnly){
+      window.ROAD={P,M,spend(){}};
+      const el=card('<div class="rc-h">GM resolution · '+ESC(M.name)+' × '+ESC(String(P.number??'?'))+'</div>'+
+        '<p>'+ESC(M.gmAttack)+'</p><button class="rc-b">After GM resolution · return to map</button>');
+      el.querySelector('button').onclick=()=>{P.done='resolved';leave(P.done,'stop');};
+      return true;
+    }
     const map = buildMap(P, M, r);
     if (!P.started) {
       // Old saves without a map roll still need the original generation path.
@@ -334,7 +349,7 @@
   function speeds() {
     const { M } = window.ROAD;
     const mine = Math.min(moveRate() * 10, ...party().filter(m => aHp(m) > 0).map(m => aStat(m).move));
-    return { mine, theirs: M.move || 90 };
+    return { mine, theirs: M.move ?? 90 };
   }
   function evadeChance() {
     const { P, M, map } = window.ROAD, s = speeds(), lt = light(), us = 1 + party().filter(m => aHp(m) > 0).length, them = FOES.filter(fighting).length;
@@ -701,5 +716,5 @@
   const statBlock = (osricId, r, template) => monsterFor({ osricId, template }, r || Math.random);
   window.ADNDRoad = { engageMarked(){
     if(!CB&&window.ROAD&&!ROAD.P.done&&$('road-card')?.style.display==='flex')choose('fight');
-  }, boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
+  }, boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, monsterFor, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
 })();

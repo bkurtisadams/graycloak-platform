@@ -581,6 +581,31 @@ with sync_playwright() as pw:
     page.evaluate('ADNDDungeon.enterSite(jobSite)')
     assert page.evaluate("deals().length===2&&deals()[0].status==='settled'&&deals()[0].npc==='Orrin'&&deals()[1].status==='declined'")
     print('PASS RD9.1 four PCs, player request, denied GM control, GM terms, manual settlement, no sheet or mission changes, decline and Firestore reload')
+    page.evaluate('closeWin();leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    assert page.evaluate("""async()=>{
+      const id=await CampaignDungeons.create('Stonevault','grey-912','crypt',15,2);
+      await ADNDDungeon.enterSite(id);
+      const rats=FOES.filter(f=>f.gid==='L1-r14');
+      return rats.length===14&&rats.every(({M,hp})=>M.name==='Giant rat (Sumatran)'&&
+        M.ac===7&&M.hp==='1d4'&&hp>=1&&hp<=4&&M.attacks.length===1&&M.attacks[0].dmg==='1d3');
+    }""")
+    print('PASS PT1 Stonevault room 14, 14 Sumatran rats and four PCs')
+    page.evaluate("""()=>{
+      const rats=FOES.filter(f=>f.gid==='L1-r14');
+      window.ptSite=ADNDDungeon.on.site;
+      rats[0].dead=true;rats[0].hp=0;
+      rats[1].hp=1;
+      window.ptMax=rats.map(f=>f.hpMax);
+      saveFoes();leaveTown();
+    }""")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("ADNDDungeon.enterSite(ptSite)")
+    assert page.evaluate("""()=>{
+      const rats=FOES.filter(f=>f.gid==='L1-r14');
+      return rats[0].dead&&rats[0].hp===0&&rats[1].hp===1&&rats.every((f,i)=>f.hpMax===ptMax[i]);
+    }""")
+    print('PASS PT1 Stonevault persistence after casualty and wound')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

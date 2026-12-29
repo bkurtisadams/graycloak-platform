@@ -139,8 +139,14 @@ window.DungeonRest=(()=>{
       if(lead)break;
     }
     if(!lead)return null;
-    const roll=OSRICDungeon.wandering(Number(LV.slice(1)),GCCMonsterBook.playable);
+    const roll=OSRICDungeon.wandering(Number(LV.slice(1)),GCCMonsterBook.placeable);
     if(!roll)return null;
+    if(roll.gmOnly){
+      const key=foesKey(CUR,SC),st=lj(key)||{};
+      (st[LV+'-review']??={rolls:[]}).rolls.push({...roll,at});
+      sj(key,st);
+      return roll;
+    }
     const free=(i,j)=>{
       const point=map.get(cell(i,j));
       return point && point.steps*FT>=20 && point.steps*FT<=60 && dist(tok,{x:cc(i),y:cc(j)})*ftSq()>=15;
@@ -185,8 +191,8 @@ window.DungeonRest=(()=>{
   function patrol(){
     const spot=approach();
     if(!spot)return null;
-    const pool=['rat-giant-bigger','goblin',SC==='abbey'?'orc':'kobold']
-      .filter(id=>GCCMonsterBook.playable(ADNDBestiary.get(id)));
+    const pool=['rat-giant-sumatran','goblin',SC==='abbey'?'orc':'kobold']
+      .filter(id=>GCCMonsterBook.placeable(ADNDBestiary.get(id)));
     if(!pool.length)return null;
     const type=pool[d(pool.length)-1];
     return grp(GCCMonsterBook.placeGroup(type,1,...spot));
@@ -217,7 +223,10 @@ window.DungeonRest=(()=>{
         if(book?.track)consume(book,elapsed);
         logl(activity+' interrupted after '+elapsed+' minutes. '+(guard?ESC(guard.name)+' sounds the alarm.':'No lookout on duty.'));
       }else if(SC!=='dungeon')logl('Wandering encounter during '+activity.toLowerCase()+' · d6 rolled 1.');
-      startCombat(group,null,true,!!guard,SC==='dungeon');
+      if(group.gmOnly){
+        const message='GM resolution · '+group.name+' × '+group.number;
+        logl(ESC(message));toast(message);
+      }else startCombat(group,null,true,!!guard,SC==='dungeon');
       saveChar(CUR);saveRet();savePos();hud();draw();
       return true;
     }

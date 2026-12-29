@@ -1111,12 +1111,12 @@
   function statsFromBestiary(id){
     const B = window.ADNDBestiary, e = B && B.get(id);
     if (!e) return null;
-    const hd = e.hd ? e.hd.hitDice + (e.hd.modifier === 'plus' ? '+' + (e.hd.bonus || 1) : e.hd.modifier === 'minus' ? '-' + (e.hd.bonus || 1) : '') : (e.hdText || (e.hp ? e.hp + ' hp' : ''));
+    const hd = e.hp ? e.hp+' hp' : e.hd ? e.hd.hitDice + (e.hd.modifier === 'plus' ? '+' + (e.hd.bonus || 1) : e.hd.modifier === 'minus' ? '-' + (e.hd.bonus || 1) : '') : (e.hdText || (e.hp ? e.hp + ' hp' : ''));
     const mv = [e.move ? e.move + ' ft' : null, e.fly ? 'Fly ' + e.fly + ' ft' : null, e.swim ? 'Swim ' + e.swim + ' ft' : null].filter(Boolean).join(', ');
     return {
       name: e.name, fly: e.fly || 0, source: 'osric', osricId: id, page: e.page,
       armorClass: e.ac, hitDice: hd, attacks: (e.attacks || []).length || null,
-      damage: (e.attacks || []).map(a => a.dmg).join('/') || e.atkText || null,
+      damage: e.gmAttack ? 'GM resolution · '+e.gmAttack : (e.attacks || []).map(a => a.dmg).join('/') || e.atkText || null,
       move: mv || null, size: e.size, intelligence: e.int || null, alignment: e.align || null,
       lairProbability: e.lair != null ? e.lair + '%' : null, numberAppearing: e.noEnc || null, frequency: e.freq || null,
     };

@@ -37,9 +37,12 @@
     'zombie': { name: 'Zombie', page: 255, ac: 8, hd: { hitDice: 2, modifier: null, bonus: 0 },
       move: 60, attacks: [{ name: 'strike', dmg: '1d8' }], xp: [30, 1], morale: null, size: 'M', infravision: true,
       actsLast: true, notes: 'Always last in the round. Immune to sleep, charm, hold, poison, cold.' },
-    'rat-giant': { name: 'Giant rat', page: 218, ac: 8, hp: '1', hd: { hitDice: 0, modifier: null, bonus: 0 },
+    'rat-giant': { name: 'Giant rat (Sumatran)', ac: 7, hp:'1d4', hd:{hitDice:0,modifier:null,bonus:0},
+      move:120,swim:60,attacks:[{name:'bite',dmg:'1d3'}],xp:[7,1],morale:50,size:'S',infravision:false,
+      disease:5,fearFire:true,treasureType:'C',lairChance:10,noEnc:'5d10',int:'Semi- (2-4)',notes:'1e MM · Avoids strong parties unless commanded. Can attack in water.' },
+    'rat-giant-big': { name: 'Giant rat (big)', page: 218, ac: 8, hp: '1', hd: { hitDice: 0, modifier: null, bonus: 0 },
       move: 120, attacks: [{ name: 'bite', dmg: '1' }], xp: [5, 1], morale: 45, size: 'T', infravision: false,
-      disease: 5, notes: 'Each bite: 5% chance of disease unless a save vs poison is made (disease not yet modelled).' },
+      disease: 5, notes: 'Each bite: 5% chance of disease unless a save vs poison is made.' },
     'rat-giant-bigger': { name: 'Giant rat', page: 218, ac: 7, hp: '1d4', hd: { hitDice: 0, modifier: null, bonus: 0 },
       move: 120, attacks: [{ name: 'bite', dmg: '1d3' }], xp: [7, 1], morale: 50, size: 'T', infravision: false, disease: 5 },
     'snake-giant-boa': { name: 'Giant boa', page: 231, ac: 5, hd: { hitDice: 6, modifier: 'plus', bonus: 1 },
@@ -68,12 +71,13 @@
     'frog-giant-1': { align: 'N', int: 'Non- (0)' }, 'frog-giant-2': { align: 'N', int: 'Non- (0)' }, 'frog-giant-3': { align: 'N', int: 'Non- (0)' },
     'bandit-footman': { align: 'NE', person: true }, 'bandit-archer': { align: 'NE', person: true },
     'ogre': { align: 'CE' }, 'zombie': { align: 'N', undead: 'zombie', int: 'Non- (0)' },
-    'rat-giant': { align: 'NE' }, 'rat-giant-bigger': { align: 'NE' },
+    'rat-giant': { align: 'NE' }, 'rat-giant-big': {align:'N'}, 'rat-giant-bigger': { align: 'NE' },
     'snake-giant-boa': { align: 'N' }, 'snake-giant-adder': { align: 'N' },
     'orc': { align: 'LE', person: true }, 'spider-giant': { align: 'CE' }, 'ooze-grey': { align: 'N' },
   };
   Object.keys(TAGS).forEach((k) => { if (MONSTERS[k]) Object.assign(MONSTERS[k], TAGS[k]); });
 
+  MONSTERS['rat-giant-sumatran']=MONSTERS['rat-giant'];
   function rollDice(expr, rnd) {
     rnd = rnd || Math.random;
     const m = String(expr).trim().match(/^(\d+)(?:d(\d+))?(?:\s*([+-])\s*(\d+))?$/);

@@ -129,7 +129,7 @@ window.DungeonFactions=(()=>{
       const claim=claims[base],replacement=n&&claim?.serial===n?ADNDBestiary.get(claim.kind):null;
       if(replacement&&(!Number.isInteger(claim.number)||claim.number<1||claim.number>Math.max(4,capacity(node.poly))))throw Error('Invalid outpost size.');
       const mon=replacement?{osricId:claim.kind,name:replacement.name,number:claim.number}:
-        n?arrival||settle(JSON.stringify([seed,gid]),original):original;
+        n?arrival||settle(JSON.stringify([seed,gid]),r.pt1?.[base]===gid?null:original):original;
       const side=identity(mon,gid,node,replacement&&claim);
       if(!sides.has(side.key))sides.set(side.key,{...side,units:[]});
       const command=commands[gid];
@@ -157,6 +157,7 @@ window.DungeonFactions=(()=>{
       if(!arrival||arrival.number>capacity(node.poly))return false;
       delete claims[base];delete recruits[old];delete commands[old];delete tribes[old];
       if(prior)prior.side.units=prior.side.units.filter(u=>u!==prior);
+      (r.pt1??={})[base]=gid;
       occupy(node,arrival);
       event(base,'settled',node.unit.mon.osricId);
     }

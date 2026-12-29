@@ -446,6 +446,39 @@
     "zombie-monster-zombie": {"name": "Zombie (monster zombie)", "page": 255, "freq": "Very rare", "size": "L", "align": "Neutral", "int": "Non- (0)", "move": 90, "ac": 6, "hd": {"hitDice": 6, "modifier": null, "bonus": 0}, "attacks": [{"name": "attack", "dmg": "2d8"}], "lair": 0, "xp": [145, 6], "senses": "Infravision 60ft"},
     "zombie-zombie": {"name": "Zombie (zombie)", "page": 255, "freq": "Rare", "size": "M", "align": "Neutral", "int": "Non- (0)", "move": 60, "ac": 8, "hd": {"hitDice": 2, "modifier": null, "bonus": 0}, "attacks": [{"name": "strike", "dmg": "1d8"}], "lair": 0, "xp": [30, 1], "senses": "Infravision 60ft"},
   };
+  // Older replacement groups were reconstructed from a seed and this eligibility test.
+  const legacySettlers=new Set(Object.keys(B).filter(id=>{
+    const b=B[id];return !b.unique&&(b.hd||b.hp)&&b.attacks?.length;
+  }));
+  // PT1: corrections to the extracted columns, before building the name index.
+  // OSRIC 3.0 GMG pp. 114, 147, 218, 229, 256. Keep explicit variants.
+  const diceHD=(hitDice,bonus=0)=>({hitDice,modifier:bonus?'plus':null,bonus});
+  const bite=dmg=>[{name:'bite',dmg}];
+  Object.assign(B['dog-or-wild'],{name:'Dog (ordinary or wild)',freq:'Common',noEnc:'4d4',
+    align:'Neutral',size:'S',int:'Semi- (2-4)',move:150,ac:7,hd:diceHD(1),attacks:bite('1d4'),
+    senses:'Keen smell',lair:0,morale:50,xp:[10,1],check:[]});
+  Object.assign(B.cockatrice,{hd:diceHD(5),hdText:'5',check:[],gmEffect:'Petrification on a hit'});
+  Object.assign(B['skeleton-warrior'],{hd:diceHD(9,2),gmAttack:'By weapon, +3 to hit. GM selects weapon and any higher HD.'});
+  Object.assign(B['zombie-juju'],{hd:diceHD(3,12),check:[]});
+  Object.assign(B['batrachian-tadpole'],{hd:diceHD(0),hp:'1d2',hdText:'1d2 hp'});
+  Object.assign(B.lich,{hd:diceHD(12),xp:[10000,16],gmEffect:'Paralysis on strike. GM determines any levels above 12 and additional XP.'});
+  B.caveman.attacks=[{name:'club or spear',dmg:'1d6'}];
+  B['rat-giant-big'].attacks=bite('1');
+  B['rat-giant-big'].check=[];
+  B['rat-giant-bigger'].attacks=bite('1d3');
+  for(const k of ['rat-giant-big','rat-giant-bigger'])B[k].disease=5;
+  // 1e MM Sumatran rat. Retain the equivalent OSRIC Bigger morale and XP.
+  // MM treasure type C is a lair reference, not an OSRIC carried-loot class.
+  B['rat-giant-sumatran']={...B['rat-giant-bigger'],name:'Rat, giant (Sumatran)',noEnc:'5d10',
+    size:'S',swim:60,align:'Neutral (evil)',fearFire:true,treasureType:'C',lootText:'1e type C (lair, GM)',
+    abilities:'1e Monster Manual · Fears fire. Avoids strong parties unless commanded. Can swim and bite underwater. Disease on 5% of wounds, save vs poison.'};
+  for(const [id,description] of Object.entries({
+    'carcass-creeper':'Eight tentacles · paralysis', 'rot-grub':'Infestation',
+    'centipede-giant-big':'Poison only','centipede-giant-bigger':'Poison only',
+    'rust-monster':'Two attacks · rust',ghost:'Withering touch',poltergeist:'Telekinesis',
+    shrieker:'Shriek','slime-green':'Green slime contact', 'ant-giant-queen':'No melee attack',
+    'lurker-above':'Smother',trapper:'Special attack',disenchanter:'Disenchantment'
+  }))B[id].gmAttack=description;
   const norm = s => String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const byName = {};
   Object.keys(B).forEach((k) => { byName[norm(B[k].name)] = k; });
@@ -454,6 +487,7 @@
   const base = k => norm(B[k].name.replace(/\s*\(.*$/, ''));
   function find(name) {
     let n = norm(name);
+    if (/^(?:giant rats?|rats? giant)( sumatran)?$/.test(n)) return 'rat-giant-sumatran';
     if (byName[n]) return byName[n];
     const parts = n.split(' ');
     const flips = [n];
@@ -468,5 +502,5 @@
     if (hits.length) return hits.find(k => PLAIN.some(p => norm(B[k].name).endsWith(p))) || hits.sort((a, b) => B[a].name.length - B[b].name.length)[0];
     return null;
   }
-  window.ADNDBestiary = { B, find, get: id => B[id] || null };
+  window.ADNDBestiary = { B, find, legacySettler:id=>legacySettlers.has(id), get: id => B[id] || null };
 })();

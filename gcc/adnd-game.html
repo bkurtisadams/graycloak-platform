@@ -555,10 +555,10 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-class-data.js?v=1100108"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-purse.js?v=8474f478"></script>
-<script src="adnd-monsters.js?v=ee0d4905"></script>
+<script src="adnd-monsters.js?v=pt1"></script>
 <script src="adnd-treasure.js?v=199914"></script>
 <script src="adnd-retinue.js?v=1100106"></script>
-<script src="adnd-bestiary.js?v=3936f5f6"></script>
+<script src="adnd-bestiary.js?v=pt1"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=1902"></script>
 <script src="adnd-chat.js?v=197900"></script>
@@ -575,34 +575,34 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-documents.js?v=1100107"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
-<script src="osric-wilderness.js?v=5dd79452"></script>
-<script src="gcc-encounters.js?v=917cc309"></script>
+<script src="osric-wilderness.js?v=pt1"></script>
+<script src="gcc-encounters.js?v=pt1"></script>
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=rd2"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=rd2"></script>
-<script src="adnd-dungeon-rest.js?v=rd52"></script>
-<script src="adnd-road.js?v=partytravel1"></script>
+<script src="adnd-dungeon-rest.js?v=pt1"></script>
+<script src="adnd-road.js?v=pt1"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
-<script src="osric-dungeon.js?v=rd5"></script>
-<script src="adnd-dungeon-factions.js?v=rd71"></script>
+<script src="osric-dungeon.js?v=pt1"></script>
+<script src="adnd-dungeon-factions.js?v=pt1"></script>
 <script src="adnd-dungeon-bargains.js?v=rd91"></script>
 <script src="adnd-dungeon-council.js?v=rd91"></script>
 <script src="adnd-dungeon-conflict.js?v=rd61"></script>
-<script src="adnd-dungeon-population.js?v=rd52"></script>
+<script src="adnd-dungeon-population.js?v=pt1"></script>
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd81"></script>
 <script src="adnd-campaign-dungeons.js?v=rd71"></script>
-<script src="adnd-dungeon.js?v=rd61"></script>
+<script src="adnd-dungeon.js?v=pt1"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
 <script src="adnd-moathouse.js?v=1103600"></script>
-<script src="adnd-shared-dungeon.js?v=1103705"></script>
+<script src="adnd-shared-dungeon.js?v=pt1"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-personal-party.js"></script>
@@ -2931,6 +2931,7 @@ function showSighting(){
   const details=w.name+(w.ranged?' · '+ammoCount(w.ammo)+' '+(AMMO_WORD[w.ammo]||'available'):'');
   const banner=DungeonFactions.banner(grp(f.gid)),standing=banner&&DungeonFactions.player();
   const html='<strong>'+ESC(f.name)+' · '+Math.round(ftApart(ME0,f))+' ft</strong> · '+ESC(reaction)+
+    (f.M.gmAttack||f.M.gmEffect?'<br>GM resolution · '+ESC(f.M.gmAttack||f.M.gmEffect):'')+
     (standing?'<div>'+ESC(banner+' · '+standing.terms(banner))+' <button data-do="parley" '+(!personalSight(f)||ftApart(ME0,f)>60?'disabled':'')+'>Parley</button></div>':'')+
     (sneaking?'<small>Sneaking · '+ESC(sneakOdds())+'</small>':'')+
     '<div>'+ESC(firstName()+' · '+details)+'</div><div>'+ESC(why||'Clear shot · '+hitPreview(th,th.mod))+'</div>'+
@@ -3288,7 +3289,7 @@ function pcToHit(f,w,o={}){
 const sgn=n=>(n<0?' − ':' + ')+Math.abs(n);
 // ── combat flow (OSRIC 3.0 Player Guide ch. 6) ──
 const fullSq=()=>Math.floor(moveRate()*10*hasteF(ME0)/FT+1e-9);            // a round's movement in 3⅓ ft spaces
-const fullSq2=f=>Math.floor((f.M.move||60)/slowDiv(f)/FT+1e-9);
+const fullSq2=f=>Math.floor((f.M.move??60)/slowDiv(f)/FT+1e-9);
 const segCap=n=>Math.max(1,Math.round(n/10));                   // movement in one segment is a tenth of a round's
 function card(html){say('log','<div class="card">'+html+'</div>');}
 function line(html){say('log','<div>'+html+'</div>');}
@@ -3435,6 +3436,10 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
     allies:party().filter(a=>!a.dead&&!a.carried&&!a.fallen&&(!a.stay||stayHere(a))&&fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
   const intro=resume?'The fight is still on.':patrol?(g.wandering?'Wandering monsters approach. ':'A patrol approaches. ')+g.name+'.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
+  for(const M of new Map(CB.foes.map(f=>[f.M.name,f.M])).values()){
+    if(M.gmAttack||M.gmEffect)sys(ESC('GM resolution · '+M.name+' · '+(M.gmAttack||M.gmEffect)));
+    if(M.fearFire)sys('GM · Giant rats flee fire and avoid strong parties unless commanded to fight.');
+  }
   if(!resume&&g.faction?.organized)logl(ESC('You recognize the colors of the '+g.faction.key+'. Nearby allies may join the fight.'));
   if(!resume)party().filter(a=>a.quest&&fitToFight(a)&&okPos(a)&&!CB.allies.includes(a)).forEach(a=>sys(ESC(aFirst(a))+' stands back: this is not the job '+(a.sex==='female'?'she':'he')+' was lent for.'));
   // a road encounter (adnd-road.js) has already rolled surprise and placed the foes at the encounter distance
@@ -4126,6 +4131,7 @@ function foeRoute(f,t,surprise){
   return {route,full,probe,k:route.findIndex(c=>canReach(probe(c),t))};
 }
 function foePlan(f){
+  if(f.M.gmAttack)return {k:'none'};
   if(helpless(f)||stuck(f))return {k:'none'};
   if(f.cmd){if(f.cmd==='flee')return {k:'flee'};if(f.cmd==='approach'&&f.cmdBy&&partyTargets().includes(f.cmdBy)&&gap(f,f.cmdBy)>sq5(1))return {k:'approach',tgt:f.cmdBy};
     if(f.cmd==='halt'){const inR=partyTargets().filter(t=>canReach(f,t));return inR.length?{k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR[0]}:{k:'none'};}
@@ -4328,6 +4334,7 @@ function foeDo(f,P,T,inR){
 }
 function foeAct(f,surprise){
   CB.acted.add(f);
+  if(f.M.gmAttack&&!f.routing)return sys(ESC('GM resolution · '+f.name+' · '+f.M.gmAttack));
   if(helpless(f)||stuck(f))return;
   let halted=false;
   if(f.dead&&f.diedRound===CB.round&&f.diedSeg===CB.seg)
@@ -4402,6 +4409,16 @@ function pcAC(opt){
 }
 // 1.6.3.5 unhelmed: off until the shops sell helmets (every character would be bare-headed otherwise)
 function unhelmed(){return false;}
+function woundEffect(f,attack,target,save,iv,pf){
+  if(f.M.gmEffect)sys(ESC('GM resolution · '+f.M.gmEffect));
+  if(!f.M.disease||attack.name!=='bite'||d(100)>f.M.disease)return;
+  const pc=target===ME0,c=pc?CUR:target.ch;
+  const result=ADNDProtection.save(d(20),save,protectionOf(c),{
+    Stalwart:ADNDChargen.stalwartBonus(c||target),invisibility:iv,prayer:prayMod(target),
+    protection:pf,familiar:pc?famSaveBonus():0});
+  sys(ESC(pc?firstName():aFirst(target))+' · Rat bite · save vs poison '+result.text+
+    (result.ok?' · no infection.':' · serious disease — GM resolution required.'));
+}
 function foeAttack(f,o){
   o=o||{};if(CB)CB.striker=f.name;
   const iv=invisMod(ME0),rr=!!CB&&!iv&&(o.rear||!o.flee&&behind(f,ME0)),x2=o.set?2:1;if(CB){faceTo(f,ME0);faceTo(ME0,f,true);}
@@ -4418,6 +4435,7 @@ function foeAttack(f,o){
     if(!landed)CombatFeedback.solo(ME0,0);
     if(landed){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2+pm);setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+      woundEffect(f,a,ME0,+CUR.savePPD||16,iv,pf);
       if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
       if(a.poison==='death'){
         const result=window.ADNDProtection.save(d(20),+CUR.savePPD||16,protectionOf(CUR),{
@@ -4766,7 +4784,7 @@ function moraleCheckNow(gid){
   if(margin<=0){sys(lw+': d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — '+(lone?'it stands.':'they stand.')+(n+1===2?(lone?' It':' They')+' will fight to the death.':''));if(n+1===2)CB.checks[gid+'-fanatic']=1;return;}
   // 1.6.8: fail by up to 50 and they run (GM ruling for 26–50), by 51+ they surrender; a group that is cornered, or that
   // knows every foe on its feet is faster than it, surrenders rather than run
-  const up=mem.filter(active),slow=Math.min(...up.map(f=>f.M.move||60)),them=(curHp()>0&&!CB.pcOut?[moveRate()*10]:[]).concat(CB.allies.filter(allyUp).map(a=>aStat(a).move||0));
+  const up=mem.filter(active),slow=Math.min(...up.map(f=>f.M.move??60)),them=(curHp()>0&&!CB.pcOut?[moveRate()*10]:[]).concat(CB.allies.filter(allyUp).map(a=>aStat(a).move||0));
   const outrun=them.length&&them.every(m=>m>slow),surrender=margin>=51||outrun||up.every(f=>!awayCell(f,fullSq2(f)));
   mem.filter(active).forEach(f=>{if(surrender){f.surrendered=true;}else f.routing=true;});
   const who='The '+ESC((lone?mem[0].name:g.name).toLowerCase());
@@ -5510,6 +5528,7 @@ function foeHitAlly(f,a,o){
     if(!landed)CombatFeedback.solo(a,0);
     if(landed){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2+pm);setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
+      woundEffect(f,at,a,st.save,iv,pf);
       if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
       if(at.poison==='death'){
         const result=window.ADNDProtection.save(d(20),st.save,protectionOf(a.ch),{
@@ -8705,7 +8724,10 @@ function gmWin(tab){
   }else if(T==='world'){
     const renewal=SC==='dungeon'&&ADNDDungeon.on?.site&&ADNDDungeon.levels[Number(LV.slice(1))]?.restock;
     const opts=Object.entries(SCENES).flatMap(([k,s])=>s.levelNames?Object.entries(s.levelNames).map(([l,n])=>[k+'|'+l,s.name+' · '+n]):[[k+'|',s.name]]);
-    body='<div class="cat">SHARED DUNGEONS</div><div class="row"><span class="nm">Moathouse and Abbey · edit, test and publish</span><button class="buy" id="gm-dungeon-editor"'+(CB?' disabled':'')+'>Dungeon editor</button></div>'+
+    const reviews=SC==='dungeon'?ADNDDungeon.levels[Number(LV.slice(1))]?.rooms.filter(({p})=>p.review)||[]:[];
+    if(SC==='dungeon')for(const roll of lj(foesKey(CUR,SC))?.[LV+'-review']?.rolls||[])
+      reviews.push({p:{id:'—',review:'Wandering · '+roll.name+' × '+roll.number+' · minute '+roll.at}});
+    body=(reviews.length?'<div class="cat">GM RESOLUTION</div>'+reviews.map(({p})=>'<div>Room '+p.id+' · '+ESC(p.review)+'</div>').join(''):'')+'<div class="cat">SHARED DUNGEONS</div><div class="row"><span class="nm">Moathouse and Abbey · edit, test and publish</span><button class="buy" id="gm-dungeon-editor"'+(CB?' disabled':'')+'>Dungeon editor</button></div>'+
       '<div class="cat">TELEPORT</div><div class="row"><span class="nm">Click anywhere on this map to appear there</span><button class="buy" id="gm-tp"'+(CB?' disabled':'')+'>Teleport</button></div>'+
       '<div class="row"><span class="nm">Go to</span><select id="gm-scene" class="gm-in" style="width:220px">'+opts.map(([v,n])=>'<option value="'+ESC(v)+'"'+(v===SC+'|'+(LV||'')?' selected':'')+'>'+ESC(n)+'</option>').join('')+'</select><button class="buy" id="gm-jump"'+(CB?' disabled':'')+'>Go</button></div>'+
       '<div class="cat">TIME</div><div class="row"><span class="nm">Move the clock on (no healing)</span><input id="gm-hrs" class="gm-in" type="number" min="1" value="8" style="width:64px"><select id="gm-unit" class="gm-in"><option value="60">hours</option><option value="1440">days</option></select><button class="buy" id="gm-time">Advance</button></div>'+
@@ -8905,7 +8927,7 @@ async function boot(){
 <script src="adnd-creatures.js?v=199400"></script>
 <script src="adnd-creature-sync.js?v=191500"></script>
 <script src="adnd-creature-scenes.js?v=1103704"></script>
-<script src="adnd-monster-book.js?v=rd52"></script>
+<script src="adnd-monster-book.js?v=pt1"></script>
 <script src="adnd-actors.js?v=191900"></script>
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>

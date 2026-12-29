@@ -1,8 +1,9 @@
 // A placed group belongs to the same character and scene as its saved combat state.
 window.GCCMonsterBook=(()=>{
   const entry=id=>ADNDBestiary.get(id);
-  const playable=b=>!!(b&&Number.isFinite(b.ac)&&(b.hp||b.hd?.hitDice>0)&&b.attacks?.length&&
+  const playable=b=>!!(b&&!b.gmAttack&&Number.isFinite(b.ac)&&(b.hp||b.hd?.hitDice>0)&&b.attacks?.length&&
     b.attacks.every(a=>a.byWeapon||/^\d+(d\d+)?(\s*[+-]\s*\d+)?$/.test(a.dmg)));
+  const placeable=b=>playable(b)||!!(b&&Number.isFinite(b.ac)&&(b.hp||b.hd?.hitDice>0));
   function hd(b){
     const h=b.hd;
     if(b.version===1&&h)return h.hitDice+(h.bonus?(h.modifier==='minus'?'−':'+')+h.bonus:'')+(b.hp?' · '+b.hp+' hp':'');
@@ -248,6 +249,7 @@ window.GCCMonsterBook=(()=>{
         const list=rules.creatureFamilies(!Array.isArray(b.creatureFamilies)&&b.baseId&&entry(b.baseId)||b);
         if(list.length)lines.push(['Weapon targets',list.map(k=>rules.families[k]).join(', ')]);
       }
+      if(gm&&(b.gmAttack||b.gmEffect))lines.push(['GM resolution',b.gmAttack||b.gmEffect]);
       if(gm&&b.abilities)lines.push(['Special abilities',b.abilities]);
       if(gm&&b.tags)lines.push(['Traits',Object.keys(b.tags).filter(k=>b.tags[k]&&b.tags[k]!=='None').map(k=>k==='undead'?'Turn as '+b.tags[k]:k).join(', ')]);
       box.innerHTML='<button data-back>‹ All monsters</button><h3>'+esc(b.name)+'</h3><small>'+(custom?esc(b.kind+' · '+(find(id).folder||'Unfiled')):'OSRIC · p. '+esc(String(b.page||'—')))+'</small><dl>'+lines.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(String(v))+'</dd>').join('')+'</dl>';
@@ -338,7 +340,7 @@ window.GCCMonsterBook=(()=>{
   }
   function placeGroup(id,n,x,y,block,arrival=null){
     const b=block||entry(id);
-    if(!playable(b)||!Number.isInteger(n)||n<1||(!arrival&&n>8))throw Error('Check monster and group size.');
+    if(!(arrival?placeable(b):playable(b))||!Number.isInteger(n)||n<1||(!arrival&&n>8))throw Error('Check monster and group size.');
     const occupied=[tok,...party().filter(okPos),...FOES.filter(alive),...GCCCreatureScenes.contacts()];
     const free=(i,j)=>i>=0&&j>=0&&i<NC&&j<NR&&cc(i)<S.cols&&cc(j)<S.rows&&standable(i,j)&&(!arrival||arrival.free(i,j))&&!occupied.some(a=>ci(a.x)===i&&ci(a.y)===j);
     if(!free(x,y))throw Error('Choose an open, unoccupied square.');
@@ -382,5 +384,5 @@ window.GCCMonsterBook=(()=>{
     });
     draw();return gid;
   }
-  return {mount,restore,playable,hd,placeGroup};
+  return {mount,restore,playable,placeable,hd,placeGroup};
 })();

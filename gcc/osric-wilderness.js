@@ -6,7 +6,7 @@
 // place (hamlet, castle, village…). ALIAS maps a table name to its ADNDBestiary id where find() alone would miss or
 // pick the wrong entry (null = no stat block: ordinary birds). Number encountered is the bestiary's No. Encountered.
 // Assumptions to confirm: spider and centipede sizes large/huge/giant = big/bigger/biggest; human bands fight as
-// their footmen (bandits, merchants); "Rat" and "Rat, giant" = giant rat big/bigger.
+// their footmen (bandits, merchants); "Rat" and "Rat, giant" = giant rat big/Sumatran.
 (function () {
   'use strict';
   const MAIN = {"plains": [[19, "airborne"], [10, "animal"], [2, "dragon"], [1, "giant"], [20, "human"], [8, "humanoid"], [15, "monster"], [3, "npc"], [1, "undead"], [10, "invertebrates"], [8, "water"], [3, "special"]], "rural": [[10, "airborne"], [10, "animal"], [1, "dragon"], [1, "giant"], [36, "human"], [8, "humanoid"], [10, "monster"], [4, "npc"], [1, "undead"], [10, "invertebrates"], [8, "water"], [1, "special"]], "forest": [[10, "airborne"], [20, "animal"], [6, "dragon"], [5, "giant"], [7, "human"], [8, "humanoid"], [20, "monster"], [2, "npc"], [1, "undead"], [9, "invertebrates"], [10, "water"], [2, "special"]], "hills": [[15, "airborne"], [10, "animal"], [5, "dragon"], [10, "giant"], [20, "human"], [15, "humanoid"], [15, "monster"], [2, "npc"], [1, "undead"], [5, "invertebrates"], [1, "water"], [1, "special"]], "mountains": [[19, "airborne"], [20, "animal"], [5, "dragon"], [8, "giant"], [10, "human"], [15, "humanoid"], [5, "monster"], [2, "npc"], [1, "undead"], [7, "invertebrates"], [3, "water"], [5, "special"]], "desert": [[4, "airborne"], [15, "animal"], [5, "dragon"], [5, "giant"], [20, "human"], [12, "humanoid"], [15, "monster"], [7, "npc"], [1, "undead"], [5, "invertebrates"], [10, "water"], [1, "special"]], "wetlands": [[5, "airborne"], [10, "animal"], [3, "dragon"], [2, "giant"], [2, "human"], [15, "humanoid"], [20, "monster"], [1, "npc"], [2, "undead"], [20, "invertebrates"], [15, "water"], [5, "special"]], "jungle": [[15, "airborne"], [10, "animal"], [2, "dragon"], [2, "giant"], [8, "human"], [12, "humanoid"], [18, "monster"], [2, "npc"], [5, "undead"], [15, "invertebrates"], [10, "water"], [1, "special"]]};
@@ -19,7 +19,7 @@
     "Zombie": "zombie-zombie",
     "Lizard, giant": "lizard-giant-giant",
     "Rat": "rat-giant-big",
-    "Rat, giant": "rat-giant-bigger",
+    "Rat, giant": "rat-giant-sumatran",
     "Cattle, wild": "cattle-cattle",
     "Centipede, large": "centipede-giant-big",
     "Centipede, huge": "centipede-giant-bigger",
