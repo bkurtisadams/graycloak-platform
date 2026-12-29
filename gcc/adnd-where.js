@@ -29,6 +29,7 @@ const ADNDWhere = (function () {
     const url = new URL(path, location.href);
     url.searchParams.set('pc', id || '');
     url.searchParams.set('campaign', campaign || '');
+    if(query.get('personal')==='1'&&id&&String(id)===String(pc))url.searchParams.set('personal','1');
     return url.pathname + url.search + url.hash;
   }
   function scoped(base,id=pc){
@@ -63,18 +64,34 @@ const ADNDWhere = (function () {
     return null;
   }
   function read2(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  // Only the verified leader's travel view moves this device's assembled party.
+  const manifestKey=()=>JSON.stringify(['osric-travel',campaign,pc]);
+  function setCompany(uid,ids){
+    sessionStorage.setItem(manifestKey(),JSON.stringify({uid,ids}));
+  }
+  function company(id){
+    if(query.get('personal')!=='1'||String(pc)!==String(id))return [];
+    const group=JSON.parse(sessionStorage.getItem(manifestKey())||'null');
+    const uid=typeof GCCAuth!=='undefined'&&GCCAuth.getUser()?.uid;
+    return uid&&group?.uid===uid&&group.ids[0]===String(pc)?group.ids.slice(1):[];
+  }
+  function writeLocation(cp,id,record){
+    const saved=write(cp,id,record);
+    if(cp===campaign)for(const member of company(id))write(cp,member,{...record});
+    return saved;
+  }
   function setScene(id, scene, pos, cp, entrance) {
     if (id == null) return null;
     const campaignId=cp === undefined ? camp() : cp;
     const last=read(key(campaignId,id));
     const origin=entrance || (last?.kind==='scene' && last.scene===scene && last.entrance);
-    return write(campaignId, String(id), Object.assign({ kind: 'scene', scene }, origin ? {entrance:origin} : {}, pos ? { fx: pos.fx, fy: pos.fy, level: pos.level || 0 } : {}));
+    return writeLocation(campaignId, String(id), Object.assign({ kind: 'scene', scene }, origin ? {entrance:origin} : {}, pos ? { fx: pos.fx, fy: pos.fy, level: pos.level || 0 } : {}));
   }
   function setWorld(id, col, row, hex, cp, sub) {
     if (id == null) return null;
     const r = { kind: 'world', col: col == null ? null : col, row: row == null ? null : row, hex: hex || null };
     if (sub) r.sub = String(sub);
-    return write(cp === undefined ? camp() : cp, String(id), r);
+    return writeLocation(cp === undefined ? camp() : cp, String(id), r);
   }
   // Only hand off after the canonical location was actually persisted.
   function saved(id,record){
@@ -90,5 +107,5 @@ const ADNDWhere = (function () {
     window.GCCSidebar?.handoff('scene');
     return true;
   }
-  return { arrive, saved, pc, link, scoped, clockKey, camp, get, setScene, setWorld, key };
+  return { setCompany, company, arrive, saved, pc, link, scoped, clockKey, camp, get, setScene, setWorld, key };
 })();

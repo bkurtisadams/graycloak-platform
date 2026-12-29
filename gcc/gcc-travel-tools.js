@@ -9,7 +9,20 @@
     const c=window.GCC_ACTIVE_PC;
     if(!c)return null;
     const ret=JSON.parse(localStorage.getItem('gcc-retinue-'+c._id)||'{}');
-    return {name:c.characterName,flight:ADNDRiding.flight(c,ret),move:current()?.move??c._footPace,followers:c._travelFollowers||[]};
+    const followers=[...(c._travelFollowers||[])],flight=ADNDRiding.flight(c,ret);
+    const ids=ADNDWhere.company(c._id);
+    if(ids.length){
+      const sheets=GCC.load(GCC.KEYS.add1eChars)||[];
+      for(const id of ids){
+        const member=sheets.find(pc=>String(pc._id)===id);
+        if(!member)continue;
+        const equipment=JSON.parse(localStorage.getItem('gcc-retinue-'+id)||'{}');
+        const ride=ADNDRiding.selected(member,equipment,'',member._load);
+        followers.push({name:member.characterName,move:ride?.move??member._footPace??(parseInt(member.moveBase,10)||12),hp:member.hpCurrent});
+        flight.push(...ADNDRiding.flight(member,equipment));
+      }
+    }
+    return {name:c.characterName,flight,move:current()?.move??c._footPace,followers};
   }
   function pace(){
     const local=card();

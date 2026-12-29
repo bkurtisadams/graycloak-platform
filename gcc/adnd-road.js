@@ -253,8 +253,8 @@
   function patrolled(f) { const m = /^(\d+)d(\d+)(.*)$/.exec(String(f).replace(/\s+/g, '')); if (!m || +m[1] < 10) return null; return Math.max(1, Math.round(+m[1] / 10)) + 'd' + m[2] + m[3]; }
 
   async function begin(id,live=false) {
-    const P=load(id), c=live&&String(CUR?._id)===String(id)?CUR:playable().find(x=>String(x._id)===String(id));
-    if (!P || !c || isDead(c) || (live && !playable().some(x=>String(x._id)===String(id)))) return false; // Authentication or roster sync may still be pending.
+    const P=load(id), c=(live||personalLeader===id)&&String(CUR?._id)===String(id)?CUR:playable().find(x=>String(x._id)===String(id));
+    if (!P || !c || isDead(c) || (live && personalLeader!==id && !playable().some(x=>String(x._id)===String(id)))) return false; // Authentication or roster sync may still be pending.
     CUR = c; show('world'); if(!live)loadRet();
     try { localStorage.setItem(ACTIVE_KEY, c._id); } catch (e) {}
     history.replaceState(null, '', location.href);

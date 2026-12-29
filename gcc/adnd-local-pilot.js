@@ -31,7 +31,7 @@ window.GCCLocalPilot=(()=>{
   const enabled=()=>{try{return localStorage.getItem('gcc-local-pilot')!=='0'}catch{return false}};
   const permitted=t=>t===trip&&CUR===t.pc&&String(CUR._id)===t.id&&ADNDWhere.camp()===t.camp&&
     t.uid===ADNDParty.me()&&!PTY.pid&&!CB&&SC===t.source&&world.classList.contains('on')&&
-    playable().some(c=>String(c._id)===t.id);
+    (personalLeader===t.id||playable().some(c=>String(c._id)===t.id));
   async function flush(){
     await GHSave.flush();
     if(typeof GCCSync!=='undefined')await GCCSync.flushPendingSaves?.();
@@ -110,7 +110,7 @@ window.GCCLocalPilot=(()=>{
       const eligible=t.uid?await solo(t):true;
       if(trip!==t)return;
       if(CUR!==t.pc||t.uid!==ADNDParty.me()||ADNDWhere.camp()!==t.camp||CB||SC!==t.source||
-         !world.classList.contains('on')||!playable().some(c=>String(c._id)===t.id)||
+         !world.classList.contains('on')||!(personalLeader===t.id||playable().some(c=>String(c._id)===t.id))||
          !ADNDWhere.saved(t.id,t.origin))throw Error('Character or location changed.');
       await flush();
       if(trip!==t||CUR!==t.pc||t.uid!==ADNDParty.me()||!ADNDWhere.saved(t.id,t.origin))throw Error('Character or location changed.');

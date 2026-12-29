@@ -564,7 +564,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-chat.js?v=197900"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=196100"></script>
-<script src="adnd-where.js?v=192801"></script>
+<script src="adnd-where.js?v=partytravel1"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
 <script src="adnd-weapon-breakdown.js?v=1100201"></script>
 <script src="adnd-abilities.js?v=1100108"></script>
@@ -583,7 +583,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-prompt.js?v=1103701"></script>
 <script src="adnd-economy.js?v=personal1"></script>
 <script src="adnd-dungeon-rest.js?v=1103704"></script>
-<script src="adnd-road.js?v=1103703"></script>
+<script src="adnd-road.js?v=partytravel1"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -1215,6 +1215,11 @@ async function joinAs(id,enter){
 // Campaign creation finishes in the lobby. Do not rely on a local GM roster.
 async function afterCreate(c){
   const key=joinKey(),cp=ADNDWhere.camp();
+  if(cp&&bornHere(c)&&new URLSearchParams(location.search).get('companion')==='1'){
+    c.partyCompanion=true;saveChar(c);
+    location.href='campaign-detail.html?'+new URLSearchParams({id:cp,partyEdit:'1'});
+    return;
+  }
   show('lobby');renderLobby();
   if(!key||!cp)return toast('Character saved. Sign in to join the campaign.');
   try{
@@ -2241,7 +2246,7 @@ function walkTo(tx,ty,then,allowed=null){
   };
   walking=GCCLifecycle.frame(step);return true;
 }
-function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);if(SC==='hommlet')savePartyPositions(p);window.ADNDQuests?.visit();}
+function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);savePartyPositions(p);window.ADNDQuests?.visit();}
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
@@ -2620,7 +2625,6 @@ function exitLabel(){
   return 'Leave town by the road';
 }
 function leaveTown(p){
-  if(personalLeader){toast('This party adventures in Hommlet. Use individual play to travel farther.');return;}
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(recovering()){recoveringWin();return;}
   if(inSettlement()){const why=handsWhy(CUR);if(why){if(window.leaveGearWin)leaveGearWin(p);else toast(why);return;}}
@@ -2662,7 +2666,6 @@ function leaveTown(p){
 }
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
 function toWorldMap(site,text){
-  if(personalLeader){toast('This party adventures in Hommlet. Use individual play to travel farther.');return;}
   if(recovering()){recoveringWin();return;}
   if(window.GCCLocalPilot?.open(site,text))return;
   separateMap(site,text);
@@ -2718,7 +2721,6 @@ function shortTermStayBehind(){
   nar(stay.map(m=>m.name).join(' and ')+(stay.length>1?' were':' was')+' hired for nearby work and won’t go so far. '+(stay.length>1?'They stay':(stay[0].sex==='female'?'She stays':'He stays'))+' behind in Hommlet.');
 }
 async function travelTo(sc,at,text,opt){
-  if(personalLeader&&sc!=='hommlet'){toast('This party adventures in Hommlet. Use individual play to travel farther.');return;}
   if(!opt?.rescue&&recovering()){recoveringWin();return false;}
   const prev=SC;
   function depart(){
@@ -2749,7 +2751,7 @@ async function travelTo(sc,at,text,opt){
 //  • XP for foes slain, surrendered or put to flight (PG 1.5.6 "otherwise overcome") — paid once per monster (xpPaid),
 //    and for those overcome before you flee or fall as well as at victory.
 let ENC=null,FOES=[],CB=null,RULES=window.GraycloakOSRIC3||null;
-import('./vendor/osric3-rules/browser-global.js').then(()=>{RULES=window.GraycloakOSRIC3||null;try{ensureAbil();}catch(e){}}).catch(e=>console.warn('OSRIC rules kernel did not load',e));
+const sceneRulesReady=import('./vendor/osric3-rules/browser-global.js').then(()=>{RULES=window.GraycloakOSRIC3||null;try{ensureAbil();}catch(e){}}).catch(e=>console.warn('OSRIC rules kernel did not load',e));
 const d=n=>1+Math.floor(Math.random()*n);
 const foesKey=(c,sc)=>ADNDDungeon.recordKey('gcc-foes-'+sc+'-'+c._id,c,sc);
 const grp=id=>ENC&&ENC.groups.find(g=>g.id===id);
@@ -5111,6 +5113,7 @@ let RET=null,TRAIL=[];
 let personalMembers=[],personalLeader=null;
 const personalMode=()=>new URLSearchParams(location.search).get('personal')==='1';
 async function assemblePersonal(id){
+  await sceneRulesReady;
   const campId=ADNDWhere.camp(),uid=GCCAuth.getUser()?.uid;
   if(!uid)throw Error('Sign in to resume this party.');
   const ids=PersonalParty.read(campId,uid);
@@ -5124,8 +5127,14 @@ async function assemblePersonal(id){
   if(seats.some(Boolean))throw Error('A selected PC is already in a traveling party. Review the roster.');
   const camp=campRecord()||{...await GCCInvite.getSharedData(campId),id:campId};
   const sheets=ids.map(k=>allChars().find(c=>String(c._id)===k));
-  if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)||outdoors(c)||whereOf(c)!=='hommlet'))
+  const place=c=>{
+    const loc=locOf(c);
+    return loc?.kind==='world'?JSON.stringify(['world',loc.hex,loc.sub]):whereOf(c);
+  };
+  const samePlace=c=>sheets[0]&&place(c)===place(sheets[0]);
+  if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)||!samePlace(c)))
     throw Error('A party member is unavailable. Review the party on the campaign overview.');
+  ADNDWhere.setCompany(uid,ids);
   personalLeader=id;
   personalMembers=sheets.slice(1).map(raw=>{
     const c=ActorInventory.view(raw),st=c.personalHommlet||{};
@@ -5143,6 +5152,8 @@ function personalRecords(list){
     for(const k of ['x','y','fallen','bound','carried','recoverUntil','ko','restStreak'])
       if(m[k]!=null)state[k]=m[k];
     m.ch.personalHommlet=state;
+    const load=loadInfo(0,m.ch);
+    m.ch._footPace=load.move;m.ch._load=load.w;
     const record=ActorInventory.pack(m.ch,lj(retKey(m.ch))||{},old.actorInventories);
     if(JSON.stringify(record)!==JSON.stringify(old)){
       m.ch._saved=Date.now();list[i]={...record,_saved:m.ch._saved};
@@ -5185,7 +5196,7 @@ function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
 function setAHp(m,v){if(CB&&v<=0&&aHp(m)>0&&!invulnCo())m.downAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(CB&&aHp(m)!==v)CombatFeedback.solo(m,aHp(m)-v);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
-  if(m.personalPC)return 'PC · '+m.ch.characterClass+' '+m.ch.level;
+  if(m.personalPC)return 'Companion · '+m.ch.characterClass+' '+m.ch.level;
   if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
   if(m.kind==='soldier')return R9.SOLDIERS[m.type].name;return R9.STANDARD[m.kind].name+(m.term==='short'?' (nearby only)':m.term==='long'?' (long journey)':'');
 }
@@ -7092,6 +7103,11 @@ async function enterWorld(id){
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   if(outdoors(c)){
+    if(personalMode()&&ADNDRoad.pending(c._id)&&!roadComplete(c._id)){
+      CUR=c;gearSetup(c);loadRet();
+      history.replaceState(null,'',ADNDWhere.link('adnd-game.html?enter=1&road=1',c._id));
+      return startRoad(c._id);
+    }
     if(window.GCCLocalPilot?.enabled()&&!PTY.pid&&!CB){
       CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;
       gearSetup(c);show('world');loadRet();
@@ -8756,6 +8772,11 @@ async function boot(){
   if(q.get('personal')==='1'&&act){
     if(!GCCAuth.getUser()){show('lobby');toast('Sign in to resume your Hommlet party.');}
     if(!GCCAuth.getUser())await new Promise(resolve=>GCCAuth.onAuthChange(u=>{if(u)resolve()}));
+    if(q.has('road')){
+      try{CUR=await assemblePersonal(act);gearSetup(CUR);loadRet();await startRoad(act)}
+      catch(e){roadStatus(e.message)}
+      return;
+    }
     await enterWorld(act);return;
   }
   if(act&&(q.get('road')||q.get('enter'))&&blockDeadEntry(act))return;
@@ -8796,7 +8817,7 @@ async function boot(){
 #local-loading{position:fixed;inset:0;z-index:50000;background:#19110bd9;color:#f3d08a;font:20px Alegreya,serif}
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
-<script src="adnd-local-pilot.js?v=196501"></script>
+<script src="adnd-local-pilot.js?v=partytravel1"></script>
 <link rel="stylesheet" href="adnd-ships.css?v=0b60b99e">
 <script src="gcc-landmarks.js?v=5567acbb"></script>
 <script src="gcc-officers.js?v=5d90e13b"></script>

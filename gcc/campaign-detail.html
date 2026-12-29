@@ -3145,7 +3145,7 @@ async function loadPersonalParty(){
   const host=document.getElementById('personal-party'),user=GCCAuth.getUser(),camp=getCamp();
   const el=host;
   if(!el||!camp)return;
-  if(!user){document.getElementById('osric-players').textContent='Sign in to view players.';el.textContent='Sign in to assemble a Hommlet party.';return;}
+  if(!user){document.getElementById('osric-players').textContent='Sign in to view players.';el.textContent='Sign in to assemble an adventuring party.';return;}
   const uid=user.uid;
   let players,gm;
   try{
@@ -3176,15 +3176,16 @@ async function loadPersonalParty(){
       if(ids.length){
         info(ids.map((id,i)=>{const c=byId.get(id);return c?name(c)+(i?'':' (leader)')+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP':'Unavailable PC'}).join('  /  '));
         const b=button('Resume party',()=>{location.href='adnd-game.html?'+new URLSearchParams({campaign:campId,pc:ids[0],enter:'1',personal:'1'})});
-        b.disabled=!ids.every(id=>byId.has(id)&&town(byId.get(id)))||Number(byId.get(ids[0])?.hpCurrent??1)<=-10;
+        b.disabled=!ids.every(id=>byId.has(id))||Number(byId.get(ids[0])?.hpCurrent??1)<=-10;
         if(!b.disabled){enter.href='adnd-game.html?'+new URLSearchParams({campaign:campId,pc:ids[0],enter:'1',personal:'1'});enter.textContent='Resume party →'}
       }
-      button(ids.length?'Manage party':'Assemble party',()=>paint(true)).disabled=!!activeFight;
+      button(ids.length?'Manage party':'Assemble party',()=>paint(true)).disabled=!!activeFight||ids.some(id=>byId.has(id)&&!town(byId.get(id)));
+      if(ids.some(id=>byId.has(id)&&!town(byId.get(id))))info('Return to Hommlet to change the lineup.');
       if(activeFight)info('Resume the encounter before changing the party.');
       return;
     }
     const choices=all.filter(fit);
-    info('Choose the PCs adventuring together in Hommlet on this device.');
+    info('Choose the PCs who will leave Hommlet together.');
     if(!choices.length)info('No available PCs. Create or join with a campaign character first.');
     const leader=document.createElement('select');leader.setAttribute('aria-label','Party leader');
     const checked=new Map();
@@ -3196,7 +3197,7 @@ async function loadPersonalParty(){
     for(const c of choices){
       const id=String(c._id),box=document.createElement('input'),label=document.createElement('label');
       box.type='checkbox';box.checked=ids.includes(id);box.onchange=refresh;checked.set(id,box);
-      label.style.display='block';label.append(box,document.createTextNode(' '+name(c)+' · '+(c.characterClass||'PC')+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP'));el.append(label);
+      label.style.display='block';label.append(box,document.createTextNode(' '+name(c)+(c.partyCompanion?' · Companion':'')+' · '+(c.characterClass||'PC')+' · '+(c.hpCurrent??c.hpMax)+'/'+c.hpMax+' HP'));el.append(label);
     }
     const label=document.createElement('label');label.append('Party leader ',leader);el.append(label);refresh();
     button('Save party',()=>{
@@ -3206,9 +3207,12 @@ async function loadPersonalParty(){
       try{PersonalParty.save(campId,uid,next);paint()}catch{info('Could not save this party on the device. Try again.')}
     });
     button('Cancel',()=>paint());
-    button('Roll a new PC',()=>{location.href=newAdndPC()});
+    button('Roll companion',()=>{const url=new URL(newAdndPC(),location.href);url.searchParams.set('companion','1');location.href=url});
   }
-  paint();
+  const url=new URL(location.href);
+  const edit=url.searchParams.has('partyEdit')&&!saved().some(id=>localStorage.getItem('gcc-fight-'+id));
+  if(edit){url.searchParams.delete('partyEdit');history.replaceState(history.state,'',url)}
+  paint(edit);
 }
 async function loadPlayCard(){
   const el=document.getElementById('play-card');if(!el)return;
