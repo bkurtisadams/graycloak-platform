@@ -10,7 +10,8 @@ const F=DungeonFactions;
 const room=(id,kind,n)=>({p:{id,neighbors:[3-id],item:{},stock:{monster:{name:kind,osricId:kind,number:n}}},poly:id});
 const resident=(x,y)=>({hp:2,hpMax:7,x,y,patrol:{x,y},xpPaid:false});
 function fixture(n=1){
-  return {rooms:[room(1,'orc',6),room(2,'goblin',n)],r:{serial:0,rooms:{}},
+  return {rooms:[room(1,'orc',5),room(2,'goblin',n)],r:{serial:0,rooms:{},factions:{
+    commands:{'L1-r1':{start:0,roles:[{rank:'Chief'}]}},claims:{},events:[],recruits:{}}},
     foes:{'L1-r1':Array.from({length:6},(_,j)=>resident(1,j)),
           'L1-r2':Array.from({length:n},(_,j)=>resident(2,j))}};
 }
@@ -55,7 +56,8 @@ for(let seed=0;seed<500;seed++){
 }
 assert.deepEqual(Object.keys(found).sort(),['capture','repulse','stalemate']);
 for(const change of [
- s=>s.rooms[1].p.stock.monster.osricId='orc',
+ s=>{s.rooms[1].p.stock.monster.osricId='orc';
+     s.r.factions.tribes={'L1-r1':'Broken Tusk','L1-r2':'Broken Tusk'};},
  s=>s.rooms[1].p.stock.monster.osricId='bat-giant',
  s=>s.rooms[0].p.neighbors=[],
  s=>s.rooms[1].p.item.sealed=true,

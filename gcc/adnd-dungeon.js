@@ -281,7 +281,7 @@
       const r = OSRICDungeon.mulberry32(OSRICDungeon.seedOf(ON.seed) + l * 1000 + p.id), type = 'dg:' + m.osricId;
       if (!ADNDMonsters.get(type)) { const M = ADNDRoad.statBlock(m.osricId, r); if (!M) return; ADNDMonsters.register(type, M); }
       // Keep replacement positions independent of which stat blocks this browser already cached.
-      const spots = spotsIn(poly, wave?OSRICDungeon.mulberry32(OSRICDungeon.seedOf(wave.seed+'-position')):r), n = Math.min((m.number || 1)+(p.faction?.extra||0), spots.length);
+      const spots = spotsIn(poly, wave?OSRICDungeon.mulberry32(OSRICDungeon.seedOf(wave.seed+'-position')):r), n = Math.min((m.number || 1)+(p.faction?.extra||0)+(p.faction?.command?.roles.length||0), spots.length);
       if (!n) return;
       const gid=wave?.id || 'L' + l + '-r' + p.id;
       // Recruits must not overlap surviving members who moved since creation.
@@ -293,7 +293,9 @@
       const nm0 = m.name.replace(/^(.*?),\s*(.*)$/, '$2 $1'), nm = nm0.charAt(0).toUpperCase() + nm0.slice(1).toLowerCase();   // the dungeon table's name, "Rat, Giant" → "Giant rat"
       out.push({ id:gid, cacheSeed:wave?.conquest?null:wave?.seed, faction:p.faction, name: nm, level: 'L' + l, aggro: 6, leash: 10,
         intro: n > 1 ? n + ' ' + nm.toLowerCase() + (/(s|men)$/.test(nm) ? '' : 's') + ' are here!' : 'A ' + nm.toLowerCase() + ' is here!',
-        members: spots.slice(0, n).map(([x, y],i) => ({ type, x, y, leader:p.faction?.chief===i })) });
+        members: spots.slice(0, n).map(([x, y],i) => ({
+          type,x,y,...(p.faction?.command?DungeonCommand.member(p.faction,i,type):null)
+        })) });
     });
     return out;
   }

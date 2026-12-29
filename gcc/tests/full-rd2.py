@@ -172,7 +172,19 @@ with sync_playwright() as pw:
     page.evaluate("""async()=>{
       window.clanSite=await CampaignDungeons.create('Goblin outpost','clan1','crypt',15,2);
       await ADNDDungeon.enterSite(clanSite);
-      if(!FOES.some(f=>f.gid==='L1-r6'&&f.leads))throw Error('Missing goblin leader');
+      if(FOES.some(f=>f.gid==='L1-r6'&&f.leads))throw Error('Unassigned leader');
+      gmWin('world');
+    }""")
+    page.select_option('#dg-command','L1-r6|lair')
+    page.click('#dg-install')
+    page.wait_for_function("!Array.from(document.querySelectorAll('#dg-command option')).some(o=>o.value==='L1-r6|lair')")
+    page.evaluate("""()=>{
+      closeWin();
+      const command=grp('L1-r6').faction.command;
+      if(command.start!==9||command.roles.length<3||command.roles.length>9)throw Error('Wrong retinue');
+      window.guardCount=command.roles.length;
+      const chief=FOES.find(f=>f.gid==='L1-r6'&&f.leads);
+      if(chief.i!==9||chief.hp!==12||chief.M.ac!==4||chief.M.attacks[0].dmg!=='2d4')throw Error('Bad chief');
       for(const f of FOES){
         if(f.gid!=='L1-r6'||f.i===0){f.dead=true;f.hp=0;f.xpPaid=true;}
         else f.hp=1;
@@ -186,8 +198,8 @@ with sync_playwright() as pw:
           const home=grp('L1-r6'),branch=ENC.groups.find(g=>g.id.startsWith('L1-r5-v'));
           if(!DungeonFactions.allied(home,branch))throw Error('No goblin outpost');
           const members=FOES.filter(f=>f.gid===home.id);
-          if(!members[0].dead||!members[0].xpPaid||!members[1].leads||members[1].hp!==1||members.length!==10)
-            throw Error('Bad succession or recruitment');
+          if(!members[0].dead||!members[0].xpPaid||members[1].leads||!members[9].leads||members[9].hpMax!==12||members[9].hp!==1||members.length!==10+guardCount)
+            throw Error('Bad command or recruitment');
           return [home.faction,branch.faction,FOES.map(f=>[f.gid,f.i,f.hp])];
         }""")
         if weeks:
@@ -195,14 +207,30 @@ with sync_playwright() as pw:
             page.evaluate('leaveTown()')
         else:
             assert original_snapshot==snapshot
-    print('PASS RD5 goblin succession, expansion, recruitment and Firestore reload')
+    page.evaluate("""()=>{
+      const f=FOES.find(f=>f.gid==='L1-r6'&&f.leads);
+      f.hp=0;f.dead=true;f.xpPaid=true;saveFoes();leaveTown();
+    }""")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("async()=>{addMinutes(CUR,52*7*1440);await ADNDDungeon.enterSite(clanSite)}")
+    assert page.evaluate("""()=>{
+      const dead=FOES.find(f=>f.gid==='L1-r6'&&f.i===9);
+      return dead.dead&&dead.xpPaid&&!FOES.some(f=>f.gid==='L1-r6'&&!f.dead&&f.leads);
+    }""")
+    print('PASS RD5.1 goblin command, expansion, recruitment, Firestore reload and no automatic succession')
     page.evaluate('leaveTown()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
       window.battleSite=await CampaignDungeons.create('Border War','war0','crypt',15,2);
       await ADNDDungeon.enterSite(battleSite);
+      if(DungeonFactions.allied(grp('L1-r10'),grp('L1-r12')))throw Error('Species alliance');
+      await DungeonCommand.install('L1-r10','lair');
+      const retinue=FOES.filter(f=>f.gid==='L1-r10'&&f.i>=11);
+      if(retinue.length<6||retinue.length>31||retinue.some(f=>f.hpMax!==15||f.M.ac!==4||f.M.hd.hitDice!==3||f.M.attacks[0].dmg!=='2d4'))throw Error('Bad orc command');
+      if(grp('L1-r12').faction.command)throw Error('Unrelated tribe affected');
+      await DungeonCommand.install('L1-r4','lair');
       const raid=grp('L1-r4'),target=grp('L1-r3');
-      if(raid.faction.kind!=='kobold'||target.faction.key!=='Black Lantern')throw Error('Unexpected factions');
+      if(raid.faction.kind!=='kobold'||target.faction.kind!=='bandit-brigand-footman')throw Error('Unexpected factions');
       for(const f of FOES){
         if(f.gid===raid.id)f.hp=1;
         else if(f.gid===target.id){if(f.i){f.dead=true;f.hp=0;f.xpPaid=true;}}
@@ -226,7 +254,7 @@ with sync_playwright() as pw:
           if(FOES.some(f=>f.gid==='L1-r3'||(f.fled&&!f.xpPaid)))throw Error('Unpaid or duplicate residents');
           const moved=wars.reduce((n,w)=>n+w.moved,0);
           if(FOES.filter(f=>f.reassigned).length!==moved)throw Error('Lost transfer receipt');
-          const clan=DungeonFactions.census(ENC.groups,FOES,LV).rows.find(r=>r.name==='Copper Claw');
+          const clan=DungeonFactions.census(ENC.groups,FOES,LV).rows.find(r=>r.name===grp('L1-r4').faction.key);
           if(clan.lost!==FOES.filter(f=>f.gid==='L1-r4'&&f.fled&&!f.reassigned).length)throw Error('Incorrect losses');
           return [wars,FOES.map(f=>[f.gid,f.i,f.hp,f.fled,f.xpPaid])];
         }""")
@@ -264,7 +292,7 @@ with sync_playwright() as pw:
       if(!CB||CB.foes.some(f=>f.gid===envoy().gid))throw Error('Protected group joined');
       for(const t of CB.foes){t.dead=true;t.hp=0;}
       endCheck();
-      if(DungeonFactions.player().rep('Copper Claw')!==3)throw Error('Rival standing');
+      if(DungeonFactions.player().rep(grp('L1-r4').faction.key)!==3)throw Error('Rival standing');
       if(!DungeonMissions.journal().includes("Ready for payment"))throw Error("Bounty missed");
       greet();
     }""")
@@ -280,7 +308,7 @@ with sync_playwright() as pw:
     assert page.evaluate("!CB&&DungeonFactions.peaceful(grp(envoy().gid))")
     page.once('dialog',lambda d:d.accept())
     page.evaluate("startCombat(grp(envoy().gid),envoy())")
-    assert page.evaluate("!!CB&&!DungeonFactions.peaceful(grp(envoy().gid))&&DungeonFactions.player().rep('Copper Claw')===-6")
+    assert page.evaluate("!!CB&&!DungeonFactions.peaceful(grp(envoy().gid))&&DungeonFactions.player().rep(grp('L1-r4').faction.key)===-6")
     page.evaluate("endCombat()")
     print('PASS RD7 four-PC parley, protected combat, rival reputation, sworn alliance, reload and betrayal')
     page.evaluate('leaveTown()')
@@ -294,7 +322,7 @@ with sync_playwright() as pw:
       try{Math.random=()=>.75;startCombat(grp(f.gid),null,true);}finally{Math.random=random;}
     }""")
     page.locator('#dg-talk').click(timeout=4000)
-    assert page.evaluate("!CB && DungeonFactions.player().safe('Copper Claw') && party().length===3")
+    assert page.evaluate("!CB && DungeonFactions.player().safe(grp('L1-r4').faction.key) && party().length===3")
     print('PASS RD7 first-round parley ends combat for all four PCs')
     page.evaluate('greet()')
     page.locator('#sighting [data-do="parley"]').click(timeout=3500)
@@ -331,7 +359,7 @@ with sync_playwright() as pw:
     }""")
     page.wait_for_function("!DungeonMissions.journal() && !document.querySelector('#dg-pay')",timeout=5000)
     print('RD8 payout',page.evaluate('[was,wealth()]'))
-    assert page.evaluate("wealth()[0]===was[0]+4&&wealth()[1]>=was[1]+5&&DungeonFactions.player().rep('Copper Claw')===2")
+    assert page.evaluate("wealth()[0]===was[0]+4&&wealth()[1]>=was[1]+5&&DungeonFactions.player().rep(grp('L1-r4').faction.key)===2")
     page.evaluate("window.paid=wealth();closeWin();leaveTown()")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate('ADNDDungeon.enterSite(jobSite)')
@@ -363,13 +391,13 @@ with sync_playwright() as pw:
     }""")
     parley()
     page.locator('#dg-letter').click(timeout=4000)
-    assert page.evaluate("DungeonFactions.treaty(CampaignDungeons.active.renewal.L1,'Copper Claw',receiver)?.kind==='truce'")
+    assert page.evaluate("DungeonFactions.treaty(CampaignDungeons.active.renewal.L1,grp('L1-r4').faction.key,receiver)?.kind==='truce'")
     assert not page.locator('#dg-pay').count()
     page.evaluate("closeWin();window.beforeLetter=wealth();greet()")
     parley()
     page.locator('#dg-pay').click(timeout=4000)
     page.wait_for_function("!DungeonMissions.journal()&&!document.querySelector('#dg-pay')",timeout=5000)
-    assert page.evaluate("wealth()[0]===beforeLetter[0]+8 && DungeonFactions.player().rep('Copper Claw')===3")
+    assert page.evaluate("wealth()[0]===beforeLetter[0]+8 && DungeonFactions.player().rep(grp('L1-r4').faction.key)===3")
     print('PASS RD8 delivery at rival, three-week treaty and hand-in at issuer')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
