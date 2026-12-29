@@ -27,12 +27,12 @@ with sync_playwright() as pw:
   page.add_script_tag(content="""ADNDParty.useDb(db,uid); var SC='hommlet',LV='L1',CUR={_id:'test'},SCENES={},RAW={},GCCLifecycle={status:{running:true}},torchLit=true,stairHold=false,follow=false,tok={},ADNDTreasure={gem:()=>1,jewel:()=>1,magicFind:()=>[]};
   const $=id=>document.getElementById(id),isGM=()=>uid==='gm', recovering=()=>false,inSettlement=()=>false, ESC=String,
   ci=x=>Math.floor(x*1.5+1e-9),cc=i=>(i+.5)/1.5,
-  winShell=(a,b,h)=>document.body.innerHTML=h, travelTo=async sc=>{SC=sc;loadLoot();return true},loadScene=async(sc,l)=>{LV=l;loadLoot();return true},
+  winShell=(a,b,h)=>document.body.innerHTML=h, travelTo=async (sc,at)=>{SC=sc;LV=at.level;loadLoot();return true},loadScene=async(sc,l)=>{LV=l;loadLoot();return true},
   toast=console.log,nar=console.log,bindClose=()=>{},closeWin=()=>{},hud=()=>{},draw=()=>{},sj=ADNDDungeon.write,lj=ADNDDungeon.readRecord,buildSegs=()=>{},savePos=()=>{},placeParty=()=>{},logl=()=>{},addMinutes=()=>{};
   """+s[s.index("const lootKey="):s.index("function lootHere()")]+s[s.index('function leaveTown(p)'):s.index('// Out onto the world map:')])
   return page
  gm=client('gm')
- gm.evaluate("""async()=>{const c=db.doc('campaigns/camp');await c.set({ownerUid:'gm'});await c.collection('players').doc('player').set({charId:'pc'})}""")
+ gm.evaluate("""async()=>{const c=db.doc('campaigns/camp');await c.set({ownerUid:'gm',worldTick:0});await c.collection('players').doc('player').set({charId:'pc'})}""")
  gm.evaluate('leaveTown()')
  gm.fill('#dg-seed','Barrow')
  gm.select_option('#dg-size','crypt')
@@ -86,7 +86,32 @@ with sync_playwright() as pw:
  other=gm.evaluate("CampaignDungeons.create('New Barrow','Barrow','crypt',10,2)")
  assert gm.evaluate("site=>ADNDDungeon.enterSite(site)",other)
  assert gm.evaluate("!ADNDDungeon.readRecord(ADNDDungeon.recordKey('gcc-foes-dungeon-test'))['L1-r3']")
- gm.evaluate("CampaignDungeons.close()")
+ gm.evaluate("""async()=>{
+  const groups={};
+  for(const {p} of ADNDDungeon.levels[1].rooms)
+    if(p.stock.monster?.osricId)groups['L1-r'+p.id]=[{dead:true,hp:0}];
+  if(!Object.keys(groups).length)throw Error('Missing test lair');
+  ADNDDungeon.write(ADNDDungeon.recordKey('gcc-foes-dungeon-test'),groups);
+  await CampaignDungeons.prepareDeparture();await CampaignDungeons.close(true);
+ }""")
  print('PASS same seed isolated by name')
- print('PASS two floors, cross-player persistence, private discoveries, saved site restoration')
+ # Emulator fixture only. Advance the server clock, never a player-owned field.
+ response=pw.request.new_context().patch(
+    'http://127.0.0.1:8133/v1/projects/demo-rd2/databases/(default)/documents/campaigns/camp?updateMask.fieldPaths=worldTick',
+    headers={'Authorization':'Bearer owner'},data={'fields':{'worldTick':{'integerValue':str(52*7*14400)}}})
+ assert response.ok,response.text()
+ player.evaluate("SC='hommlet';LV='L1'")
+ assert player.evaluate("site=>ADNDDungeon.enterSite(site)",other)
+ result=player.evaluate('ADNDDungeon.levels[1].restock')
+ assert result['clock']=='world' and result['weeks']==52 and result['groups']>0,result
+ player.evaluate("""async()=>{
+  const key=ADNDDungeon.recordKey('gcc-foes-dungeon-test');
+  ADNDDungeon.write(key,ADNDDungeon.readRecord(key));
+  await CampaignDungeons.prepareDeparture();await CampaignDungeons.close(true);
+ }""")
+ gm.evaluate("SC='hommlet';LV='L1'")
+ assert gm.evaluate("site=>ADNDDungeon.enterSite(site)",other)
+ assert gm.evaluate("ADNDDungeon.levels[1].restock.groups===0&&ADNDDungeon.levels[1].rooms.some(r=>r.p.settlers)")
+ gm.evaluate("CampaignDungeons.close()")
+ print('PASS world clock handoff, no double roll, two floors, private discoveries, saved site restoration')
  b.close()

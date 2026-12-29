@@ -148,6 +148,16 @@
         FRAME = { x1: o.x - Math.floor(wc / 2) - 1, y1: o.y - Math.floor(hc / 2) - 1, x2: o.x + Math.ceil(wc / 2) + 1, y2: o.y + Math.ceil(hc / 2) + 1 };
       }
       LEVELS[l] = convert(l);
+      if(ON.site){
+        const L=LEVELS[l], visit=CampaignDungeons.populate(l,L.rooms,pip);
+        L.restock={weeks:visit.weeks,groups:visit.count,clock:visit.clock};
+        for(const {p} of L.rooms){
+          const base='L'+l+'-r'+p.id, serial=visit.rooms[base];
+          if(!serial || !p.stock.monster)continue;
+          const id=DungeonRenewal.id(base,serial), seed=JSON.stringify([visit.seed,id]);
+          p.settlers={id,seed,monster:GEN.settlers(seed,p.stock.monster)};
+        }
+      }
     }
     if (n > (ON.maxLevel || 1)) { ON.maxLevel = n; if(!ON.site)activate(CUR, ON, false); }
     return true;
@@ -264,13 +274,14 @@
   function groupsFor(l) {
     const L = LEVELS[l], out = [];
     L.rooms.forEach(({ p, poly }) => {
-      const m = p.stock.monster; if (!m || !m.osricId || !window.ADNDRoad || !ADNDRoad.statBlock) return;
+      const wave=p.settlers, m = wave?.monster || p.stock.monster; if (!m || !m.osricId || !window.ADNDRoad || !ADNDRoad.statBlock) return;
       const r = OSRICDungeon.mulberry32(OSRICDungeon.seedOf(ON.seed) + l * 1000 + p.id), type = 'dg:' + m.osricId;
       if (!ADNDMonsters.get(type)) { const M = ADNDRoad.statBlock(m.osricId, r); if (!M) return; ADNDMonsters.register(type, M); }
-      const spots = spotsIn(poly, r), n = Math.min(m.number || 1, spots.length);
+      // Keep replacement positions independent of which stat blocks this browser already cached.
+      const spots = spotsIn(poly, wave?OSRICDungeon.mulberry32(OSRICDungeon.seedOf(wave.seed+'-position')):r), n = Math.min(m.number || 1, spots.length);
       if (!n) return;
       const nm0 = m.name.replace(/^(.*?),\s*(.*)$/, '$2 $1'), nm = nm0.charAt(0).toUpperCase() + nm0.slice(1).toLowerCase();   // the dungeon table's name, "Rat, Giant" → "Giant rat"
-      out.push({ id: 'L' + l + '-r' + p.id, name: nm, level: 'L' + l, aggro: 6, leash: 10,
+      out.push({ id: wave?.id || 'L' + l + '-r' + p.id, cacheSeed:wave?.seed, name: nm, level: 'L' + l, aggro: 6, leash: 10,
         intro: n > 1 ? n + ' ' + nm.toLowerCase() + (/(s|men)$/.test(nm) ? '' : 's') + ' are here!' : 'A ' + nm.toLowerCase() + ' is here!',
         members: spots.slice(0, n).map(([x, y]) => ({ type, x, y })) });
     });
@@ -284,6 +295,27 @@
     }
     for (let i = out.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [out[i], out[k]] = [out[k], out[i]]; }
     return out;
+  }
+  // New arrivals bring modest spoils in addition to normal carried loot.
+  // Keep an emptied cache as its own receipt, exactly like original hoards.
+  function spoils(groups,foes) {
+    if(!ON?.site)return;
+    let changed=false;
+    for(const g of groups){
+      if(!g.cacheSeed || g.level!==LV)continue;
+      const id='cache-'+g.id;
+      if(LOOT.some(c=>c.id===id))continue;
+      const members=foes.filter(f=>f.gid===g.id);
+      if(!members.length || members.some(f=>!f.dead&&!f.fled&&!f.surrendered))continue;
+      const rnd=OSRICDungeon.mulberry32(OSRICDungeon.seedOf(g.cacheSeed+'-spoils'));
+      const roll=n=>1+Math.floor(rnd()*n), depth=Number(LV.slice(1));
+      const coins={cp:0,sp:roll(10)+roll(10),ep:0,gp:depth*(roll(6)+roll(6)),pp:0};
+      const items=roll(12)===1?[ADNDTreasure.gem(rnd)]:[];
+      const {x,y}=g.members[0];
+      LOOT.push({id,level:LV,x,y,name:'Newcomers’ cache',kind:'hoard',coins,items});
+      changed=true;
+    }
+    if(changed){saveLoot();nar('The new inhabitants left a cache of valuables behind.');}
   }
   function placeTreasure() {
     const l = +String(LV).slice(1), L = LEVELS[l]; if (!L) return;
@@ -391,7 +423,7 @@
   async function restore(c) {
     const loc=ADNDWhere.get(c._id);
     if (loc?.scene==='dungeon' && loc.site) {
-      const cfg=await CampaignDungeons.open(loc.site,c);
+      const cfg=await CampaignDungeons.open(loc.site,c,true);
       try{
         const level=Number(String(loc.level||'L1').slice(1));
         if(CUR!==c || !Number.isInteger(level) || level<1 || level>cfg.plan.targets.length ||
@@ -446,5 +478,5 @@
     hud(); draw();
     return true;
   }
-  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, spoils, placeTreasure, cfgOf, dropTo, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();

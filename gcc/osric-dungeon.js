@@ -352,6 +352,23 @@
       else if (r.result === 'trick_trap') this._roomTrap(room);
     }
     async _generateMonster(withTreasure) { this._stockMonster(this._lastRoomPiece, withTreasure); }
+    // Redraw only the new inhabitants. Never alter the seeded map or D-12 hoard.
+    settlers(seed,original) {
+      const previous=Math.random, notes=this.logLines.length;
+      try {
+        Math.random=mulberry32(seedOf(seed));
+        for(let i=0;i<16;i++){
+          const room={};
+          this._stockMonster(room,false);
+          const m=room.stock?.monster, entry=m?.osricId&&window.ADNDBestiary?.get(m.osricId);
+          if(entry && !entry.unique && (entry.hd||entry.hp) && entry.attacks?.length)return m;
+        }
+        return original;
+      } finally {
+        Math.random=previous;
+        this.logLines.length=notes;
+      }
+    }
     _stockMonster(room, withTreasure) {
       const dl = this._level, ml = T.monsterLevel(dl), row = pick(T.LEVELS[ml.level], d(100));
       let name = row.name, formula = row.lair, note = '', npc = null;

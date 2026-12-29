@@ -1,3 +1,74 @@
+// RD3 house rule. Only complete weeks outside a named dungeon count.
+// A campaign tick is one OSRIC segment. GCC-only campaigns keep Greyhawk minutes.
+window.DungeonRenewal=(()=>{
+  const week=7*1440;
+  function clock(campaign,pc){
+    const tick=campaign?.worldTick;
+    if(Number.isSafeInteger(tick)&&tick>=0)return {source:'world',minute:tick/10};
+    if(typeof getClock!=='function')return null;
+    const minute=absMin(getClock(pc));
+    return Number.isSafeInteger(minute)?{source:'greyhawk',minute}:null;
+  }
+  // Store outstanding checks on deeper floors until their geometry is built.
+  // A resume never spawns monsters around the saved party.
+  function arrive(saved,now,resume){
+    const r=saved||{serial:0,due:0,rooms:{}};
+    if(!Number.isSafeInteger(r.serial)||r.serial<0||!Number.isInteger(r.due)||r.due<0||r.due>52||
+       !r.rooms||typeof r.rooms!=='object'||Array.isArray(r.rooms))throw Error('Invalid restocking record.');
+    if(now && r.source===now.source){
+      if(!resume && r.away && Number.isFinite(r.minute)){
+        r.due=Math.min(52,r.due+Math.max(0,Math.floor(Math.round((now.minute-r.minute)*10)/(week*10))));
+      }
+      r.minute=Math.max(now.minute,r.minute||0);
+    }else if(now)Object.assign(r,now);
+    r.away=false;
+    return r;
+  }
+  function depart(r,now){
+    if(!now)return;
+    r.minute=r.source===now.source?Math.max(now.minute,r.minute||0):now.minute;
+    r.source=now.source;
+    r.away=true;
+  }
+  const id=(base,n)=>n?base+'-v'+n:base;
+  function populate(level,rooms,foes,r,seed,inside){
+    if(!r.due)return 0;
+    const prefix='L'+level+'-';
+    const present=Object.entries(foes).filter(([k,v])=>k.startsWith(prefix)&&Array.isArray(v))
+      .flatMap(([,v])=>v).filter(f=>f&&!f.dead&&!f.fled);
+    const eligible=[];
+    for(const {p,poly} of rooms){
+      const base=prefix+'r'+p.id, stock=p.stock;
+      if(!stock.monster?.osricId || stock.start || stock.stairs || stock.unique ||
+          stock.monster.unique || stock.boss || p.item?.sealed)continue;
+      const group=id(base,r.rooms[base]), members=foes[group];
+      if(!Array.isArray(members)||!members.length||!members.every(f=>f&&(f.dead||f.fled)))continue;
+      if(present.some(f=>inside(f.x,f.y,poly)))continue;
+      eligible.push({base,group});
+    }
+    let total=0;
+    for(;r.due>0;r.due--){
+      const serial=++r.serial;
+      if(!eligible.length)continue;
+      const rnd=OSRICDungeon.mulberry32(OSRICDungeon.seedOf(JSON.stringify([seed,level,serial,'vacancy'])));
+      // Shuffle before testing to avoid bias toward low-numbered rooms.
+      for(let i=eligible.length-1;i>0;i--){
+        const j=Math.floor(rnd()*(i+1));
+        [eligible[i],eligible[j]]=[eligible[j],eligible[i]];
+      }
+      let added=0;
+      for(let i=eligible.length-1;i>=0&&added<2;i--){
+        if(rnd()>=1/6)continue;
+        const [{base,group}]=eligible.splice(i,1);
+        delete foes[group];
+        r.rooms[base]=serial;
+        added++;total++;
+      }
+    }
+    return total;
+  }
+  return {clock,arrive,depart,populate,id};
+})();
 // RD2. Immutable seeded layouts, mutable floor snapshots and a single writer
 // per site. Keep character knowledge and the original local expeditions separate.
 window.CampaignDungeons = (() => {
@@ -85,30 +156,44 @@ window.CampaignDungeons = (() => {
       if(force || s.dirty.size)await commit(s,false);
     });
   }
-  async function close(){
+  // Read the clock while departure can still be cancelled. Mark the site as
+  // vacant only once the destination scene actually replaces the dungeon.
+  async function prepareDeparture(){
+    const s=active;
+    if(!s)return;
+    const [snap]=await Promise.all([s.sites.parent.get({source:'server'}),flush()]);
+    if(active!==s)throw Error('Expedition changed during departure.');
+    s.departureClock=DungeonRenewal.clock(snap.data(),s.pc);
+  }
+  async function close(departed=false){
     const s=active;
     if(!s)return;
     await enqueue(s,async()=>{
       if(active!==s)return;
+      if(departed){
+        for(const r of Object.values(s.renewal))DungeonRenewal.depart(r,s.departureClock);
+        stage(s);
+      }
       while(s.dirty.size)await commit(s,false);
       await commit(s,true);
       clearInterval(s.timer);clearTimeout(s.delay);s.warning?.remove();
       active=null;
     });
   }
-  async function open(id,pc){
+  async function open(id,pc,resume=false){
     if(active || opening)throw Error('An expedition is already open.');
     opening=true;
     try{
       if(!/^site-[^/]+$/.test(id))throw Error('Invalid dungeon ID.');
       const ctx=await context(),ref=ctx.sites.doc(id);
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      const s={...ctx,ref,pc,token,dirty:new Map(),queue:Promise.resolve(),last:Date.now(),state:fresh(),saved:new Map()};
+      const s={...ctx,ref,pc,token,resumeFloor:resume?ADNDWhere.get(pc._id)?.level:null,dirty:new Map(),queue:Promise.resolve(),last:Date.now(),renewal:{},state:fresh(),saved:new Map()};
       await ctx.db.runTransaction(async tx=>{
         const snap=await tx.get(ref);
         if(!snap.exists)throw Error('Campaign dungeon missing.');
         const d=snap.data();
         if(d.holder && Date.now()-d.touched.toMillis()<120000)throw Error('Another expedition is inside. Try again after it leaves or after two minutes of inactivity.');
+        s.now=DungeonRenewal.clock((await tx.get(ctx.sites.parent)).data(),pc);
         s.cfg=config(id,d);s.rev=d.revision+1;
         tx.update(ref,{holder:s.uid,token,revision:s.rev,touched:stamp()});
       });
@@ -122,6 +207,7 @@ window.CampaignDungeons = (() => {
         if(!/^L([1-9]|10)$/.test(l) || +l.slice(1)>s.cfg.plan.targets.length || d.revision>=s.rev ||
            !Array.isArray(data.loot) || !data.foes || !data.traps || !data.doors || !data.unlocked)
           throw Error('Invalid dungeon floor. Entry stopped.');
+        s.renewal[l]=DungeonRenewal.arrive(data.renewal,s.now,resume);
         s.saved.set(l,d.payload);
         s.state.loot.push(...data.loot);
         for(const field of ['traps','foes'])Object.assign(s.state[field],data[field]);
@@ -167,13 +253,19 @@ window.CampaignDungeons = (() => {
         loot:state.loot.filter(c=>c.hidden&&c.found).map(c=>c.id)
       }));}catch{toast('Discovery notes could not be saved locally.');}
     }
+    stage(s,LV);
+    return true;
+  }
+  function stage(s,current){
+    const state=s.state;
     // The game saves all foes and loot together. Partition only visited
     // floors, retaining emptied hoards so the generator cannot refill them.
     for(let i=1;i<=s.cfg.plan.targets.length;i++){
       const l='L'+i;
-      if(l!==LV && !s.saved.has(l) && !s.dirty.has(l))continue;
+      if(l!==current && !s.saved.has(l) && !s.dirty.has(l))continue;
       const belongs=k=>k.startsWith(l+'-') || (i===1 && !/^L\d+-/.test(k));
       const payload=JSON.stringify({
+        renewal:s.renewal[l]??=DungeonRenewal.arrive(null,s.now,false),
         foes:Object.fromEntries(Object.entries(state.foes).filter(([k])=>belongs(k))),
         loot:state.loot.filter(c=>(c.level||'L1')===l).map(c=>c.hidden?{...c,found:false}:c),
         traps:Object.fromEntries(Object.entries(state.traps).filter(([k,v])=>belongs(k)&&v.sprung)),
@@ -184,7 +276,15 @@ window.CampaignDungeons = (() => {
     if(s.dirty.size&&!s.delay)s.delay=setTimeout(()=>{
       s.delay=null;if(active===s)flush().catch(e=>warn(s,e));
     },180);
-    return true;
+  }
+  function populate(level,rooms,inside){
+    const s=active,l='L'+level;
+    const r=s.renewal[l]??=DungeonRenewal.arrive(null,s.now,false);
+    const seed=JSON.stringify([s.camp,s.ref.id,s.cfg.seed]);
+    if(s.resumeFloor===l)r.due=0;
+    const weeks=r.due;
+    const count=DungeonRenewal.populate(level,rooms,s.state.foes,r,seed,inside);
+    return {seed,rooms:r.rooms,count,weeks,clock:r.source};
   }
   document.addEventListener('visibilitychange',()=>{
     const s=active;
@@ -230,7 +330,7 @@ window.CampaignDungeons = (() => {
             if(await ADNDDungeon.enterSite(doc.id))closeWin();
           });
         }
-        status.textContent=snap.empty?'No campaign dungeons yet.':'One expedition per dungeon at a time.';
+        status.textContent=snap.empty?'No campaign dungeons yet.':'One expedition at a time. Cleared lairs may gain new inhabitants after a week away.';
       }
       await refresh();
       button(root,'Refresh',refresh);
@@ -256,5 +356,5 @@ window.CampaignDungeons = (() => {
       document.getElementById('dg-summary').parentNode.after(createBox);
     }catch(e){status.textContent=message(e);}
   }
-  return {menu,create,open,close,key,record,flush,prefix,context,message,get active(){return active;}};
+  return {prepareDeparture,populate,menu,create,open,close,key,record,flush,prefix,context,message,get active(){return active;}};
 })();

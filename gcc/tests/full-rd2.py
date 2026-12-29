@@ -86,6 +86,57 @@ with sync_playwright() as pw:
     page.locator('#campaign-dungeons button').filter(has_text='Enter').click()
     page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
     assert page.evaluate("FOES.find(f=>f.gid===deadId).dead")
+    # Clear all but one group. Keep the survivor wounded. Empty one original hoard.
+    page.evaluate("""()=>{
+      window.protectedGroup=FOES[0].gid;
+      for(const f of FOES){
+        if(f.gid!==protectedGroup){f.dead=true;f.hp=0;f.xpPaid=true;}
+        else if(!f.dead)f.hp=1;
+      }
+      window.before=FOES.filter(f=>f.gid===protectedGroup).map(f=>[f.hp,f.dead]);
+      const t=LOOT.find(c=>c.kind==='hoard');window.original=t.id;
+      t.coins={};t.items=[];saveLoot();saveFoes();leaveTown();
+    }""")
+    def revisit(minutes):
+        page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+        page.evaluate("""m=>{
+          addMinutes(CUR,m);
+          leaveTown(PLACES.find(p=>p.kind==='exit'));
+        }""",minutes)
+        page.locator('#campaign-dungeons button').filter(has_text='Enter').click()
+        page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
+    revisit(5*1440)
+    assert page.evaluate("!FOES.some(f=>f.gid.includes('-v'))")
+    page.evaluate("leaveTown()")
+    revisit(30*7*1440)
+    page.evaluate("gmWin('world')")
+    assert '30 weeks checked' in page.evaluate('win.innerText')
+    assert not page.locator('#gm-respawn').count()
+    page.evaluate('closeWin()')
+    assert page.evaluate("""()=>{
+      const arrivals=FOES.filter(f=>f.gid.includes('-v'));
+      return arrivals.length>0 && arrivals.every(f=>f.hp>0&&!f.xpPaid) &&
+        JSON.stringify(before)===JSON.stringify(FOES.filter(f=>f.gid===protectedGroup).map(f=>[f.hp,f.dead])) &&
+        isEmptyLoot(LOOT.find(c=>c.id===original)) && !LOOT.some(c=>c.id.startsWith('cache-'));
+    }""")
+    page.evaluate("""()=>{
+      window.wave=FOES.find(f=>f.gid.includes('-v')).gid;
+      for(const f of FOES.filter(f=>f.gid===wave)){f.hp=0;f.dead=true;f.xpPaid=true;}
+      saveFoes();ensureLoot();ensureLoot();
+      const caches=LOOT.filter(c=>c.id==='cache-'+wave);
+      if(caches.length!==1||!caches[0].coins.gp)throw Error('Missing or duplicate cache');
+      caches[0].coins={};caches[0].items=[];saveLoot();leaveTown();
+    }""")
+    revisit(0)
+    assert page.evaluate("FOES.some(f=>f.gid===wave&&f.dead)&&isEmptyLoot(LOOT.find(c=>c.id==='cache-'+wave))")
+    page.evaluate("leaveTown()")
+    revisit(52*7*1440)
+    assert page.evaluate("""()=>{
+      const prefix=wave.split('-v')[0]+'-v';
+      return FOES.some(f=>f.gid!==wave&&f.gid.startsWith(prefix)&&!f.dead)&&
+        isEmptyLoot(LOOT.find(c=>c.id===original))&&isEmptyLoot(LOOT.find(c=>c.id==='cache-'+wave));
+    }""")
+    print('PASS RD3 four-PC restocking, survivors, repeat visits, second generation and renewable cache')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

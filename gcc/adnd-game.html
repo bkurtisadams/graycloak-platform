@@ -588,9 +588,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
 <script src="vendor/gc-map-tools/dungeon-generator.js?v=6a0b51bf"></script>
-<script src="osric-dungeon.js?v=rd1"></script>
-<script src="adnd-campaign-dungeons.js?v=rd2"></script>
-<script src="adnd-dungeon.js?v=rd2"></script>
+<script src="osric-dungeon.js?v=rd3"></script>
+<script src="adnd-campaign-dungeons.js?v=rd3"></script>
+<script src="adnd-dungeon.js?v=rd3"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -1443,7 +1443,7 @@ async function loadScene(sc,lv,beforeSwitch){
     toast('Enter this dungeon from the road east.');return false;
   }
   if(sc!=='dungeon' && CampaignDungeons.active){
-    try{await CampaignDungeons.flush();}catch(e){toast('Dungeon save failed. Retry before leaving.');return false;}
+    try{await CampaignDungeons.prepareDeparture();}catch(e){toast('Dungeon save failed. Retry before leaving.');return false;}
   }
   sneaking=false;clearSighting();
   const spec=SCENES[sc];
@@ -1470,7 +1470,7 @@ async function loadScene(sc,lv,beforeSwitch){
   },({R,L,image,roofs,under,encounters})=>{
   if(typeof SCOUT!=='undefined'&&SCOUT)scoutRecall(true);
   stopDungeonWalk();beforeSwitch?.();
-  if(sc!=='dungeon' && CampaignDungeons.active)CampaignDungeons.close().catch(e=>toast(CampaignDungeons.message(e)));
+  if(sc!=='dungeon' && CampaignDungeons.active)CampaignDungeons.close(SC==='dungeon').catch(e=>toast(CampaignDungeons.message(e)));
   combatCamera(false);CombatPrompt.clear();RAW[sc]=R;SC=sc;ENC=encounters;GROUPS_RESET();if(typeof famHeard!=='undefined')famHeard=new Set();
   if(R.levels){
     LV=L.id;
@@ -6055,6 +6055,7 @@ function ensureLoot(){
     const L=mem[0].M.loot;if(!L||!L.lair)return;
     const c=addLoot('hoard-'+g.id,g.hoard.x,g.hoard.y,g.hoard.name||'A hoard','hoard',L.lair);
     if(c)made.push(g.hoard.found||('You find where the '+g.name.toLowerCase()+' kept their treasure.'));});
+  if(SC==='dungeon'&&ADNDDungeon.on?.site)ADNDDungeon.spoils(ENC?.groups||[],FOES);
   made.forEach(t=>nar(t));
 }
 // ── weight and movement ──
@@ -8671,6 +8672,7 @@ function gmWin(tab){
       (CB?'<div class="cat">THIS FIGHT</div><div class="row"><span class="nm">Every foe in the fight is slain; experience as usual</span><button class="buy" id="gm-win">Win the fight</button></div><div class="row"><span class="nm">Foes go back to their lair; no experience</span><button class="btn" id="gm-stop">End the fight</button></div>':'');
     foot='<div class="win-f">Resurrection: pick a dead character in the lobby.<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }else if(T==='world'){
+    const renewal=SC==='dungeon'&&ADNDDungeon.on?.site&&ADNDDungeon.levels[Number(LV.slice(1))]?.restock;
     const opts=Object.entries(SCENES).flatMap(([k,s])=>s.levelNames?Object.entries(s.levelNames).map(([l,n])=>[k+'|'+l,s.name+' · '+n]):[[k+'|',s.name]]);
     body='<div class="cat">SHARED DUNGEONS</div><div class="row"><span class="nm">Moathouse and Abbey · edit, test and publish</span><button class="buy" id="gm-dungeon-editor"'+(CB?' disabled':'')+'>Dungeon editor</button></div>'+
       '<div class="cat">TELEPORT</div><div class="row"><span class="nm">Click anywhere on this map to appear there</span><button class="buy" id="gm-tp"'+(CB?' disabled':'')+'>Teleport</button></div>'+
@@ -8678,7 +8680,11 @@ function gmWin(tab){
       '<div class="cat">TIME</div><div class="row"><span class="nm">Move the clock on (no healing)</span><input id="gm-hrs" class="gm-in" type="number" min="1" value="8" style="width:64px"><select id="gm-unit" class="gm-in"><option value="60">hours</option><option value="1440">days</option></select><button class="buy" id="gm-time">Advance</button></div>'+
       lightingTools()+
       '<div class="cat">THIS LEVEL</div><div class="row"><span class="nm">Find every hidden door and unlock every locked one</span><button class="buy" id="gm-doors">Reveal doors</button></div>'+
-      '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>'+
+      (renewal?'<div class="row"><span class="nm"><b>Automatic restocking</b><br>'+
+        (renewal.clock==='world'?'Campaign world clock':'Leader’s Greyhawk calendar')+
+        ' · '+renewal.weeks+' weeks checked · '+renewal.groups+' new groups<br>'+
+        '<small>Each cleared lair has a 1 in 6 chance per full week away. Up to two groups arrive per floor each week.</small></span></div>':
+      '<div class="row"><span class="nm">Bring every monster here back to life, at home, unmet</span><button class="buy" id="gm-respawn"'+(CB?' disabled':'')+'>Restock monsters</button></div>')+
       (SC==='hommlet'&&RET?'<div class="row"><span class="nm">Would-be henchmen in or near Hommlet (GM number)</span><input id="gm-pool" class="gm-in" type="number" min="0" value="'+(SCENES.hommlet.henchPool||0)+'" style="width:56px"><button class="btn" id="gm-poolset">Set for this visit</button></div>':'');
     foot='<div class="win-f">'+(CB?'Teleporting waits until the fight is over.':'')+'<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }
@@ -8726,7 +8732,7 @@ function gmWin(tab){
     W('gm-time').onclick=()=>{const n=Math.max(1,+W('gm-hrs').value||1)*(+W('gm-unit').value);addMinutes(CUR,n);gmLog('moved the clock on '+(n>=1440?n/1440+' day'+(n>1440?'s':''):n/60+' hour'+(n>60?'s':''))+'.');hud();draw();};
     W('gm-doors').onclick=()=>{const un=lj(doorKey()+'-unlocked')||{};let a=0,b=0;S.doors.forEach(d=>{if(d.secret&&!found[secretKey(d)]){found[secretKey(d)]=1;a++;}if(d.locked&&!un[d.id]){un[d.id]=1;b++;}});
       sj(foundKey(),found);sj(doorKey()+'-unlocked',un);buildSegs();draw();gmLog('revealed '+a+' hidden and unlocked '+b+' locked door'+(a+b===1?'':'s')+'.');};
-    W('gm-respawn').onclick=async()=>{if(CB)return;if(SC==='dungeon'&&ADNDDungeon.on?.site)return toast('Manual reset is disabled for campaign dungeons.');const fk=foesKey(CUR,SC),saved=lj(fk);if(saved?._placed)localStorage.setItem(fk,JSON.stringify({_placed:saved._placed}));else localStorage.removeItem(fk);const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
+    if(W('gm-respawn'))W('gm-respawn').onclick=async()=>{if(CB)return;if(SC==='dungeon'&&ADNDDungeon.on?.site)return toast('Manual reset is disabled for campaign dungeons.');const fk=foesKey(CUR,SC),saved=lj(fk);if(saved?._placed)localStorage.setItem(fk,JSON.stringify({_placed:saved._placed}));else localStorage.removeItem(fk);const met=lj(metKey())||{};(ENC?ENC.groups:[]).forEach(g=>delete met[g.id]);sj(metKey(),met);await loadFoes();draw();gmLog('restocked the monsters here.');};
     if(W('gm-poolset'))W('gm-poolset').onclick=()=>{SCENES.hommlet.henchPool=Math.max(0,Math.floor(+W('gm-pool').value||0));gmLog('Hommlet’s pool of would-be henchmen is '+SCENES.hommlet.henchPool+' until you reload.');};
   }
 
