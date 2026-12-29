@@ -16,7 +16,7 @@ const CombatSave=(()=>{
     function add(k,o){if(o&&typeof o==='object'){names.set(o,k);objects.set(k,o)}}
     add('me',ME0);
     for(const g of ENC.groups)add('g:'+g.id,g);
-    for(const f of FOES)add('m:'+f.type,f.M);
+    for(const f of FOES)if(!f.M?.barghest)add('m:'+f.type,f.M);
     function character(k,c){
       if(!c)return;
       add(k,c);

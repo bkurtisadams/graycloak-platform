@@ -250,9 +250,12 @@ window.GCCMonsterBook=(()=>{
         if(list.length)lines.push(['Weapon targets',list.map(k=>rules.families[k]).join(', ')]);
       }
       if(gm&&(b.gmAttack||b.gmEffect))lines.push(['GM resolution',b.gmAttack||b.gmEffect]);
+      if(gm&&b.magicResistance)lines.push(['Magic resistance',b.magicResistance+'%']);
+      if(gm&&b.strength)lines.push(['Strength',b.strength]);
+      if(gm&&b.powers)lines.push(['Powers',b.powers]);
       if(gm&&b.abilities)lines.push(['Special abilities',b.abilities]);
       if(gm&&b.tags)lines.push(['Traits',Object.keys(b.tags).filter(k=>b.tags[k]&&b.tags[k]!=='None').map(k=>k==='undead'?'Turn as '+b.tags[k]:k).join(', ')]);
-      box.innerHTML='<button data-back>‹ All monsters</button><h3>'+esc(b.name)+'</h3><small>'+(custom?esc(b.kind+' · '+(find(id).folder||'Unfiled')):'OSRIC · p. '+esc(String(b.page||'—')))+'</small><dl>'+lines.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(String(v))+'</dd>').join('')+'</dl>';
+      box.innerHTML='<button data-back>‹ All monsters</button><h3>'+esc(b.name)+'</h3><small>'+(custom?esc(b.kind+' · '+(find(id).folder||'Unfiled')):b.reference?esc(b.reference):'OSRIC · p. '+esc(String(b.page||'—')))+'</small><dl>'+lines.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(String(v))+'</dd>').join('')+'</dl>';
       box.querySelector('button').onclick=()=>{selected='';show()};
       if(gm){
         const make=document.createElement('button');
@@ -382,6 +385,7 @@ window.GCCMonsterBook=(()=>{
       const M=ADNDMonsters.register(m.type,m.stats);
       FOES.push({gid,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:m.x,hy:m.y,x:m.x,y:m.y,hp:m.hp,hpMax:m.hp,dead:false,fled:false,surrendered:false,xpPaid:false});
     });
+    if(b.barghest&&window.Barghest)FOES.filter(f=>f.gid===gid).forEach(f=>Barghest.restore(f));
     draw();return gid;
   }
   return {mount,restore,playable,placeable,hd,placeGroup};

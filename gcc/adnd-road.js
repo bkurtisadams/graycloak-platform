@@ -107,7 +107,7 @@
       size: ({ H: 'L', G: 'L' })[e.size] || e.size || 'M', infravision: /infravision/i.test(e.senses || ''), loot: e.loot && Object.keys(e.loot).length ? e.loot : null,
       lairChance: e.lair || 0, int: e.int || '', noEnc: e.noEnc || '', source: e===book?'osric':'mm' };
     if(!automatic)M.gmAttack=e.gmAttack||e.atkText||'Attack requires adjudication';
-    for(const key of ['gmEffect','fearFire','disease','swim','treasureType','abilities'])if(e[key]!=null)M[key]=e[key];
+    for(const key of ['gmEffect','fearFire','disease','swim','treasureType','abilities','reference','powers','barghest','minimumWeapon','fireImmune','magicResistance','strength'])if(e[key]!=null)M[key]=e[key];
     if (e===book) Object.assign(M, spellTags(P.template?.baseId||id||'', e));
     if(P.template){
       if(Array.isArray(e.creatureFamilies))M.creatureFamilies=e.creatureFamilies.slice();

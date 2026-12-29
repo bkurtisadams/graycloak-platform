@@ -480,6 +480,21 @@
     'lurker-above':'Smother',trapper:'Special attack',disenchanter:'Disenchantment'
   }))B[id].gmAttack=description;
   const norm = s => String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  // PT1.1. Load named supplements before indexing. Native OSRIC names and IDs win.
+  function supplement(reference,id,entry){
+    if(Object.hasOwn(B,id)||Object.values(B).some(b=>norm(b.name)===norm(entry.name)))return;
+    B[id]={...entry,reference};
+  }
+  B['rat-giant-sumatran'].reference='AD&D Monster Manual · OSRIC p. 218';
+  // MMII whelp only. The earlier Dragon entry makes +HD on each attack explicit.
+  supplement('AD&D Monster Manual II','barghest',{
+    name:'Barghest',freq:'Very rare',noEnc:'1d2',lair:0,size:'M',align:'Lawful evil',int:'High',
+    ac:2,hd:diceHD(6,6),move:150,xp:[1275,10],magicResistance:30,minimumWeapon:1,
+    fireImmune:true,barghest:true,strength:'18/00',lootText:'None personally on the Prime Material Plane',
+    attacks:[{name:'strike',dmg:'2d4+6'},{name:'strike',dmg:'2d4+6'}],
+    abilities:'Whelp. Requires +1 or better weapons. Fire immunity. A failed save against magical fire in canine form returns it to Gehenna. Canine movement 300 ft, no tracks, 75% unnoticed when still, surprise on 1–3. Often lives among goblins.',
+    powers:'One power per round. At will — change form, change self, levitation, misdirection, projected image. Once daily each — charm person or monster, dimension door, emotion. GM adjudicates effects.'
+  });
   const byName = {};
   Object.keys(B).forEach((k) => { byName[norm(B[k].name)] = k; });
   // find('Orc'), find('Gnoll'), find('giant spider'), find('Spider, giant (big)') — the stat block id or null
@@ -488,6 +503,7 @@
   function find(name) {
     let n = norm(name);
     if (/^(?:giant rats?|rats? giant)( sumatran)?$/.test(n)) return 'rat-giant-sumatran';
+    if(n==='barghests'||n==='devil dog'||n==='devil dogs')return byName[n]||'barghest';
     if (byName[n]) return byName[n];
     const parts = n.split(' ');
     const flips = [n];

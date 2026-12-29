@@ -3,7 +3,7 @@ window.GCCCreatureScenes=(()=>{
   const current=()=>typeof CUR!=='undefined'&&CUR&&SC!=='road'&&ENC?.scene===SC&&S;
   const here=p=>p&&current()&&p.pc===String(CUR._id)&&p.scene===SC&&p.level===(LV??null);
   const groupId=m=>'individual-'+m.id;
-  const state=f=>({...(f.sense?{sense:f.sense}:{}),hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:!!f.dead,fled:!!f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid});
+  const state=f=>({...(f.whelp?{whelp:f.whelp}:{}),...(f.sense?{sense:f.sense}:{}),hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:!!f.dead,fled:!!f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid});
   let last='',visitors=[],location='';
   const sceneKey=()=>current()?JSON.stringify([CUR._id,SC,LV]):'';
   const contacts=()=>visitors.length&&location===sceneKey()?visitors:[];
@@ -26,6 +26,7 @@ window.GCCCreatureScenes=(()=>{
     const g={id:gid,placed:true,actorId:m.id,bookId:m.bookId,name:M.name,level:LV,aggro:sq5(8),leash:sq5(24),members:[member]};
     const f={...p,hp:m.hp,hpMax:m.hpMax,gid,i:0,type,M,name:M.name,actorId:m.id,hx:p.x,hy:p.y,leads:leadsOf(g,member,M),scope:GCCCreatures.key(),stamp:JSON.stringify(m)};
     ENC.groups.push(g);FOES.push(f);
+    if(M.barghest&&window.Barghest)Barghest.restore(f,p.whelp);
   }
   function refresh(force=false){
     if(!current())return;

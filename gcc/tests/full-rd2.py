@@ -606,6 +606,48 @@ with sync_playwright() as pw:
       return rats[0].dead&&rats[0].hp===0&&rats[1].hp===1&&rats.every((f,i)=>f.hpMax===ptMax[i]);
     }""")
     print('PASS PT1 Stonevault persistence after casualty and wound')
+    page.evaluate("leaveTown()")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("""async()=>{
+      window.dogSite=await CampaignDungeons.create('Gehenna','RD1-0','mega',50,10);
+      window.descend=async()=>{
+        await ADNDDungeon.enterSite(dogSite);
+        for(let i=2;i<=7;i++)await ADNDDungeon.takeStairs(RAW.dungeon.stairs.find(t=>t.to===i));
+      };
+      await descend();
+      window.dog=()=>FOES.find(f=>f.gid==='L7-r9'&&f.M.barghest);
+      if(!dog()) throw Error('Missing Barghest in room 9 on '+LV);
+      gmWin('world');
+    }""")
+    page.evaluate("window.previousGM=ADNDParty.isCampaignGM;ADNDParty.isCampaignGM=async()=>false")
+    page.evaluate("document.querySelector('[data-whelp] [data-use]').onclick()")
+    assert not page.evaluate('dog().M.canine')
+    page.evaluate("ADNDParty.isCampaignGM=previousGM")
+    page.locator('[data-whelp] [data-use]').first.click()
+    page.wait_for_function('dog().M.canine')
+    assert page.evaluate('dog().M.canine&&dog().M.move===300&&dog().M.surprise===3')
+    page.locator('[data-whelp] [data-power]').first.select_option('6')
+    page.locator('[data-whelp] [data-use]').first.click()
+    page.wait_for_function("!!dog().whelp.daily")
+    page.evaluate("closeWin();leaveTown()")
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate("descend()")
+    assert page.evaluate('dog().M.canine&&dog().whelp.daily&&dog().M.move===300')
+    assert page.evaluate("""()=>{
+      const f=dog(),hp=f.hp,rand=Math.random;
+      try{
+        Math.random=()=>.99;
+        strikeOnce(f,{...curWeapon(),magic:0,versus:null,ranged:false},{});
+        if(f.hp!==hp)return false;
+        strikeOnce(f,{...curWeapon(),magic:1,versus:null,ranged:false},{});
+        if(f.hp>=hp)return false;
+        const left=f.hp;
+        if(Barghest.resists(f,11)||!Barghest.fire(f)||f.fled)return false;
+        Math.random=()=>0;
+        return Barghest.resists(f,11)&&Barghest.fire(f)&&f.hp===left&&f.fled&&f.whelp.banished;
+      }finally{Math.random=rand}
+    }""")
+    print('PASS PT1.1 four PCs, level 7, GM form and daily power, persistence, weapon immunity, magic resistance and fire saves')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()

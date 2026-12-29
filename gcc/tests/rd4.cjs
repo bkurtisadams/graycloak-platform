@@ -84,9 +84,9 @@ console.log('PASS RD5 patrol preference ends when the holding falls');
 // An unindexed monster has no combat stats. Preserve the rolled result on the floor.
 CB=null;clock=89;corner=9;FOES=[];saved={};ENC.groups=[];
 global.toast=s=>msgs.push(s);
-OSRICDungeon.wandering=()=>({name:'Barghest',number:1,gmOnly:true,id:null,formula:'1'});
+OSRICDungeon.wandering=()=>({name:'Unknown wanderer',number:1,gmOnly:true,id:null,formula:'1'});
 assert(DungeonRest.check(1));
 assert.equal(CB,null);
-assert.equal(saved['L2-review'].rolls[0].name,'Barghest');
-assert(msgs.some(x=>x.includes('GM resolution')&&x.includes('Barghest')));
+assert.equal(saved['L2-review'].rolls[0].name,'Unknown wanderer');
+assert(msgs.some(x=>x.includes('GM resolution')&&x.includes('Unknown wanderer')));
 console.log('PASS PT1 unindexed wanderer retained for GM resolution');
