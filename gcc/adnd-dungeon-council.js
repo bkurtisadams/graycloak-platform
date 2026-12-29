@@ -86,6 +86,7 @@ window.DungeonCouncil=(()=>{
       '<div class="row"><input class="gm-in" style="min-width:0;flex:1" id="dg-proposal" aria-label="Offer" maxlength="200" placeholder="Offer or request" value="'+ESC(e.offer||'')+'"><button class="buy" id="dg-propose">Record offer</button></div>':'')+
       '<div class="cat">Party dealings · '+ESC(level)+'</div><p>'+ESC(roster().map(names).join(', '))+'</p>'+
       (rows||'<p>No tribes encountered yet.</p>')+
+      (!fight?DungeonMissions.board(record(r),e):'')+
       (isGM()?gmControls(r,e):'')+'<div id="dg-message" role="status"></div>';
     winShell('Faction diplomacy',ADNDDungeon.on.name,body,'<div class="win-f"><button class="btn" data-close>Close</button></div>','',490);
     bindClose();
@@ -121,6 +122,7 @@ window.DungeonCouncil=(()=>{
       if(!near(f))throw Error('The group is no longer within reach.');
       e.offer=$('dg-proposal').value.trim().slice(0,200);
     });
+    if(!fight)DungeonMissions.bind(win,r,record(r),e,()=>current()&&(!e||near(f)),()=>journal(f));
     if(isGM())bindRulings(r,e,bind);
   }
   async function authorize(r){
@@ -206,7 +208,8 @@ window.DungeonCouncil=(()=>{
       const records=d.parties.flatMap(p=>p.contacts);
       const render=()=>{
         const e=records[+W('dg-dealing').value];
-        W('dg-review').innerHTML=[e.offer&&'Offer · '+e.offer,e.check&&describe(e.check),e.incident].filter(Boolean).map(line=>'<div>'+ESC(line)+'</div>').join('')+gmControls(r,e);
+        W('dg-review').innerHTML=[e.offer&&'Offer · '+e.offer,e.check&&describe(e.check),e.incident].filter(Boolean).map(line=>'<div>'+ESC(line)+'</div>').join('')+gmControls(r,e)+DungeonMissions.gm(e);
+        DungeonMissions.bind(W('dg-review'),r,null,e,()=>records[+W('dg-dealing').value]===e,render);
         for(const action of ['record','grant','reset'])button('dg-'+action,()=>adjudicate(e,action,W('dg-ruling').value));
       };
       W('dg-dealing').onchange=render;render();
@@ -216,7 +219,7 @@ window.DungeonCouncil=(()=>{
     const old=r.factions.diplomacyArchive||[];
     if(!old.length)return '';
     const jobs=old.flatMap(a=>a.ledger.players||[]).filter(p=>p.mission).length;
-    return '<p>Former reputation and treaty records archived. '+jobs+' paused missions.</p>';
+    return '<p>Former reputation and treaty records archived. '+jobs+' archived missions.</p>'+DungeonMissions.archive(r);
   }
-  return {panel,bind,player,journal,pact,identity,reaction,adjudicate};
+  return {record,authorize,panel,bind,player,journal,pact,identity,reaction,adjudicate};
 })();

@@ -465,6 +465,76 @@ with sync_playwright() as pw:
     page.wait_for_function('!CB')
     assert page.evaluate("DungeonFactions.player().safe(keyOf(4)) && party().length===3")
     print('PASS RD7.1 four-PC first-round parley waits for GM agreement')
+    page.evaluate("""()=>{
+      closeWin();greet();
+      window.jobSite=ADNDDungeon.on.site;
+      window.wealth=()=>[purse(CUR).gp,xpTotal(CUR),...personalMembers.map(m=>xpTotal(m.ch))];
+      window.job=()=>DungeonCouncil.record(CampaignDungeons.active.renewal.L1).contacts.find(e=>e.key===keyOf(4)).jobs?.[0];
+      window.realGM=ADNDParty.isCampaignGM;
+      ADNDParty.isCampaignGM=async()=>false;
+    }""")
+    page.click('#sighting [data-do="parley"]',timeout=4000)
+    def mission(action,fields={}):
+        page.evaluate("""([a,fields])=>{
+          const b=win.querySelector('[data-job="'+a+'"]');
+          if(!b)throw Error('Missing '+a+' '+win.innerText);
+          for(const [k,v] of Object.entries(fields))b.closest('[data-index]').querySelector('[data-field="'+k+'"]').value=v;
+          b.click();
+        }""",[action,fields])
+    def wait_job(a):
+        page.wait_for_selector('[data-job="'+a+'"]',state='attached',timeout=6000)
+    before=page.evaluate('wealth()')
+    mission('issue',dict(task='Return the seal <proof>',terms='Map of the ford',gp=13))
+    page.wait_for_selector('[data-index] [role=status]',state='attached',timeout=4000)
+    assert not page.evaluate('!!job()')
+    page.evaluate('ADNDParty.isCampaignGM=realGM')
+    mission('issue')
+    wait_job('accept')
+    assert '&lt;proof&gt;' in page.evaluate('DungeonMissions.journal()')
+    mission('accept')
+    wait_job('report')
+    mission('report',dict(report='Seal returned'))
+    wait_job('return')
+    page.evaluate("closeWin();gmWin('world');document.getElementById('dg-sign').closest('details').open=true")
+    mission('return',dict(note='Identify the bearer'))
+    page.wait_for_function("job().status==='accepted'&&!win.querySelector('[data-job=return]')",timeout=5000)
+    page.evaluate('closeWin();greet()')
+    page.click('#sighting [data-do="parley"]')
+    mission('report',dict(report='Orrin'))
+    wait_job('return')
+    mission('approve',dict(xp=40,note='Map delivered'))
+    wait_job('collect')
+    assert before==page.evaluate('wealth()')
+    page.evaluate('window.realPay=SceneEconomy.run;SceneEconomy.run=()=>false')
+    mission('collect')
+    page.wait_for_function("win.innerText.includes('Payment pending')",timeout=5000)
+    assert before==page.evaluate('wealth()')
+    page.evaluate('SceneEconomy.run=realPay;closeWin();leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate('async()=>{await ADNDDungeon.enterSite(jobSite);greet()}')
+    page.click('#sighting [data-do="parley"]')
+    assert page.evaluate("!!job().claim&&job().status==='approved'")
+    page.evaluate("const payButton=win.querySelector('[data-job=collect]');payButton.click();payButton.click()")
+    page.wait_for_function("job().status==='paid'&&!win.querySelector('[data-job=collect]')",timeout=6000)
+    after=page.evaluate('wealth()')
+    print('RD8.1 payment',before,after)
+    assert [a-b for a,b in zip(after,before)]==[13,10,10,10,10]
+    page.evaluate('closeWin();leaveTown()')
+    page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
+    page.evaluate('ADNDDungeon.enterSite(jobSite)')
+    assert page.evaluate("job().status==='paid'&&DungeonMissions.journal().includes('Map delivered')&&!!CUR.dungeonReceipts['rd81:'+job().id]")
+    page.evaluate('greet()')
+    page.click('#sighting [data-do="parley"]')
+    baseline=page.evaluate('wealth()')
+    mission('issue',dict(task='Identify the courier',terms='Directions'))
+    wait_job('accept')
+    mission('accept')
+    wait_job('report')
+    mission('approve',dict(note='Directions given'))
+    page.wait_for_function("win.innerText.includes('completed')",timeout=5000)
+    assert baseline==page.evaluate('wealth()')
+    assert not page.locator('[data-job=collect]').count()
+    print('PASS RD8.1 GM verification, terms, report, revision, discretionary XP, failed payment, retry, double click and persistence')
     page.evaluate('CampaignDungeons.close()')
     print('PASS 4 PCs in actual game')
     browser.close()
