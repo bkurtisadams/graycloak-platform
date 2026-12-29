@@ -92,7 +92,7 @@ window.GCCLocalPilot=(()=>{
     const t=trip={id,camp,resuming,source:SC,pc:CUR,uid:ADNDParty.me(),text,frame,mask,phase:'opening',
       map:ADNDWhere.link('greyhawk-map.html',id),town:ADNDWhere.link('adnd-game.html?enter=1',id)};
     (async()=>{
-      if(!permitted(t)||(!resuming&&(recovering()||handsWhy(CUR))))throw Error('Cannot change scenes right now.');
+      if(!permitted(t)||(!resuming&&(partyRecovering()||handsWhy(CUR))))throw Error('Cannot change scenes right now.');
       GCCLifecycle.cancel(walking);path=[];
       const previous=ADNDWhere.get(id);
       if(resuming){

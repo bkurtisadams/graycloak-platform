@@ -295,7 +295,7 @@ window.CombatPrompt=(()=>{
       if(!review||CB)return;
       winShell(title,'Inn of the Welcome Wench',
         '<p>'+ESC(review)+'</p><p>Current health · '+curHp()+' / '+Number(CUR.hpMax)+' HP</p>'+
-        (recovering()?'<p>Recover until '+ESC(dateText(fromAbs(CUR.recoverUntil))+' · '+GHTime.format(fromAbs(CUR.recoverUntil).min))+'. Travel, training and combat are unavailable until then.</p>':'<p>You are fit to travel.</p>'),
+        recoveryRows()+(partyRecovering()?'<p>Recover until '+ESC(dateText(fromAbs(recoveryEnd()))+' · '+GHTime.format(fromAbs(recoveryEnd()).min))+'. Travel, training and combat are unavailable until then.</p>':'<p>You are fit to travel.</p>'),
         '<div class="win-f"><button class="btn" data-close>Close</button><button class="buy" id="outcome-rest">Rest options</button></div>','',420);
       bindClose();$('outcome-rest').onclick=recoveringWin;
     };

@@ -397,7 +397,7 @@
 
   // ── entering, stairs, leaving ──
   async function enterSite(id) {
-    if (recovering() || SC!=='hommlet') return false;
+    if (partyRecovering() || SC!=='hommlet') return false;
     const owner=CUR;
     const cfg=await CampaignDungeons.open(id,owner);
     let ok=false;
@@ -410,7 +410,7 @@
   async function begin(cfg,shared=false) {
     if(!shared && CampaignDungeons.active)return false;
     const owner = CUR, list = shared?{entries:[]}:index(owner);
-    if (!list || recovering()) { if (recovering()) recoveringWin(); return false; }
+    if (!list || partyRecovering()) { if (partyRecovering()) recoveringWin(); return false; }
     const seed = String(cfg.seed), old = list.entries.find(x=>x.seed===seed);
     const C = shared ? cfg : old || {seed, start:cfg.start || 'random', maxLevel:1};
     if (!old && cfg.size && cfg.size !== 'classic') {

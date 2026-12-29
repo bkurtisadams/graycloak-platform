@@ -6288,10 +6288,16 @@ function marchOn(){
 }
 function unfitTraveller(){
   const id=activePcId(),c=window.GCC_ACTIVE_PC;
-  if(!id||!c||String(c._id)!==String(id)||!c.recoverUntil)return false;
-  const now=pcClockAbs();
-  if(now!=null&&now>=c.recoverUntil)return false;
-  showToast('Still recovering. Rest until fit before travelling.');return true;
+  if(!id||!c||String(c._id)!==String(id))return false;
+  const now=pcClockAbs(),ids=ADNDWhere.company(id);
+  const sheets=ids.length?GCC.load(GCC.KEYS.add1eChars)||[]:[];
+  const waiting=[c,...sheets.filter(m=>ids.includes(String(m._id)))].find(m=>{
+    const until=m.recoverUntil??m.personalHommlet?.recoverUntil;
+    const hp=Number(m.hpCurrent??m.hpMax);
+    return hp>-10&&(hp<=0||until&&(now==null||now<until));
+  });
+  if(!waiting)return false;
+  showToast((waiting.characterName||'A party member')+' is still recovering. Rest until fit before travelling.');return true;
 }
 function startSubJourney(Q, R, o){
   if(unfitTraveller())return false;

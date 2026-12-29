@@ -580,7 +580,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-wilderness-clock.js?v=192801"></script>
 <script src="adnd-combat-save.js?v=pt11"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
-<script src="adnd-combat-prompt.js?v=1103701"></script>
+<script src="adnd-combat-prompt.js?v=pt2"></script>
 <script src="adnd-economy.js?v=rd2"></script>
 <script src="adnd-dungeon-rest.js?v=pt1"></script>
 <script src="adnd-barghest.js?v=pt11"></script>
@@ -598,7 +598,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd81"></script>
 <script src="adnd-campaign-dungeons.js?v=rd71"></script>
-<script src="adnd-dungeon.js?v=pt1"></script>
+<script src="adnd-dungeon.js?v=pt2"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -2136,7 +2136,7 @@ function hud(){
   $('w-hp').textContent='HP '+hp+' / '+(c.hpMax||'—');$('w-hpfill').style.width=Math.max(0,Math.min(100,hp/mx*100))+'%';
   $('w-ac').textContent=c===CUR?acNow():c.ac||'—';$('w-gp').textContent=gpText(c);
   const pl=sceneTitle(),SD=SCENES[SC];
-  $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':recovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(CUR.recoverUntil)))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
+  $('w-when').innerHTML=ESC(dateText(k)+' · '+timeText(k))+(CB?' · <b style="color:var(--foe)">in combat</b>':partyRecovering()?' · <b style="color:var(--foe)" title="No travel or fighting until '+ESC(dateText(fromAbs(recoveryEnd())))+'">recovering, '+recoverDays()+' day'+(recoverDays()===1?'':'s')+'</b>':'');
   $('w-xp').style.width=xpPct(c)+'%';
   const tb=document.querySelector('[data-act="torch"]');if(tb)tb.classList.toggle('lit',torchLit);renderWield();famBtn();
   if(CB){trackerHud();renderTarget();return;}
@@ -2642,7 +2642,7 @@ function exitLabel(){
 }
 function leaveTown(p){
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
-  if(recovering()){recoveringWin();return;}
+  if(partyRecovering()){recoveringWin();return;}
   if(inSettlement()){const why=handsWhy(CUR);if(why){if(window.leaveGearWin)leaveGearWin(p);else toast(why);return;}}
   if(SC==='moathouse'){toWorldMap('moathouse','You leave the moathouse by the overgrown track.');return;}
   if(SC==='dungeon'){travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.');return;}
@@ -2723,7 +2723,7 @@ function leaveTown(p){
 }
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.
 function toWorldMap(site,text){
-  if(recovering()){recoveringWin();return;}
+  if(partyRecovering()){recoveringWin();return;}
   if(window.GCCLocalPilot?.open(site,text))return;
   separateMap(site,text);
 }
@@ -2778,9 +2778,10 @@ function shortTermStayBehind(){
   nar(stay.map(m=>m.name).join(' and ')+(stay.length>1?' were':' was')+' hired for nearby work and won’t go so far. '+(stay.length>1?'They stay':(stay[0].sex==='female'?'She stays':'He stays'))+' behind in Hommlet.');
 }
 async function travelTo(sc,at,text,opt){
-  if(!opt?.rescue&&recovering()){recoveringWin();return false;}
+  if(!opt?.rescue&&partyRecovering()){recoveringWin();return false;}
   const prev=SC;
   function depart(){
+    opt?.admit?.();
     if(SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
     endPrepare();path=[];lightOut(true);
     if(prev==='hommlet'&&sc!=='hommlet'&&RET){RET.departAbs=nowAbs();RET.awaySince=nowAbs();saveRet();}
@@ -2788,7 +2789,13 @@ async function travelTo(sc,at,text,opt){
   try{if(!await loadScene(sc,at.level,depart))return false;}
   catch(e){toast('Could not load the destination. Try again.');console.warn(e);return false;}
   buildSegs();
-  tok.x=cc(ci(at.x));tok.y=cc(ci(at.y));lastBldg=bldgAt(tok.x,tok.y);follow=true;placeParty();
+  tok.x=cc(ci(at.x));tok.y=cc(ci(at.y));lastBldg=bldgAt(tok.x,tok.y);follow=true;
+  // Bedridden survivors stay at the inn, never at their old dungeon coordinates.
+  for(const m of opt?.patients||[]){
+    m.x=tok.x;m.y=tok.y;m.carried=false;
+    m.fallen=aHp(m)<=0?{sc:SC,lv:LV||null}:null;
+  }
+  placeParty();
   // an hour at your full movement; longer when you, or the slowest of your company, are slower
   const slow=Math.min(moveRate(),...party().filter(m=>aHp(m)>0).map(m=>aStat(m).move/10));
   // a long road (the abbey, 60 miles through the Gnarley): OSRIC miles a day by terrain, camping on the way
@@ -3408,7 +3415,7 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   if(!forced&&!CB&&SC==='road'&&window.ROAD&&!ROAD.P.done&&$('road-card')?.style.display==='flex'){
     toast('Choose Fight on the encounter card to attack.');return;
   }
-  if(!CB&&!forced&&!(g?._resume)&&recovering()){recoveringWin();return;}
+  if(!CB&&!forced&&!(g?._resume)&&partyRecovering()){recoveringWin();return;}
   if(!CB&&!g._resume&&DungeonFactions.peaceful(g)){
     if(forced||!window.confirm('Attack '+g.faction.key+'? This breaks the agreed passage.'))return;
     DungeonFactions.player().betray(g.faction.key);CampaignDungeons.savePolitics();
@@ -4935,22 +4942,80 @@ function pcDown(by){
     else card('<div><b class="foe">Your company is beaten.</b></div>');}
   const carried=by==='company';endCombat();
   const rescued=CUR;
-  (async()=>{
+  const transfer=async()=>{
+    if(CUR!==rescued)return;
     const days=Math.max(0,1-h),pen=Math.max(0,-(conProf().hitPointAdjustment||0)),coma=d(6);
-    CUR.bound=true;party().forEach(m=>{if(aHp(m)<=0&&(!m.fallen||m.carried||fallenHere().includes(m)))m.bound=true;});
-    addMinutes(CUR,(days+pen)*1440+coma*10);setHp(1);CUR.restStreak=0;restAllies(days+pen);
-    const k=getClock(CUR);CUR.recoverUntil=absMin(k)+7*1440;ADNDWhere.setScene(CUR._id,'hommlet',{fx:.346,fy:.494});saveChar(CUR);
+    const patients=party().filter(m=>!m.dead&&aHp(m)>-10&&aHp(m)<=0&&
+      (m.carried||!m.fallen||fallenHere().includes(m)));
+    const admit=()=>{
+      CUR.bound=true;
+      for(const m of patients)m.bound=true;
+      addMinutes(CUR,(days+pen)*1440+coma*10);
+      CUR.hpCurrent=1;CUR.restStreak=0;CUR.recoverUntil=nowAbs()+7*1440;
+      restAllies(days+pen);
+      saveChar(CUR);
+    };
     const inTown=SC==='hommlet',who=inTown?(party().length?'Villagers heard the fight and carried you and your company to the inn':'Villagers heard the fight and carried you to the inn'):SC==='dungeon'&&by==='trap'?(party().length?'Your company carried you up out of the dungeon':'Another band of delvers found you and carried you out'):carried?'Your company bound your wounds and carried you back':party().length?'A woodsman found you and your company and brought you all back':'A woodsman found you and carried you back';
-    await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. Emergency care was free. You must rest a full week before anything strenuous.',{here:true,rescue:true});
+    const arrived=await travelTo('hommlet',{x:34.6,y:49.4},'You wake in a bed at the Inn of the Welcome Wench. '+who+'; the innkeeper bound your wounds. '+(days+pen)+' day'+(days+pen===1?'':'s')+' of bed rest brought you round, then '+coma+' turn'+(coma>1?'s':'')+' of deep sleep. Emergency care was free. You must rest a full week before anything strenuous.',{here:true,rescue:true,patients,admit});
+    if(CUR!==rescued)return;
+    if(!arrived){
+      winShell('Rescue interrupted','The transfer to Hommlet could not finish.',
+        '<button class="btn" id="rescue-retry">Retry transfer</button>');
+      $('rescue-retry').onclick=()=>{closeWin();retryTransfer();};
+      return;
+    }
     if(CUR===rescued)CombatPrompt.result(carried?'Carried to safety':'Defeated','Recovering at the inn · '+curHp()+' HP',
       who+'. Emergency care was free. You spent '+(days+pen)+' days in bed and '+coma+' turns unconscious.');
-    if(CUR===rescued)logl('Recovering: no travel or fighting until '+dateText(fromAbs(CUR.recoverUntil))+'.');
-  })().catch(e=>{console.warn('Recovery at inn',e);toast('Reopen your character to return to the inn.');});
+    logl('Recovering: no travel or fighting until '+dateText(fromAbs(recoveryEnd()))+'.');
+  };
+  const retryTransfer=()=>transfer().catch(e=>{console.warn('Recovery at inn',e);toast('Reopen your character to return to the inn.');});
+  retryTransfer();
 }
 function absMin(k){return (k.year*364+k.doy)*1440+k.min;}
 function fromAbs(m){const y=Math.floor(m/(364*1440));m-=y*364*1440;const doy=Math.floor(m/1440);return {year:y,doy,min:m-doy*1440};}
 function recovering(){return CUR&&CUR.recoverUntil&&absMin(getClock(CUR))<CUR.recoverUntil;}
-function recoverDays(){return Math.max(1,Math.ceil((CUR.recoverUntil-absMin(getClock(CUR)))/1440));}
+// Individual eligibility and the party's departure time are separate.
+function recoveryPCs(){
+  return party().filter(m=>m.personalPC&&!m.dead&&aHp(m)>-10&&
+    (!m.fallen||m.carried||fallenHere().includes(m)));
+}
+function recoveryEnd(){
+  let end=+CUR.recoverUntil||0;
+  if(SC==='hommlet')for(const m of recoveryPCs()){
+    end=Math.max(end,+m.recoverUntil||0);
+    if(aHp(m)<=0&&m.bound){
+      const pen=Math.max(0,-(conProf(m.ch).hitPointAdjustment||0)-(+m.restStreak||0));
+      end=Math.max(end,nowAbs()+(1-aHp(m)+pen+7)*1440);
+    }
+  }
+  return end;
+}
+function partyRecovering(){return !!CUR&&recoveryEnd()>nowAbs();}
+function recoverDays(){return Math.max(1,Math.ceil((recoveryEnd()-nowAbs())/1440));}
+function needsHealing(){return curHp()<+CUR.hpMax||recoveryPCs().some(m=>aHp(m)<aMax(m));}
+function recoveryRows(){
+  if(!personalMembers.length)return '';
+  const row=(name,hp,max,until,status)=>{
+    const left=Math.ceil((until-nowAbs())/1440);
+    const label=hp<=-10?'Dead':status||(left>0?'Recovering · '+left+' d':hp<max?'Fit · wounded':'Fit');
+    return '<div class="row"><span class="nm">'+ESC(name)+'</span><span>'+hp+' / '+max+' HP · '+ESC(label)+'</span></div>';
+  };
+  return '<div class="cat">PARTY RECOVERY</div>'+row(CUR.characterName,curHp(),CUR.hpMax,CUR.recoverUntil)+
+    personalMembers.map(m=>row(m.name,aHp(m),aMax(m),m.recoverUntil,
+      m.fallen&&!fallenHere().includes(m)?'Left behind':aHp(m)<=0?(m.bound?'Stable · unconscious':'Bleeding'):'')).join('');
+}
+// PT1 saves could have a bound PC recorded in Hommlet and a stale dungeon
+// marker at the same time. Repair only at the inn after a recorded rescue.
+function repairInnParty(){
+  if(SC!=='hommlet'||!CUR.bound||!CUR.recoverUntil||!personalMembers.length||placeAt(tok.x,tok.y)?.kind!=='inn')return;
+  let changed=false;
+  for(const m of personalMembers){
+    if(m.dead||aHp(m)<=-10||aHp(m)>0||!m.bound||m.fallen?.sc!=='dungeon'||locOf(m.ch)?.scene!=='hommlet')continue;
+    m.fallen={sc:'hommlet',lv:null};m.carried=false;m.x=tok.x;m.y=tok.y;
+    changed=true;
+  }
+  if(changed){saveRet();savePos();}
+}
 // A free emergency rescue ends at 1 HP. Further nights use the normal lodging rules.
 function recoveringWin(){openWin('rest');}
 function nightMinutes(){
@@ -4969,7 +5034,7 @@ function restAllowed(){
 function takeRest(mode,room){
   if(!restAllowed())return null;
   const inn=room!==-1,night=mode==='night',week=mode==='week';
-  const recovery=recovering()?recoverDays():0;
+  const recovery=partyRecovering()?recoverDays():0;
   const limit=week?7:mode==='fit'?recovery:mode==='full'?Math.max(28,recovery):1;
   const free=()=>inn&&(room==null||room===1)&&+CUR.innNights>0;
   const price=()=>inn?INN.room[room??0][2]:0;
@@ -4977,8 +5042,8 @@ function takeRest(mode,room){
   if(!affordable(week?7:1)){toast(week?'You cannot afford a full week. Try a day.':'You cannot afford a bed. Rest outside the inn for free.');return null;}
   let days=0,gain=0,paid=0,credit=0,minutes=0;
   while(days<limit){
-    if(mode==='fit'&&!recovering())break;
-    if(mode==='full'&&!recovering()&&curHp()>=+CUR.hpMax)break;
+    if(mode==='fit'&&!partyRecovering())break;
+    if(mode==='full'&&!partyRecovering()&&!needsHealing())break;
     if(!affordable(1))break;
     minutes=night?nightMinutes():1440;
     if(SC==='road'&&window.ADNDRoad?.campCheck(minutes))return null;
@@ -4996,10 +5061,12 @@ function takeRest(mode,room){
   let text=night?'You slept until morning.'+(minutes<REST_MIN?' Less than four hours of sleep. Spells were not refreshed.':''):
     'You rested for '+days+' day'+(days===1?'':'s')+'.';
   if(cost.length)text+=' ('+cost.join(', ')+')';
-  if(days<limit&&inn&&!affordable(1)&&(recovering()||mode==='full'&&curHp()<+CUR.hpMax))text+=' You cannot afford another night.';
-  if(recovering())text+=' Still recovering until '+dateText(fromAbs(CUR.recoverUntil))+' · '+GHTime.format(fromAbs(CUR.recoverUntil).min)+'.';
-  else if(mode==='fit'||mode==='full')text+=' You are fit to travel.';
-  lightOut(true);saveChar(CUR);logl(text+(gain?' +'+gain+' hp.':''));
+  if(days<limit&&inn&&!affordable(1)&&(partyRecovering()||mode==='full'&&needsHealing()))text+=' You cannot afford another night.';
+  if(partyRecovering())text+=' Still recovering until '+dateText(fromAbs(recoveryEnd()))+' · '+GHTime.format(fromAbs(recoveryEnd()).min)+'.';
+  else if(mode==='fit'||mode==='full')text+=personalMembers.length?' The party is fit to travel.':' You are fit to travel.';
+  lightOut(true);saveChar(CUR);
+  if(personalMembers.length){saveRet();savePos();}
+  logl(text+(gain?' +'+gain+' hp.':''));
   if(SC==='hommlet')processArrivals();
   closeWin();hud();draw();return {days,paid,credit,gain};
 }
@@ -5240,7 +5307,7 @@ async function assemblePersonal(id){
   personalLeader=id;
   personalMembers=sheets.slice(1).map(raw=>{
     const c=ActorInventory.view(raw),st=c.personalHommlet||{};
-    return defM({...st,id:String(c._id),personalPC:true,kind:'henchman',ch:c,name:c.characterName,hpMax:c.hpMax,
+    return defM({...st,recoverUntil:c.recoverUntil??st.recoverUntil,restStreak:c.restStreak??st.restStreak,bound:c.bound??st.bound,id:String(c._id),personalPC:true,kind:'henchman',ch:c,name:c.characterName,hpMax:c.hpMax,
       sex:c.sex,race:c.race,classes:String(c.characterClass||'fighter').toLowerCase().split('/').map(v=>v.trim().replace(/\s+/g,'-')),
       dead:isDead(c),autoHench:false});
   });
@@ -5254,6 +5321,10 @@ function personalRecords(list){
     for(const k of ['x','y','fallen','bound','carried','recoverUntil','ko','restStreak'])
       if(m[k]!=null)state[k]=m[k];
     m.ch.personalHommlet=state;
+    // A PC can be resumed on their own or chosen as the next leader.
+    m.ch.recoverUntil=m.recoverUntil||null;
+    m.ch.restStreak=+m.restStreak||0;
+    m.ch.bound=!!m.bound;
     const load=loadInfo(0,m.ch);
     m.ch._footPace=load.move;m.ch._load=load.w;
     const record=ActorInventory.pack(m.ch,lj(retKey(m.ch))||{},old.actorInventories);
@@ -5549,7 +5620,7 @@ function foeHitAlly(f,a,o){
 }
 function allyDown(a){
   const h=aHp(a);if(h<=-10){a.dead=true;line(allyName(a)+' <b class="foe">is killed.</b>');}else line(allyName(a)+' <b class="foe">falls</b>, unconscious at '+h+' hit points and bleeding. Bind the wounds from within 10 ft: click the body on your turn.');
-  a.routing=false;a.bound=false;partyMorale('loss');
+  a.routing=false;a.bound=false;a.recoverUntil=null;a.restStreak=0;partyMorale('loss');
 }
 // your company's blows; a hasted companion strikes again (PG p. 216)
 function allyStrike(a,f,o){o=o||{};allyStrike1(a,f,o);
@@ -5931,7 +6002,8 @@ function settleAfterFight(){
   party().forEach(a=>{
     if(a.dead)return;
     if(CB&&CB.allies.includes(a)&&!a.out&&aHp(a)>0)a.battles=(+a.battles||0)+1;
-    if(aHp(a)<=0||a.ko)a.recoverUntil=now+Math.max(0,1-aHp(a))*1440+7*1440;a.ko=false;
+    if(a.ko||aHp(a)<=0&&!a.recoverUntil)a.recoverUntil=now+Math.max(0,1-aHp(a))*1440+7*1440;
+    a.ko=false;
     a.out=false;a.routing=false;
   });
   const lost=party().filter(a=>a.dead||a.deserting);
@@ -5953,7 +6025,13 @@ function restAllies(days){
     if(a.dead||aHp(a)<=-10||a.fallen&&!a.carried&&!fallenHere().includes(a))return;
     const cp=a.kind==='henchman'?conProf(a.ch):null;
     const ca=cp?(/fighter|paladin|ranger/i.test(a.ch.characterClass||'')?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment):0;
-    const r=healing(aHp(a),aMax(a),+a.restStreak||0,ca,days);
+    const was=aHp(a);
+    const r=healing(was,aMax(a),+a.restStreak||0,ca,days);
+    if(was<=0&&r.hp>0){
+      a.bound=false;
+      const toOne=Math.max(0,1-was+Math.max(0,-(ca||0)-(+a.restStreak||0)));
+      a.recoverUntil=Math.max(+a.recoverUntil||0,nowAbs()+(7-Math.max(0,days-toOne))*1440);
+    }
     a.restStreak=r.streak;
     if(a.kind==='henchman')a.ch.hpCurrent=r.hp;else a.hp=r.hp;
   });
@@ -7117,15 +7195,15 @@ function openWin(kind,focusQuest=null){
   if(kind==='rest'){
     if(!restAllowed())return;
     if(DungeonRest.here())stopDungeonWalk();
-    const hp=curHp(),mx=+(c.hpMax||0),pl=placeAt(tok.x,tok.y),st=+c.restStreak||0,rec=recovering();
+    const hp=curHp(),mx=+(c.hpMax||0),pl=placeAt(tok.x,tok.y),st=+c.restStreak||0,rec=partyRecovering();
     const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
     const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
-      (rec?'<span>Recovering until</span><b>'+ESC(dateText(fromAbs(c.recoverUntil))+' · '+GHTime.format(fromAbs(c.recoverUntil).min))+'</b>':'')+'</div>';
+      (rec?'<span>Recovering until</span><b>'+ESC(dateText(fromAbs(recoveryEnd()))+' · '+GHTime.format(fromAbs(recoveryEnd()).min))+'</b>':'')+'</div>';
     winShell('Rest',pl&&pl.kind==='inn'?(+c.innNights>0?'A bed at the inn · '+c.innNights+' free night'+(+c.innNights===1?'':'s')+' in a private room, then 1 sp a night':'A bed at the inn · 1 sp a night (dormitory)'):'Resting where you are · free',
-      rows+DungeonRest.panel()+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Sleep for at least 4 hours to refresh spells. Rememorization takes 15 minutes per spell level.<br>Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
+      rows+recoveryRows()+DungeonRest.panel()+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Sleep for at least 4 hours to refresh spells. Rememorization takes 15 minutes per spell level.<br>Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
-      (hp<mx?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit ('+recoverDays()+' d)</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
+      (needsHealing()?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit ('+recoverDays()+' d)</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
     if($('rest-watch'))$('rest-watch').onchange=e=>{$('rest-shifts').hidden=!e.target.checked;};
     for(const mode of ['night','day','week','full','fit']){
       const btn=$('rest-'+mode);
@@ -7239,7 +7317,7 @@ async function enterWorld(id){
   buildSegs();stairHold=true;
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
   tok.x=cc(ci(tok.x));tok.y=cc(ci(tok.y));
-  follow=true;lastBldg=bldgAt(tok.x,tok.y);placeParty();
+  follow=true;lastBldg=bldgAt(tok.x,tok.y);repairInnParty();placeParty();
   const saved=lj('gcc-feed-'+c._id);FEED.local=saved&&saved.local||[];FEED.log=saved&&saved.log||[];FEED.party=[];
   const welcome=()=>{
     // Replace a previous welcome only when actually entering the scene.
@@ -8960,7 +9038,7 @@ async function boot(){
 #local-loading{position:fixed;inset:0;z-index:50000;background:#19110bd9;color:#f3d08a;font:20px Alegreya,serif}
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
-<script src="adnd-local-pilot.js?v=partytravel1"></script>
+<script src="adnd-local-pilot.js?v=pt2"></script>
 <link rel="stylesheet" href="adnd-ships.css?v=0b60b99e">
 <script src="gcc-landmarks.js?v=5567acbb"></script>
 <script src="gcc-officers.js?v=5d90e13b"></script>

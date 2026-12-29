@@ -25,7 +25,7 @@ with sync_playwright() as pw:
    page.add_script_tag(path=f+'.js')
   s=Path('adnd-game.html').read_text()
   page.add_script_tag(content="""ADNDParty.useDb(db,uid); var SC='hommlet',LV='L1',CUR={_id:'test'},SCENES={},RAW={},GCCLifecycle={status:{running:true}},torchLit=true,stairHold=false,follow=false,tok={},ADNDTreasure={gem:()=>1,jewel:()=>1,magicFind:()=>[]};
-  const party=()=>[],$=id=>document.getElementById(id),isGM=()=>uid==='gm', recovering=()=>false,inSettlement=()=>false, ESC=String,
+  const party=()=>[],$=id=>document.getElementById(id),isGM=()=>uid==='gm', partyRecovering=()=>false,inSettlement=()=>false, ESC=String,
   ci=x=>Math.floor(x*1.5+1e-9),cc=i=>(i+.5)/1.5,
   winShell=(a,b,h)=>document.body.innerHTML=h, travelTo=async (sc,at)=>{SC=sc;LV=at.level;loadLoot();return true},loadScene=async(sc,l)=>{LV=l;loadLoot();return true},
   toast=console.log,nar=console.log,bindClose=()=>{},closeWin=()=>{},hud=()=>{},draw=()=>{},sj=ADNDDungeon.write,lj=ADNDDungeon.readRecord,buildSegs=()=>{},savePos=()=>{},placeParty=()=>{},logl=()=>{},addMinutes=()=>{};
