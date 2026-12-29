@@ -1,8 +1,8 @@
-import {bindCamera} from "./map-camera.mjs?v=1.1038.05";
+import {bindCamera} from "./map-camera.mjs?v=1.1038.52";
 // All route calculations use the same flood fill as the server, limited to
 // explored terrain. Never infer a passage through an unrevealed square.
 import {delve as dl} from "../packages/odd-chainmail-rules/index.js";
-import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.51.1";
+import {CELL,cellAt,seenExtent} from "./dungeon-map.mjs?v=1.1038.52";
 
 export function boardFor(v) {
   return [{cells:v.cells.map(r=>r.replace(/ /g,"#")),rooms:[]},
@@ -66,7 +66,7 @@ export function bindWalk(el,v,p,reach,ui,move) {
   const button=name=>controls.querySelector('[data-view="'+name+'"]');
   bindCamera({svg,ui,apply,clear,area:seenExtent(v,2),party:{x:cx,y:cy},
     home:()=>Math.min(16,Math.max(7,stage.clientWidth/(stage.clientWidth>560?105:42)))*CELL,
-    min:4*CELL,max:Math.max(v.width,v.height,16)*CELL*2,
+    vertical:5*CELL,min:4*CELL,max:Math.max(v.width,v.height,16)*CELL*2,
     buttons:{in:button("in"),out:button("out"),party:button("party"),fit:button("all")}});
   controls.querySelector("[data-stairs]")?.addEventListener("click",()=>{
     if (ui.busy) return;

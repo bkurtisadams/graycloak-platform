@@ -109,7 +109,7 @@ async function synced(page) {
     (rev) => window.playerApi?.fight?.ready && window.playerApi.fight.rev === rev,
     header().rev,
   );
-  assert.ok(await page.locator("#map").isVisible());
+  await page.locator("#map").waitFor({state:"visible"});
 }
 try {
   mark("load both players in Chromium " + browser.version());
@@ -234,6 +234,15 @@ try {
   const frame=()=>phone.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   const checkMobile=async()=>{
     await frame();
+    // A ResizeObserver may still be fitting the board after rotation.
+    await phone.waitForFunction(()=>{
+      const key=["#map","#phaseSubmitButton","#logpanel","#drawerToggle"].map(s=>{
+        const b=document.querySelector(s).getBoundingClientRect();
+        return [b.x,b.y,b.width,b.height].join(",");
+      }).join("/");
+      if(window.lastLayout?.key!==key) window.lastLayout={key,since:performance.now()};
+      return performance.now()-window.lastLayout.since>=100;
+    });
     const dims=await phone.evaluate(()=>{
       const box=s=>document.querySelector(s).getBoundingClientRect();
       return {map:box("#map").height,submit:box("#phaseSubmitButton").bottom,
@@ -310,6 +319,8 @@ try {
     await touch("touchMove", 48);
     await touch("touchMove", 68);
     await touch("touchEnd", 0);
+    await phone.waitForFunction(({selector,start})=>document.querySelector(selector)?.viewBox.baseVal.width<start,
+      {selector,start},{timeout:3000});
     assert.ok((await width()) < start, "pinch zooms " + selector);
   };
   const camera = async (selector, fit, party, zoom) => {
@@ -604,6 +615,15 @@ try {
     await gm.close();
     pages.delete("ref");
   }
+  mark("G11 fold the town panel and restore the map");
+  const townToggle=phone.locator(".vgscene .map-drawer-toggle");
+  await townToggle.waitFor();
+  const village=phone.locator(".vgbox");
+  const dockHeight=(await village.boundingBox()).height;
+  await townToggle.click();
+  await phone.locator(".vg-dock").waitFor({state:"hidden"});
+  assert.ok((await village.boundingBox()).height>dockHeight);
+  await townToggle.click();
   mark("settlement market and inn");
   await phone.locator("[data-action-scene=town][data-mode=wait]").waitFor();
   assert.equal(await phone.locator("#wLeaveScene.done").count(),0);
@@ -611,6 +631,14 @@ try {
   for (const page of [phone,desktop]) {
     await page.locator("#prepareTrip").click();
     const prep=page.locator("#expeditionPrep");
+    if(page===phone){
+      for(const [width,height] of [[844,390],[320,640],[390,844]]){
+        await phone.setViewportSize({width,height});
+        await frame();
+        const close=await phone.locator("#dlgClose").boundingBox();
+        assert.ok(close.x>=0 && close.y>=0 && close.x+close.width<=width && close.y+close.height<=height,JSON.stringify(close));
+      }
+    }
     assert.ok(await prep.locator(".trip-log").count()>0);
     await prep.locator("[data-hq] summary").first().click();
     await prep.locator("#hqDays").fill("0");
@@ -843,6 +871,10 @@ try {
   }
 } catch (error) {
   console.error("FAILED", scenario, step, error);
+  if(process.env.GITHUB_ACTIONS){
+    const message=[scenario,step,error.stack].join(" ").slice(0,900).replaceAll("%","%25").replace(/[\r\n]+/g," ");
+    console.log("::error title=OD&D browser regression::"+message);
+  }
   try {
     await mkdir(output, {recursive:true});
     await writeFile(output + "/failure.json", JSON.stringify({

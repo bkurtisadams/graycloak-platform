@@ -35,12 +35,19 @@ export function fingers(a, b) {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
 }
 
+// Keep a minimum vertical neighbourhood in short panes. Retain the user's
+// zoom relative to the default framing as the viewport changes shape.
+export function followWidth(home, rect, vertical, zoom=1) {
+  return Math.max(home, vertical * rect.width / Math.max(1,rect.height)) * zoom;
+}
+
 export function bindCamera({
   svg,
   ui,
   area,
   party,
   home,
+  vertical=0,
   min,
   max,
   buttons,
@@ -68,12 +75,15 @@ export function bindCamera({
     buttons.fit?.setAttribute("aria-pressed", String(mode === "fit"));
     apply();
   };
+  const natural = () => limit(followWidth(home(),rect(),vertical));
   const refresh = () => {
     if (!svg.isConnected || !rect().width || !rect().height) return;
     if ((ui.vb && ui.cameraMode === "fit") || (!ui.vb && !party)) return draw(fitBounds(area, rect()), "fit");
     const follow = party && (!ui.vb || ui.cameraMode === "follow");
+    if (!ui.vb) ui.followZoom=1;
+    const width=follow ? natural()*(ui.followZoom ?? 1) : ui.vb.w;
     draw(
-      frame(follow ? party : middle(ui.vb), limit(ui.vb?.w ?? home()), rect()),
+      frame(follow ? party : middle(ui.vb), limit(width), rect()),
       follow ? "follow" : "manual",
     );
   };
@@ -82,13 +92,14 @@ export function bindCamera({
       r = rect(),
       w = limit(b.w * factor);
     clear();
+    if (x == null && ui.cameraMode==="follow") ui.followZoom=w/natural();
     if (x == null) draw(frame(middle(b), w, r), ui.cameraMode === "follow" ? "follow" : "manual");
     else draw(anchored(mapPoint(b, r, x, y), w, r, x, y));
   }
   function action(name) {
     clear();
     if (name === "fit") draw(fitBounds(area, rect()), "fit");
-    if (name === "party" && party) draw(frame(party, limit(home()), rect()), "follow");
+    if (name === "party" && party) { ui.followZoom=1; draw(frame(party, natural(), rect()), "follow"); }
     if (name === "in" || name === "out") zoom(name === "in" ? 0.8 : 1.25);
   }
   for (const [name, button] of Object.entries(buttons)) {
