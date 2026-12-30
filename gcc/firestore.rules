@@ -593,6 +593,44 @@ service cloud.firestore {
              == request.auth.uid;
       }
 
+      // PT9.1. Only campaign owners and platform GMs see raw placements.
+      // Moving a pin never writes a lease or a floor. Clearing retains revision.
+      match /dungeonEntrances/{site} {
+        function editor() {
+          return exists(/databases/$(database)/documents/campaigns/$(campaignId))
+            && (isCampaignOwner(campaignId) || isGM());
+        }
+        // Greyhawk 3-mile grid, anchor (70,50). Parent hex in integer units.
+        function inCell(c) {
+          let dx = c.Q + 700 - 10 * c.col;
+          let dy = 1000 + 2 * c.R + c.Q - 20 * c.row - 10 * (c.col % 2);
+          let edge = 3 * (dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy);
+          return dy >= -10 && dy <= 10 && edge <= 20
+            && (dy != -10 || c.row == 0)
+            && (edge != 20 || dx >= 0 || c.col == 0
+              || (dy < 0 && c.row == 0 && c.col % 2 == 0));
+        }
+        function validCell(c) {
+          return c is map && c.keys().hasOnly(['Q','R','col','row'])
+            && c.Q is int && c.R is int && c.col is int && c.row is int
+            && c.col >= 0 && c.col < 146 && c.row >= 0 && c.row < 97
+            && c.Q >= -706 && c.Q <= 756 && c.R >= -900 && c.R <= 900
+            && inCell(c);
+        }
+        function validPlacement(rev) {
+          let d = request.resource.data;
+          return site.matches('site-.+')
+            && d.keys().hasOnly(['version','revision','cell','updatedAt','updatedBy'])
+            && d.version == 1 && d.revision is int && d.revision == rev
+            && d.updatedAt == request.time && d.updatedBy == request.auth.uid
+            && ((rev > 1 && d.cell == null) || validCell(d.cell))
+            && getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/randomDungeons/$(site)).data.version == 1;
+        }
+        allow get, list: if editor();
+        allow create: if editor() && validPlacement(1);
+        allow update: if editor() && validPlacement(resource.data.revision + 1);
+      }
+
       // RD2. A named layout is immutable. One client at a time holds a
       // renewable two-minute lease. Every floor write advances its parent.
       match /randomDungeons/{site} {

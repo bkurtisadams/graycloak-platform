@@ -106,8 +106,8 @@ window.CampaignDungeons = (() => {
     if(plan.targets.length!==d.depth)throw Error("Dungeon plan mismatch.");
     return {site:id,name:d.name,seed:d.seed,plan,maxLevel:1};
   }
-  async function create(name,seed,size,rooms,depth){
-    const {db,sites}=await context();
+  async function create(name,seed,size,rooms,depth,entrance=null){
+    const {db,sites,uid}=await context();
     name=name.trim().replace(/\s+/g,' ');
     if(!name || name.length>60 || /[<>&"]/.test(name))throw Error('Choose a plain dungeon name of up to 60 characters.');
     if(!/^[a-zA-Z0-9_-]{1,64}$/.test(seed))throw Error('Use letters, digits, underscores or dashes in the seed.');
@@ -117,6 +117,7 @@ window.CampaignDungeons = (() => {
       if((await tx.get(ref)).exists)throw Error('A dungeon already has that name.');
       tx.set(ref,{name,seed,size,rooms:Number(rooms)||0,depth:plan.targets.length,rolledDepth:!depth,version:1,
         revision:0,holder:'',token:'',touched:stamp()});
+      if(entrance!==null)DungeonEntrances.createIn(tx,ref,uid,entrance);
     });
     return ref.id;
   }
