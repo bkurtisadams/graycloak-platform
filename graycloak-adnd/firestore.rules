@@ -440,6 +440,14 @@ service cloud.firestore {
         && (resource.data.ownerUid == request.auth.uid
             || !('ownerUid' in resource.data));
 
+      // PT2.1. A local GM-mode switch never authorizes a shared rule change.
+      match /osricRules/rescue {
+        allow get: if isPartyViewer(campaignId);
+        allow create, update: if isAuthed() && (isCampaignOwner(campaignId) || isGM())
+          && request.resource.data.keys().hasOnly(['enabled'])
+          && request.resource.data.enabled is bool;
+      }
+
       // V20. A player-editable character ID alone never grants access.
       // A GM pairs the signed-in UID with an owner on this specific ship.
       match /ships/{shipId} {

@@ -263,6 +263,20 @@ const ADNDParty = (function(){
     return (exists(c) && c.data().ownerUid === uid) || exists(g);
   }
 
+  async function rescueRule(campId, enabled){
+    if(!campId || !await ready()) throw Error('Campaign unavailable');
+    const {d}=need();
+    const ref=d.collection('campaigns').doc(campId).collection('osricRules').doc('rescue');
+    if(enabled!==undefined){
+      if(typeof enabled!=='boolean'||!await isCampaignGM(campId))throw Error('GM required');
+      await ref.set({enabled});
+    }
+    // A stale offline opt-in must never trigger a rescue.
+    const snap=await ref.get({source:'server'});
+    if(snap.metadata?.hasPendingWrites)throw Error('Rule change pending');
+    return exists(snap)&&snap.data().enabled===true;
+  }
+
   async function load(campId, partyId){
     const { d } = need();
     const [p, cs] = await Promise.all([partyRef(d, campId, partyId).get(), partyRef(d, campId, partyId).collection('cards').get()]);
@@ -438,7 +452,7 @@ const ADNDParty = (function(){
     useDb, me, ready, AWAY_MS,
     pace, milesPerDay, without, laterAbs, isLeader, travelling, isAway, followerRows,
     fromAbs, dayText, dateText, partOfDay,
-    seatOf, campaignOf, isCampaignGM, myPlayer, joinWith, requestJoin, withdrawJoin, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,
+    seatOf, campaignOf, isCampaignGM, rescueRule, myPlayer, joinWith, requestJoin, withdrawJoin, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,
     form, invite, decline, join, leave, passLead, setCard, setReady, touch, say, move,
   };
 })();

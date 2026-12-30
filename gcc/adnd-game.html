@@ -584,7 +584,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-economy.js?v=rd2"></script>
 <script src="adnd-dungeon-rest.js?v=pt1"></script>
 <script src="adnd-barghest.js?v=pt11"></script>
-<script src="adnd-road.js?v=pt1-1"></script>
+<script src="adnd-road.js?v=pt2-1"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -607,7 +607,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-personal-party.js"></script>
-<script src="adnd-party.js?v=192200"></script>
+<script src="adnd-party.js?v=pt2-1"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
@@ -2811,7 +2811,7 @@ async function travelTo(sc,at,text,opt){
 // Rules: OSRIC 3.0 Player Guide ch. 6 (combat) and Gamemaster Guide ch. 10 (monsters). GM rulings (Kurt, Dec 2026):
 //  • no declared actions (the book allows skipping them except for spells); switching weapons is free;
 //  • the monsters stand where the rolled encounter distance puts them, as far as walls and sight lines allow;
-//  • a lone character who falls is found and carried to the inn (coma, then a week of rest);
+//  • PT2.1 automatic transport and emergency care require GM opt-in;
 //  • XP for foes slain, surrendered or put to flight (PG 1.5.6 "otherwise overcome") — paid once per monster (xpPaid),
 //    and for those overcome before you flee or fall as well as at victory.
 let ENC=null,FOES=[],CB=null,RULES=window.GraycloakOSRIC3||null;
@@ -4890,7 +4890,7 @@ function awardXP(n){      // new levels need training first (PG 1.5.6)
   if(n<=0)return null;const was=canTrain(),r=awardXPTo(CUR,n);saveChar(CUR);
   if(!was&&canTrain())nar('You have enough experience for a new level. Train at the inn in Hommlet to gain it.');return r;
 }
-// ── falling (1.6.6): unconscious at 0, dead at −10. GM ruling for a lone character: found and carried to the inn,
+// ── falling (1.6.6): unconscious at 0, dead at −10. Optional GM house rule: carried to the inn,
 //    healed by bed rest to 1 hp, a coma of 1–6 turns, then a week of rest before anything strenuous. ──
 // Record the last fatal encounter before settlement clears routing and removes casualties.
 // Inventory stays with its owner. The report never creates a second lootable copy.
@@ -4922,8 +4922,9 @@ function defeatSummary(c){
     (r.company.length?'<div style="margin-top:6px">'+r.company.map(m=>ESC(m.name)+' · '+ESC(m.fate)+' ('+ESC(String(m.hp))+' HP)').join('<br>')+'</div>':'')+'</div></details>';
 }
 function pcDown(by){
-  if(!CB&&by!=='trap')return;const h=curHp();saveFoes();if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
+  if(!CB&&by!=='trap')return;const h=curHp();saveFoes();
   if(h<=-10){
+    if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell(true);
     const owner=CUR;
     if(RET)recordDefeat(by);
     card('<div><b class="foe">'+ESC(CUR.characterName||'You')+' has died.</b></div><div class="d">'+h+' hit points.</div>');
@@ -4940,14 +4941,95 @@ function pcDown(by){
   if(by!=='company'){const r=payOvercome();if(r.failed)return retryReward(()=>pcDown(by));if(r.xp)sys('Experience for the foes you overcame before falling: <b>'+awardLabel(r.mine,r.res)+'</b>.');
     if(!CB||!CB.pcOut){card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding.</div>');nar('The world spins and goes dark…');}
     else card('<div><b class="foe">Your company is beaten.</b></div>');}
-  const carried=by==='company';endCombat();
-  const rescued=CUR;
+  CUR.pendingRescue={by:by||'combat',scene:SC,camp:ADNDWhere.camp()};
+  path=[];endCombat();saveRet();saveChar(CUR);savePos();
+  reviewRescue();
+}
+// In a campaign, never use a local GM preference as authority for rescue.
+async function rescueEnabled(value){
+  const camp=ADNDWhere.camp();
+  if(camp)return ADNDParty.rescueRule(camp,value);
+  const key='gcc-osric-standalone-rescue';
+  if(value!==undefined){
+    if(!isGM())throw Error('GM mode required');
+    localStorage.setItem(key,value?'1':'0');
+  }
+  return localStorage.getItem(key)==='1';
+}
+async function rescueControl(box){
+  const camp=ADNDWhere.camp();
+  box.textContent='Checking house rule…';
+  try{
+    if(camp?(!await ADNDParty.ready()||!await ADNDParty.isCampaignGM(camp)):!isGM()){
+      box.textContent='';return;
+    }
+    const enabled=await rescueEnabled();
+    box.innerHTML='<div class="cat">HOUSE RULE · '+(camp?'CAMPAIGN':'THIS BROWSER ONLY')+'</div>'+
+      '<label class="row"><input type="checkbox" data-auto-rescue><span class="nm"><b>Automatic rescue and free emergency care</b><br>'+
+      'After a nonfatal defeat, bring survivors to the inn in Hommlet. Care is free until the leader reaches 1 HP. Normal lodging costs apply afterward.</span></label>'+
+      '<small role="status"></small>';
+    const input=box.querySelector('input'),status=box.querySelector('small');
+    input.checked=enabled;
+    input.onchange=async()=>{
+      input.disabled=true;status.textContent='Saving…';
+      try{
+        input.checked=await rescueEnabled(input.checked);
+        status.textContent=input.checked?'Saved · On':'Saved · Off';
+        input.disabled=false;
+      }catch(e){box.textContent='Could not verify the change. Reopen to check the rule.';}
+    };
+  }catch(e){box.textContent='House rule unavailable. Check your connection and campaign permissions.';}
+}
+function resumeRescue(){
+  if(!CUR.pendingRescue)return false;
+  if(curHp()>0){delete CUR.pendingRescue;saveChar(CUR);return false;}
+  reviewRescue();return true;
+}
+async function reviewRescue(){
+  const c=CUR,request=c.pendingRescue;
+  if(!request||$('rescue-review'))return;
+  const panel=document.createElement('dialog');
+  panel.id='rescue-review';
+  panel.style.cssText='width:min(420px,86vw);max-height:85vh;background:var(--panel,#231d18);color:var(--tx,#eadfc6);border:1px solid var(--gold);border-radius:8px;padding:20px';
+  panel.innerHTML='<b style="color:var(--gold)">Party defeat · '+ESC(SCENES[SC].name)+'</b>'+
+    '<p>'+ESC(c.characterName)+' · '+curHp()+' HP</p>'+recoveryRows()+
+    '<p role="status">Checking the rescue rule…</p><div class="rule"></div>'+
+    '<div style="display:flex;gap:8px;margin-top:16px"><button class="btn" id="rescue-check" hidden>Recheck rule</button>'+
+    '<button class="btn" id="rescue-lobby">Return to lobby</button></div>';
+  panel.oncancel=e=>e.preventDefault();
+  panel.onkeydown=e=>e.stopPropagation();
+  document.body.append(panel);panel.showModal();
+  const close=()=>{panel.close();panel.remove();};
+  $('rescue-lobby').onclick=()=>{
+    close();BOOT_ENTER=null;BOOT_ROAD=false;lbSel=String(c._id);
+    history.replaceState(null,'',ADNDWhere.link('adnd-game.html',c._id));
+    show('lobby');renderLobby();
+  };
+  const check=$('rescue-check');
+  check.onclick=()=>{close();reviewRescue();};
+  let enabled=false,failed=false,timer;
+  try{
+    if(request.camp!==ADNDWhere.camp()||request.scene!==SC)throw Error('Scene mismatch');
+    enabled=await Promise.race([rescueEnabled(),new Promise((_,reject)=>{timer=setTimeout(reject,8000);})]);
+  }catch(e){failed=true;}finally{clearTimeout(timer);}
+  if(!panel.isConnected||CUR!==c||c.pendingRescue!==request)return;
+  if(enabled===true&&curHp()>-10&&curHp()<=0){close();transferRescue();return;}
+  panel.querySelector('p[role=status]').textContent=(failed?'The rescue rule could not be verified.':'Automatic rescue is off.')+
+    ' Play is paused here. Ask the GM to resolve aid and update the affected sheets before resuming. No time or care has been applied.';
+  check.hidden=false;
+  if(isGM())rescueControl(panel.querySelector('.rule'));
+}
+
+function transferRescue(){
+  const rescued=CUR,h=curHp(),by=CUR.pendingRescue.by,carried=by==='company';
   const transfer=async()=>{
     if(CUR!==rescued)return;
     const days=Math.max(0,1-h),pen=Math.max(0,-(conProf().hitPointAdjustment||0)),coma=d(6);
     const patients=party().filter(m=>!m.dead&&aHp(m)>-10&&aHp(m)<=0&&
       (m.carried||!m.fallen||fallenHere().includes(m)));
     const admit=()=>{
+      if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
+      delete CUR.pendingRescue;
       CUR.bound=true;
       for(const m of patients)m.bound=true;
       addMinutes(CUR,(days+pen)*1440+coma*10);
@@ -4961,7 +5043,7 @@ function pcDown(by){
     if(!arrived){
       winShell('Rescue interrupted','The transfer to Hommlet could not finish.',
         '<button class="btn" id="rescue-retry">Retry transfer</button>');
-      $('rescue-retry').onclick=()=>{closeWin();retryTransfer();};
+      $('rescue-retry').onclick=()=>{closeWin();reviewRescue();};
       return;
     }
     if(CUR===rescued)CombatPrompt.result(carried?'Carried to safety':'Defeated','Recovering at the inn · '+curHp()+' HP',
@@ -5000,7 +5082,7 @@ function recoveryRows(){
     const label=hp<=-10?'Dead':status||(left>0?'Recovering · '+left+' d':hp<max?'Fit · wounded':'Fit');
     return '<div class="row"><span class="nm">'+ESC(name)+'</span><span>'+hp+' / '+max+' HP · '+ESC(label)+'</span></div>';
   };
-  return '<div class="cat">PARTY RECOVERY</div>'+row(CUR.characterName,curHp(),CUR.hpMax,CUR.recoverUntil)+
+  return '<div class="cat">PARTY RECOVERY</div>'+row(CUR.characterName,curHp(),CUR.hpMax,CUR.recoverUntil,curHp()<=0?(CUR.bound?"Stable · unconscious":"Unconscious"):"")+
     personalMembers.map(m=>row(m.name,aHp(m),aMax(m),m.recoverUntil,
       m.fallen&&!fallenHere().includes(m)?'Left behind':aHp(m)<=0?(m.bound?'Stable · unconscious':'Bleeding'):'')).join('');
 }
@@ -5093,7 +5175,7 @@ function endCombat(){if(!CB)return;
   (CB.doses||[]).splice(0).forEach(settleDose);CombatSave.clear();try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
   if(window.ADNDQuests)ADNDQuests.tick();
   if(heardBattle)DungeonRest.noise('Battle',heardBattle);
-  if(SC==='road'&&window.ADNDRoad)setTimeout(()=>ADNDRoad.afterCombat(),300);}
+  if(SC==='road'&&window.ADNDRoad&&!CUR.pendingRescue)setTimeout(()=>ADNDRoad.afterCombat(),300);}
 // ── combat display ──
 function railMarks(){
   const M={},add=(g,t,c)=>{if(g>=1&&g<=10)(M[g]=M[g]||[]).push([t,c]);},I=CB.init||{},you=firstName();
@@ -7332,6 +7414,7 @@ async function enterWorld(id){
   PTY.char=null;ptyCheck();henchLoad();
   ensurePcBook(CUR);if(window.ADNDQuests)ADNDQuests.tick();
   window.GCCSidebar?.resume();
+  if(resumeRescue())return;
   if(CombatSave.restore())return;
   // a fight left by closing or reloading the page is still on
   {const fk=lj(fightKey()),g=fk&&(!('camp' in Object(fk))||fk.camp===ADNDWhere.camp())&&fk.sc===sc&&(sc!=='dungeon'||fk.site===ADNDDungeon.on?.site)&&(fk.lv||null)===(LV||null)?grp(fk.gid):null;
@@ -8810,7 +8893,7 @@ function gmWin(tab){
     foot='<div class="win-f">Changes save at once.<button class="btn" style="margin-left:auto" data-close>Close</button></div>';
   }else if(T==='powers'){
     const F=gmFlags(),tog=(k,l,d)=>'<label class="row" style="cursor:pointer"><input type="checkbox" data-flag="'+k+'"'+(F[k]?' checked':'')+'><span class="nm"><b>'+l+'</b><br><span style="font-size:13px;color:var(--tx3)">'+d+'</span></span></label>';
-    body=tog('invuln','Invulnerable','Blows, arrows and poison never lower your hit points.')+tog('invulnCo','Company invulnerable','The same for your henchmen and hirelings.')+tog('seeAll','See everything','No darkness; every monster on the level is shown.')+tog('plans','See monster plans','In a fight each foe’s plan for the round shows in purple in the tracker from the moment it is made. Plans cannot be edited.')+
+    body='<div id="gm-rescue"></div>'+tog('invuln','Invulnerable','Blows, arrows and poison never lower your hit points.')+tog('invulnCo','Company invulnerable','The same for your henchmen and hirelings.')+tog('seeAll','See everything','No darkness; every monster on the level is shown.')+tog('plans','See monster plans','In a fight each foe’s plan for the round shows in purple in the tracker from the moment it is made. Plans cannot be edited.')+
       '<div class="cat">HEALING</div><div class="row"><span class="nm">Heal fully: hit points to maximum, coma and recovery cleared</span><button class="buy" id="gm-heal">Heal me</button><button class="buy" id="gm-healco">Heal company</button></div>'+
       '<div class="cat">FAMILIAR</div><div class="row"><span class="nm">'+(CUR.familiar?'Your '+ESC(CUR.familiar.kind)+' ('+CUR.familiar.hp+' hp)':'No familiar')+(CUR.familiarTried!=null?' · last called '+ESC(dateText(fromAbs(CUR.familiarTried))):'')+'</span>'+(CUR.familiar?'<button class="btn" id="gm-famdie">It is killed</button><button class="btn" id="gm-famgo">Dismiss (no penalty)</button>':'')+(CUR.familiarTried!=null?'<button class="btn" id="gm-famtry">Allow another try</button>':'')+'</div>'+
       '<div class="cat">EXPERIENCE</div><div class="row"><span class="nm">Give experience (counts toward training, as earned)</span><input id="gm-xp" class="gm-in" type="number" min="1" value="1000" style="width:90px"><button class="buy" id="gm-givexp">Give</button></div>'+
@@ -8861,6 +8944,7 @@ function gmWin(tab){
       gmGive(c,{name:n,category:'custom',perWeight:Math.max(0,+W('gm-cw').value||0)},q);gmSave(t);gmLog('gave '+ESC(n)+(q>1?' ×'+q:'')+' to '+ESC(c.characterName)+'.');gmWin('gear');};
   }
   if(T==='powers'){
+    rescueControl(W('gm-rescue'));
     win.querySelectorAll('[data-flag]').forEach(i=>i.onchange=()=>{setGmFlag(i.dataset.flag,i.checked);gmLog({invuln:'invulnerable',invulnCo:'company invulnerable',seeAll:'see everything',plans:'see monster plans'}[i.dataset.flag]+' '+(i.checked?'on':'off')+'.');visCache=null;draw();if(CB)hud();});
     W('gm-heal').onclick=()=>{gmHeal();gmWin('powers');};
     if(W('gm-famdie'))W('gm-famdie').onclick=()=>{familiarDies();gmLog('your familiar was killed.');gmWin('powers');};

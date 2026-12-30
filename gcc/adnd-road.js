@@ -337,6 +337,7 @@
     // Time spent here counts only what this page adds to the clock (fight rounds, searching, camp) — not a jump to the
     // party's later date, which would push the journey on by days.
     window.ROAD = { P, M, map, spend(m) { if (!(m > 0)) return; P.spent = (+P.spent || 0) + m; store(P); } };
+    if (resumeRescue()) return true;
     if (P.done) { nar(P.doneText || 'The way is clear.'); free(P.done); return true; }
     if (CombatSave.restore()) { card(''); return true; }
     if (FOES.length && FOES.every(f => !fighting(f))) { finish('won'); return true; }
@@ -693,11 +694,11 @@
     if (FOES.length && FOES.every(f => !fighting(f))) finish('won');
     else if (FOES.some(fighting)) finish('evaded');
   }
-  function fell() {
+  function fell(dead=false) {
     const P=window.ROAD?.P||load();
     if(!P)return;
     window.ROAD=null;
-    commitResult(P,{outcome:'fell'}).catch(e=>toast(e.message));
+    commitResult(P,{outcome:'fell',dead}).catch(e=>toast(e.message));
     card('');
   }
 

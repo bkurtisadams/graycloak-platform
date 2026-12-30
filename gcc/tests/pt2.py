@@ -73,18 +73,60 @@ with sync_playwright() as pw:
     page.locator('button.buy').filter(has_text='Create').last.click()
     page.locator('#campaign-dungeons button').filter(has_text='Enter').click()
     page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
+    # Local GM mode alone does not turn on a shared house rule.
+    page.evaluate("gmWin('powers')")
+    rule=page.locator('#gm-rescue input')
+    rule.wait_for()
+    assert not rule.is_checked()
+    page.evaluate("closeWin()")
     page.evaluate("""()=>{
       const [a,c,d]=party();
       setAHp(a,-3);setAHp(c,-6);setAHp(d,0);
       for(const m of party())m.fallen={sc:SC,lv:LV};
       window.beforeRescue=nowAbs();
+      setHp(-1);saveRet();pcDown('trap');
+    }""")
+    page.wait_for_selector('#rescue-check')
+    assert 'Automatic rescue is off' in page.inner_text('#rescue-review')
+    assert page.evaluate("[SC,nowAbs()-beforeRescue,curHp(),...party().map(aHp)]")==['dungeon',0,-1,-3,-6,0]
+    assert page.evaluate("!CUR.bound&&!CUR.recoverUntil&&party().every(m=>!m.bound)&&!!CUR.pendingRescue")
+    before=page.evaluate("beforeRescue")
+    def reload_db(route):
+        sdk=';\n'.join((Path(os.environ['RD2_SDK'])/(f+'.js')).read_text() for f in ['app','firestore'])
+        init=""";firebase.initializeApp({projectId:'demo-rd2',apiKey:'demo',appId:'demo'});
+          const testDB=firebase.firestore();testDB.useEmulator('127.0.0.1',8133,{mockUserToken:{sub:'u'}});
+          ADNDParty.useDb(testDB,'u');ADNDParty.seatOf=async()=>null;"""
+        route.fulfill(body=(root/'adnd-party.js').read_text()+'\n'+sdk+'\n'+init,content_type='text/javascript')
+    page.route('**/adnd-party.js*',reload_db)
+    resume_url=page.url
+    page.click("#rescue-lobby")
+    page.wait_for_function("!CampaignDungeons.active")
+    page.goto(resume_url)
+    page.wait_for_selector('#rescue-check')
+    assert page.evaluate("[SC,nowAbs(),curHp(),...party().map(aHp)]")==['dungeon',before,-1,-3,-6,0]
+    page.evaluate("""async()=>{
+      await testDB.doc('campaigns/town/players/p').set({uid:'p'});
+      window.beforeRescue=nowAbs();
+    }""")
+    page.click('#rescue-check')
+    page.locator('#rescue-review input').check()
+    page.wait_for_function("document.querySelector('#rescue-review small')?.textContent==='Saved · On'")
+    assert page.evaluate("""async()=>{
+      const player=firebase.initializeApp({projectId:'demo-rd2',apiKey:'demo',appId:'demo'},'player').firestore();
+      player.useEmulator('127.0.0.1',8133,{mockUserToken:{sub:'p'}});
+      const ref=player.doc('campaigns/town/osricRules/rescue');
+      if(!(await ref.get()).data().enabled)return false;
+      try{await ref.set({enabled:false});return false;}catch(e){return e.code==='permission-denied';}
+    }""")
+    page.evaluate("""()=>{
+      localStorage.removeItem(GM_KEY);
       const depart=CampaignDungeons.prepareDeparture;
       CampaignDungeons.prepareDeparture=async()=>{
         CampaignDungeons.prepareDeparture=depart;
         throw Error('Simulated dungeon save failure');
       };
-      setHp(-1);saveRet();pcDown('trap');
     }""")
+    page.click('#rescue-check')
     page.wait_for_selector('#rescue-retry')
     assert page.evaluate("[SC,nowAbs()-beforeRescue,curHp(),...party().map(aHp)]")==['dungeon',0,-1,-3,-6,0]
     page.click('#rescue-retry')
@@ -125,8 +167,14 @@ with sync_playwright() as pw:
     page.reload()
     page.wait_for_function("typeof CUR!=='undefined'&&CUR?._id==='b'&&SC==='hommlet'&&party().length===3")
     assert page.evaluate("party().every(m=>fitToFight(m)&&!m.fallen&&aHp(m)===aMax(m))")
-    page.wait_for_load_state("networkidle")
+    page.evaluate("localStorage.setItem(GM_KEY,'1');gmWin('powers')")
+    rule.wait_for()
+    assert rule.is_checked()
+    rule.uncheck()
+    page.wait_for_function("document.querySelector('#gm-rescue small')?.textContent==='Saved · Off'")
+    assert page.evaluate("async()=>!(await rescueEnabled())")
+    page.wait_for_load_state("load")
     page.unroute_all(behavior="wait")
     assert not errors,errors
-    print('PASS PT2 four PCs, individual recovery, partial funds, old save repair, travel gate, full healing and reload')
+    print('PASS PT2.1 default off, GM toggle, player write rejected, four PCs, individual recovery, partial funds, old save repair, travel gate, full healing and reload')
     browser.close()

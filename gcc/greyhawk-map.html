@@ -7035,6 +7035,11 @@ async function applyRoadResult(){
     }
     previous=onWay?JSON.stringify(j0):null;changing=j0;
     if(onWay){j0.pendingEncounter=null;j0.lastRoadReceipt=receipt}
+    if(r.outcome==='fell'&&r.dead){
+      if(onWay)abortJourney(true);
+      showToast('The character died on the road. Review the outcome in the lobby.');
+      acknowledge();return;
+    }
     // A rest taken there made the camp's checks for those half days (adnd-road.js): do not roll them again on the march.
     if (r.camped && !r.clocked){ const a = pcClockAbs(); if (Number.isFinite(a)){ const d = ghDateFromAbs(a).date, m = a % 1440; CAMP_MOMENTS.forEach(([min, , half]) => { if (m >= min) encPeriodMark(d.year + '-' + d.monthIdx + '-' + d.day + '-' + half); }); } }
     // An encounter that came to a camp, with no journey under way: only a fall moves the party.

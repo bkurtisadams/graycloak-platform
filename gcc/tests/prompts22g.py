@@ -120,7 +120,7 @@ async def check(p):
         assert await q.evaluate("!CB&&!$('combat-result')&&!!$('leave-btn')")
         assert await q.evaluate('CUR.xpTotal')==xp
         print('PASS Continue without repeated XP')
-        await q.evaluate("()=>{CUR.hpCurrent=-2;saveChar(CUR);pcDown('trap')}")
+        await q.evaluate("()=>{localStorage.setItem('gcc-osric-standalone-rescue','1');CUR.hpCurrent=-2;saveChar(CUR);pcDown('trap')}")
         await q.click('#combat-result button')
         assert 'Emergency care' in await q.inner_text('#win')
         await q.click('#outcome-rest')

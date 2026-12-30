@@ -36,7 +36,7 @@ async def check(p):
             await q.click('[data-inn="room|0"]')
             assert await q.evaluate('CUR.spells[0].cast')==spent
         print('PASS three and four hour inn stays')
-        await q.evaluate("""()=>{CUR.hpCurrent=-2;saveChar(CUR);pcDown('trap')}""")
+        await q.evaluate("""()=>{localStorage.setItem('gcc-osric-standalone-rescue','1');CUR.hpCurrent=-2;saveChar(CUR);pcDown('trap')}""")
         await q.wait_for_function("curHp()===1&&recovering()&&SC==='hommlet'&&!CB")
         assert await q.evaluate('CUR.recoverUntil-nowAbs()===10080')
         await q.reload(wait_until='domcontentloaded')

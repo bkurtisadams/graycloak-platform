@@ -1,4 +1,4 @@
-"""Offline fatal encounter and company persistence checks."""
+"""Offline defeat, fatal encounter and company persistence checks."""
 from lib import FIGHTER, SETUP, fresh, async_playwright
 import asyncio
 
@@ -6,7 +6,7 @@ async def check(p,mode):
     b,q,errors=await fresh(p,FIGHTER)
     try:
         q.set_default_timeout(20000)
-        if mode=='road':
+        if mode in ('road','road-review'):
             assert await q.evaluate("""async()=>{
               ADNDWhere.setWorld(CUR._id,54,49,'N4-96',undefined,'-158,68');
               GHSave.setItem(ADNDRoad.KEY,JSON.stringify({
@@ -14,8 +14,21 @@ async def check(p,mode):
                 terrain:'plains',place:'Road',encounterId:'fall',surprise:{partyRoll:5,monsterRoll:5},
                 distance:{roll:6,yards:60,close:false}}));
               await ADNDRoad.begin(CUR._id,true);
-              const g=ENC.groups[0];g.preset={sur:{pc:0,foe:0,base:0}};startCombat(g);return !!CB;
+              const g=ENC.groups[0];g.preset={sur:{pc:0,foe:0,base:0}};startCombat(g,null,true);return !!CB;
             }""")
+            if mode=='road-review':
+                await q.evaluate("""()=>{
+                  window.startDown=nowAbs();
+                  setHp(-2);endCheck();
+                }""")
+                await q.wait_for_selector('#rescue-check')
+                await q.wait_for_timeout(500)
+                assert await q.evaluate("""()=>SC==='road'&&curHp()===-2&&nowAbs()===startDown&&
+                  !CUR.bound&&!CB&&!!CUR.pendingRescue&&!!ADNDRoad.pending(CUR._id)&&
+                  !GHSave.getItem(ADNDRoad.RES)&&ADNDWhere.get(CUR._id).hex==='N4-96'""")
+                assert not errors,errors
+                print('PASS road paused without emitting inn arrival')
+                return
         elif mode!='trap':
             await q.evaluate(SETUP,dict(pc=2,w=0))
         await q.evaluate("""mode=>{
@@ -47,6 +60,7 @@ async def check(p,mode):
         if mode!='trap':
             assert dead=='Lost' and [m['fate'] for m in report['company'][1:]]==['Dead','Retreated','Unconscious'],result
         if mode=='road':
+            assert await q.evaluate("()=>JSON.parse(GHSave.getItem(ADNDRoad.RES)).dead===true")
             assert report['hex']=='N4-96',report
             assert await q.evaluate("()=>JSON.parse(GHSave.getItem(ADNDRoad.RES)).outcome")=='fell'
         await q.reload(wait_until='domcontentloaded')
@@ -69,7 +83,7 @@ async def check(p,mode):
 
 async def main():
     async with async_playwright() as p:
-        for mode in ['road','hostile','clear','trap']:
+        for mode in ['road-review','road','hostile','clear','trap']:
             await check(p,mode)
 
 if __name__=='__main__':asyncio.run(main())
