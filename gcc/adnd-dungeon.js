@@ -501,6 +501,7 @@
     }
     const at = landing(t);
     if (!at || !onFloor(to, at.x, at.y)) { nar('The stairs end in fallen stone. There is no way through.'); stairHold = true; return; }
+    if(!t.drop && !confirmDeparture(false)){stairHold=true;return false;}
     const up = to < (+String(LV).slice(1));
     if(!await loadScene('dungeon', 'L' + to))return false; buildSegs();
     tok.x = cc(ci(at.x)); tok.y = cc(ci(at.y)); stairHold = true; follow = true; placeParty(); savePos(); addMinutes(CUR, 1);

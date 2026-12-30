@@ -598,7 +598,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd81"></script>
 <script src="adnd-campaign-dungeons.js?v=pt7"></script>
-<script src="adnd-dungeon.js?v=pt7"></script>
+<script src="adnd-dungeon.js?v=pt81"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -1500,6 +1500,17 @@ async function loadScene(sc,lv,beforeSwitch){
   $('hint').textContent=walkHint();
   buildRegions();EXPL=lj(explKey())||{};
   if($('leave-btn'))$('leave-btn').textContent=exitLabel();
+  // PT7 records cannot reliably identify the dungeon, even from the travel record.
+  if(sc==='dungeon'&&isGM()){
+    for(const m of companyRoster()){
+      const f=m.fallen;
+      if(f?.sc!=='dungeon'||f.campaign!==undefined||f.lv!==LV||m.carried)continue;
+      const here=fallenLocation();
+      if(confirm('Old save for '+m.name+' has no dungeon ID. As GM, confirm this was '+(here.name||here.seed)+' on '+LV+'? Cancel to leave the record unchanged.')){
+        m.fallen=here;saveRet();
+      }
+    }
+  }
   loadFoes();loadLoot();ensureLoot();if(sc==='dungeon'&&window.ADNDDungeon)ADNDDungeon.placeTreasure();
   });
 }
@@ -2300,7 +2311,7 @@ function walkTo(tx,ty,then,allowed=null){
   };
   walking=GCCLifecycle.frame(step);return true;
 }
-function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};if(SC==='dungeon'&&ADNDDungeon.on?.site)p.site=ADNDDungeon.on.site;sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);savePartyPositions(p);window.ADNDQuests?.visit();}
+function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};if(SC==='dungeon'&&ADNDDungeon.on?.site)p.site=ADNDDungeon.on.site;sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}refreshTravelParty();if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);savePartyPositions(p);window.ADNDQuests?.visit();}
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
@@ -2706,6 +2717,7 @@ function leaveTown(p){
     if(CB||dungeonStep||path?.length||stairBusy||exitingDungeon)return false;
     const here=surfaceHere();
     if(!here||(p&&p!==here)){toast('Reach a surface exit before climbing out.');return false;}
+    if(!confirmDeparture(true))return false;
     exitingDungeon=true;
     return travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.')
       .finally(()=>{exitingDungeon=false;if($('leave-btn'))$('leave-btn').disabled=false;});
@@ -2858,7 +2870,7 @@ async function travelTo(sc,at,text,opt){
   // Bedridden survivors stay at the inn, never at their old dungeon coordinates.
   for(const m of opt?.patients||[]){
     m.x=tok.x;m.y=tok.y;m.carried=false;
-    m.fallen=aHp(m)<=0?{sc:SC,lv:LV||null}:null;
+    m.fallen=aHp(m)<=0?fallenLocation():null;
   }
   placeParty();
   // an hour at your full movement; longer when you, or the slowest of your company, are slower
@@ -5303,7 +5315,7 @@ function repairInnParty(){
   if(SC!=='hommlet'||!CUR.bound||!CUR.recoverUntil||!personalMembers.length||placeAt(tok.x,tok.y)?.kind!=='inn')return;
   let changed=false;
   for(const m of personalMembers){
-    if(m.dead||aHp(m)<=-10||aHp(m)>0||!m.bound||m.fallen?.sc!=='dungeon'||locOf(m.ch)?.scene!=='hommlet')continue;
+    if(m.dead||aHp(m)<=-10||aHp(m)>0||!m.bound||m.fallen?.sc!=='dungeon'||m.fallen.campaign!==undefined||locOf(m.ch)?.scene!=='hommlet')continue;
     m.fallen={sc:'hommlet',lv:null};m.carried=false;m.x=tok.x;m.y=tok.y;
     changed=true;
   }
@@ -5596,10 +5608,16 @@ async function assemblePersonal(id){
     if(loc?.scene==='dungeon'&&loc.site)return JSON.stringify(['dungeon',loc.site,loc.level]);
     return loc?.kind==='world'?JSON.stringify(['world',loc.hex,loc.sub]):whereOf(c);
   };
-  const samePlace=c=>sheets[0]&&place(c)===place(sheets[0]);
+  // Keep a stranded companion on the rescue roster, never in the travel manifest.
+  const stranded=c=>{
+    const f=c.personalHommlet?.fallen;
+    return c!==sheets[0]&&f?.sc==='dungeon'&&!c.personalHommlet.carried&&
+      (f.campaign===undefined||f.campaign===campId)&&Number(c.hpCurrent)<=0;
+  };
+  const samePlace=c=>sheets[0]&&(stranded(c)||place(c)===place(sheets[0]));
   if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)||!samePlace(c)))
     throw Error('A party member is unavailable. Review the party on the campaign overview.');
-  ADNDWhere.setCompany(uid,ids);
+  ADNDWhere.setCompany(uid,ids.filter((_,i)=>!stranded(sheets[i])));
   personalLeader=id;
   personalMembers=sheets.slice(1).map(raw=>{
     const c=ActorInventory.view(raw),st=c.personalHommlet||{};
@@ -5630,9 +5648,15 @@ function personalRecords(list){
   }
   return list;
 }
+function refreshTravelParty(){
+  if(personalLeader!==CUR?._id||!personalMembers.length)return;
+  const ids=personalMembers.filter(m=>m.carried||!m.fallen).map(m=>m.id);
+  ADNDWhere.setCompany(GCCAuth.getUser()?.uid,[String(CUR._id),...ids]);
+}
 function savePartyPositions(leaderPosition){
   for(const member of personalMembers){
-    const at=okPos(member)?{fx:member.x/100,fy:member.y/100,level:LV}:leaderPosition;
+    if(member.fallen&&!member.carried&&!fallenMatches(member.fallen))continue;
+    const at=!member.carried&&okPos(member)?{fx:member.x/100,fy:member.y/100,level:LV}:leaderPosition;
     if(leaderPosition.site)at.site=leaderPosition.site;
     ADNDWhere.setScene(member.id,SC,at);
     sj(posKey(member.ch,SC),at);
@@ -5660,7 +5684,40 @@ function saveRet(){if(CUR&&RET){if(SceneEconomy.stale(CUR))return;holdSweep();sa
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
 function defM(m){if(!Object.getOwnPropertyDescriptor(m,'M'))Object.defineProperty(m,'M',{value:{size:'M'},enumerable:false,configurable:true});return m;}
 const nowAbs=()=>absMin(getClock(CUR));
-function party(){return RET?RET.members.filter(m=>ADNDMembership.withPC(m,CUR?._id)).concat(personalLeader===CUR?._id?personalMembers:[]):[];}
+function fallenLocation(sc=SC,lv=LV,owner=CUR){
+  const f={sc,lv:lv||null};
+  if(sc==='dungeon'){
+    const cfg=window.ADNDDungeon?.on;
+    f.campaign=ADNDWhere.camp();
+    if(cfg?.site){f.site=cfg.site;f.name=cfg.name||cfg.site;}
+    else if(cfg?.seed!=null){f.seed=String(cfg.seed);f.owner=String(owner._id);}
+  }
+  return f;
+}
+function fallenMatches(f,sc=SC,lv=LV,owner=CUR){
+  if(!f||f.sc!==sc||(f.lv||null)!==(lv||null))return false;
+  if(sc!=='dungeon')return true;
+  const here=fallenLocation(sc,lv,owner);
+  return f.campaign===here.campaign&&(here.site?here.site===f.site:
+    !!here.owner&&f.owner===here.owner&&f.seed===here.seed);
+}
+function confirmDeparture(surface){
+  const here=fallenLocation();
+  const down=companyRoster().filter(m=>!m.carried&&m.fallen&&
+    fallenMatches(m.fallen,SC,surface?m.fallen.lv:LV));
+  if(!down.length)return true;
+  const rows=down.map(m=>m.name+' — '+(m.dead||aHp(m)<=-10?'dead':m.bound?'unconscious, stable':'bleeding')+
+    ' · '+(here.name||'Dungeon '+here.seed)+' · '+m.fallen.lv+
+    (okPos(m)?' ('+m.x.toFixed(1)+', '+m.y.toFixed(1)+')':''));
+  if(!confirm('Leave these companions behind?\n\n'+rows.join('\n')+
+    '\n\nThey will remain in the dungeon and miss settlement if left there. Cancel to stay.'))return false;
+  saveRet();savePos();
+  return true;
+}
+function companyRoster(){return RET?RET.members.filter(m=>ADNDMembership.withPC(m,CUR?._id)).concat(personalLeader===CUR?._id?personalMembers:[]):[];}
+function party(){
+  return companyRoster().filter(m=>m.carried||m.fallen?.sc!=='dungeon'||fallenMatches(m.fallen));
+}
 function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
 function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
 function setAHp(m,v){if(CB&&v<=0&&aHp(m)>0&&!invulnCo())m.downAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(CB&&aHp(m)!==v)CombatFeedback.solo(m,aHp(m)-v);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
@@ -5741,16 +5798,17 @@ const packLb=m=>gearLb(m)+holdW(String(m.id))/10;
 function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+packLb(m))*10,0);}   // coins
 // after a fight, and whenever we look: who is down stays down; who is up again gets back on their feet
 function bleeding(m){return aHp(m)<=0&&!m.dead&&!m.bound;}
+// Elapsed time still applies to bleeding members left on another floor.
 function bleedParty(k){const died=[];
-  party().forEach(m=>{if(!bleeding(m))return;const h=Math.max(-10,aHp(m)-k);if(m.kind==='henchman')m.ch.hpCurrent=h;else m.hp=h;if(h<=-10){m.dead=true;died.push(m);}});
+  companyRoster().forEach(m=>{if(!bleeding(m))return;const h=Math.max(-10,aHp(m)-k);if(m.kind==='henchman')m.ch.hpCurrent=h;else m.hp=h;if(h<=-10){m.dead=true;died.push(m);}});
   return died;}
 function bleedRound(){
-  const L=invulnCo()?[]:party().filter(bleeding);
+  const L=invulnCo()?[]:companyRoster().filter(bleeding);
   if(L.length){const died=bleedParty(1);L.forEach(m=>line(allyName(m)+(died.includes(m)?' <b class="foe">bleeds to death.</b>':' is bleeding: '+aHp(m)+' hit points.')));saveRet();}
   if(CB.pcOut&&!CUR.bound&&!invuln()&&curHp()>-10){const h=curHp()-1;CUR.hpCurrent=h;saveChar(CUR);line('<b>'+ESC(firstName())+'</b>'+(h<=-10?' <b class="foe">bleeds to death.</b>':' is bleeding: '+h+' hit points.'));hud();}
 }
 function bleedOut(n){
-  if(!RET||CB||invulnCo()||!party().some(bleeding))return;
+  if(!RET||CB||invulnCo()||!companyRoster().some(bleeding))return;
   RET.bleedAcc=(+RET.bleedAcc||0)+n;const k=Math.floor(RET.bleedAcc);if(k<1)return;RET.bleedAcc-=k;
   const died=bleedParty(k);
   died.forEach(m=>{nar(m.name+' has bled to death.');logl(ESC(m.name)+' bled to death.');});
@@ -5759,7 +5817,7 @@ function bleedOut(n){
 }
 function downAt(x,y,not){
   const hit=o=>Math.hypot(o.x-x,o.y-y)<=.7;
-  const a=party().find(m=>m!==not&&aHp(m)<=0&&!m.dead&&!m.carried&&okPos(m)&&!(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))&&hit(m));
+  const a=party().find(m=>m!==not&&aHp(m)<=0&&!m.dead&&!m.carried&&okPos(m)&&!(m.fallen&&!fallenMatches(m.fallen))&&hit(m));
   return a||(CB&&CB.pcOut&&curHp()>-10&&hit(tok)?ME0:null);
 }
 function bindWounds(w,t){
@@ -5777,13 +5835,14 @@ function bindWounds(w,t){
 function fallenCheck(){
   if(!RET)return;let ch=false;
   party().forEach(m=>{
-    if(aHp(m)<=0&&!m.dead){if(!m.fallen&&!m.carried&&!(CB&&CB.allies.includes(m))){m.fallen={sc:SC,lv:LV||null};ch=true;}return;}
+    if(m.dead)return;
+    if(aHp(m)<=0){if(!m.fallen&&!m.carried&&!(CB&&CB.allies.includes(m))){m.fallen=fallenLocation();ch=true;}return;}
     if(m.carried){m.carried=false;m.x=tok.x;m.y=tok.y;ch=true;nar(m.name+' comes round, and you set '+(m.sex==='female'?'her':'him')+' down.');}
-    else if(m.fallen){const here=m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null);m.fallen=null;ch=true;nar(m.name+(here?' comes round and gets up.':' comes round and makes '+(m.sex==='female'?'her':'his')+' own way back to you.'));if(!here){m.x=NaN;m.y=NaN;}}
+    else if(m.fallen){const here=fallenMatches(m.fallen);m.fallen=null;ch=true;nar(m.name+(here?' comes round and gets up.':' comes round and makes '+(m.sex==='female'?'her':'his')+' own way back to you.'));if(!here){m.x=NaN;m.y=NaN;}}
   });
   if(ch){saveRet();placeParty();}
 }
-function fallenHere(){return party().filter(m=>m.fallen&&m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)&&okPos(m));}
+function fallenHere(){return party().filter(m=>m.fallen&&fallenMatches(m.fallen)&&okPos(m));}
 function fallenWin(m){
   const lb=Math.round(bodyLb(m)+packLb(m)),extra=lb*10,L=loadInfo(extra),she=m.sex==='female';
   const far=Math.hypot(m.x-tok.x,m.y-tok.y)>1.6;
@@ -5799,7 +5858,7 @@ function fallenWin(m){
       nar('You heave '+m.name+' over your shoulder.');logl('Carrying '+ESC(m.name)+' ('+lb+' lb).');hud();draw();};
     if(far){closeWin();walkTo(m.x,m.y,go);}else go();};
 }
-function setDown(m){if(!m.carried)return;m.carried=false;m.fallen={sc:SC,lv:LV||null};m.x=tok.x;m.y=tok.y;
+function setDown(m){if(!m.carried)return;m.carried=false;m.fallen=fallenLocation();m.x=tok.x;m.y=tok.y;
   const taken=new Set([ci(tok.x)+','+ci(tok.y)]);const seen=reachable();let best=null,bd=1e9;
   for(let cy=ci(tok.y)-3;cy<=ci(tok.y)+3;cy++)for(let cx=ci(tok.x)-3;cx<=ci(tok.x)+3;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||!seen[cy*NC+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
   if(best){m.x=cc(best[0]);m.y=cc(best[1]);}
@@ -5861,7 +5920,7 @@ function followStep(sp){
     if(dd<=sp||dd<1e-6){m.x=gx;m.y=gy;}else{m.x+=dx/dd*sp;m.y+=dy/dd*sp;}});
 }
 function drawParty(z){
-  party().forEach(m=>{if(!okPos(m)||m.carried)return;if(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))return;const [X,Y]=w2s(...drawPos(m)),r=Math.max(8,z*.3),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
+  party().forEach(m=>{if(!okPos(m)||m.carried)return;if(m.fallen&&!fallenMatches(m.fallen))return;const [X,Y]=w2s(...drawPos(m)),r=Math.max(8,z*.3),hp=aHp(m),mx=aMax(m)||1,down=hp<=0,gone=CB&&(m.out);
     if(gone||m.stay&&!stayHere(m))return;ctx.save();
     const apart=CB&&!down&&!CB.allies.includes(m);ctx.globalAlpha=apart?.5:down?.6:1;ctx.fillStyle=down?'#2a2a24':m.kind==='henchman'?'#2e4a3a':'#34402a';ctx.strokeStyle=down?'#6a6a5a':m.kind==='henchman'?'#9fd0a8':'#b8c98a';ctx.lineWidth=2;
     if(m.routing)ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(X,Y,r,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.setLineDash([]);
@@ -5873,7 +5932,7 @@ function drawParty(z){
 }
 function partyHud(){
   const ms=party();if(!ms.length)return '';
-  return ms.map(m=>{const hp=aHp(m),mx=aMax(m),st=m.carried?'carried':m.fallen?(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)?'down':'left behind'):hp<=0?'down':m.routing?'running':m.out?'gone':'';
+  return ms.map(m=>{const hp=aHp(m),mx=aMax(m),st=m.carried?'carried':m.fallen?(fallenMatches(m.fallen)?'down':'left behind'):hp<=0?'down':m.routing?'running':m.out?'gone':'';
     return '<br><span data-selid="'+ESC(m.id)+'" class="hsel'+(!CB&&SELID===String(m.id)?' on':'')+'"><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+hp+'/'+mx+'</span>'+(!CB&&TGTID===String(m.id)?' <span class="htag">target</span>':'')+(st?' <span style="color:var(--foe);font-size:12px">'+st+(bleeding(m)?' · bleeding':'')+'</span>':'');}).join('');
 }
 
@@ -6310,7 +6369,7 @@ function settleAfterFight(){
     RET.casualties.push({member:a,where:CUR.lastDefeat?.where,when:CUR.lastDefeat?.when});
   }
   RET.members=RET.members.filter(a=>!lost.includes(a));saveRet();
-  party().forEach(a=>{if(aHp(a)<=0&&!a.carried&&!a.fallen)a.fallen={sc:SC,lv:LV||null};});saveRet();
+  party().forEach(a=>{if(aHp(a)<=0&&!a.carried&&!a.fallen)a.fallen=fallenLocation();});saveRet();
   if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':a._to?' has run back to '+a._to+'.':' has deserted you.')).join(' '));
   {const bl=party().filter(bleeding);if(bl.length&&curHp()>0)nar(bl.map(a=>a.name).join(' and ')+(bl.length>1?' are':' is')+' bleeding. Click the body and bind the wounds before it is too late.');}
 }
@@ -7165,7 +7224,7 @@ function holderHere(H){
   if(CB||window.GCCSidebar?.gearLocked?.())return 'Not in the middle of a fight.';
   if(H.mount){const D=mountDef(H.m.type)||{},st=(SCENES[SC]||{}).start||{};
     return inSettlement()||SC==='road'||!LV||LV===st.level||D.below?'':H.name+' is waiting outside.';}
-  const f=H.m.fallen;if(f&&!(f.sc===SC&&(f.lv||null)===(LV||null)))return H.name+' is not here.';
+  const f=H.m.fallen;if(f&&!fallenMatches(f))return H.name+' is not here.';
   return '';
 }
 function giveTo(rows,id){
@@ -7216,7 +7275,7 @@ function holdSweep(){
     const under=r=>{const k=kids(c,r._id);return k.concat(...k.map(under));};
     const dead=o&&(o.dead||(o.type?+o.hp<=0:aHp(o)<=-10)),ran=o&&!dead&&(o.deserting||o.routing);
     if(dead){
-      const f=o.fallen,here=!f||(f.sc===SC&&(f.lv||null)===(LV||null));
+      const f=o.fallen,here=!f||fallenMatches(f);
       if(!here){rows.forEach(r=>{r.away={sc:f.sc,name:nm+'’s body'};});logl(ESC(nm)+' is dead. What '+(o.sex==='female'?'she':'he')+' carried lies with the body: '+names+'.');return;}
       const x=okPos(o)?o.x:tok.x,y=okPos(o)?o.y:tok.y;
       const pile={id:'body-'+id,level:LV||null,x,y,name:nm+'’s body',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};
@@ -7601,7 +7660,7 @@ async function enterWorld(id){
     }
     location.href=ADNDWhere.link('greyhawk-map.html',c._id);return;
   }
-  CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();if(RET)party().forEach(m=>{if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen={sc:whereOf(c),lv:null};});
+  CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();
   history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1'+(personalMode()?'&personal=1':''),c._id));
   CB=null;
   if(window.ADNDDungeon){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);show('lobby');renderLobby();toast(CampaignDungeons.message(e));return false;}}
@@ -7609,6 +7668,9 @@ async function enterWorld(id){
   const sc=whereOf(c),pos=posOf(c,sc);
   try{if(!await loadScene(sc,pos&&pos.level)){await CampaignDungeons.close();return false;}}catch(e){await CampaignDungeons.close();toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
+  if(RET&&!lj('gcc-fight-'+c._id))for(const m of companyRoster()){
+    if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen=fallenLocation();
+  }
   if(pos){tok.x=pos.fx*100;tok.y=pos.fy*100;}else{tok.x=SCENES[sc].start.x;tok.y=SCENES[sc].start.y;}
   tok.x=cc(ci(tok.x));tok.y=cc(ci(tok.y));
   follow=true;lastBldg=bldgAt(tok.x,tok.y);repairInnParty();placeParty();
@@ -8896,7 +8958,7 @@ function formHtml(){
     for(let f=0;f<3;f++){const c=cell[r+','+f];h+='<div class="fcell" data-cell="'+r+','+f+'"'+(c?' style="border:0"':'')+'>'+(c?'<button type="button" class="fmem'+(c[0]==='pc'?' me':'')+(SELID===c[0]?' on':'')+'" draggable="true" data-fid="'+ESC(c[0])+'" data-selid="'+ESC(c[0])+'" title="'+ESC(c[1]===ME0?'You':c[1].name+' · '+roleOf(c[1]).toLowerCase()+' · '+aHp(c[1])+'/'+aMax(c[1])+' hp')+'"><i aria-hidden="true">'+ESC((c[1]===ME0?firstName():c[1].name).charAt(0))+'</i><b>'+ESC(c[1]===ME0?firstName():aFirst(c[1]))+(TGTID===c[0]?' ◎':'')+'</b></button>':'')+'</div>';}
     h+='</div>';}
   h+='<div style="text-align:center;font-size:11px;color:var(--tx3)">rear · each rank is 10 ft wide, three spaces</div>';
-  if(out.length)h+='<span class="sc" style="font-size:12px;color:#7fc4c0">OUT OF LINE</span>'+out.map(m=>{const st=m.carried?'carried':m.fallen?(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)?'down':'left behind'):m.stay?(stayHere(m)?stayText(m).toLowerCase():'left on another level'):'';
+  if(out.length)h+='<span class="sc" style="font-size:12px;color:#7fc4c0">OUT OF LINE</span>'+out.map(m=>{const st=m.carried?'carried':m.fallen?(fallenMatches(m.fallen)?'down':'left behind'):m.stay?(stayHere(m)?stayText(m).toLowerCase():'left on another level'):'';
     return '<br><span data-selid="'+ESC(m.id)+'" class="hsel'+(SELID===String(m.id)?' on':'')+'"><span style="color:'+(m.kind==='henchman'?'#9fd0a8':'#b8c98a')+'">●</span> '+ESC(aFirst(m))+' <span style="color:var(--tx4);font-size:12px">'+ESC(roleOf(m).toLowerCase())+'</span> '+aHp(m)+'/'+aMax(m)+' <span style="color:'+(m.stay?'#7fc4c0':'var(--foe)')+';font-size:12px">'+st+'</span></span>'+(TGTID===String(m.id)?' <span class="htag">target</span>':'');}).join('');
   return h;
 }
@@ -8930,7 +8992,7 @@ function tgtW(){return TGTID?whoById(TGTID):null;}
 const idOfW=w=>w===ME0?'pc':String(w.id);
 const nameOfW=w=>w===ME0?firstName():aFirst(w);
 function whoAt(x,y){
-  const R=Math.max(.5,14/(PX*cam.z)),m=party().find(m=>okPos(m)&&!m.carried&&!(m.fallen&&!(m.fallen.sc===SC&&(m.fallen.lv||null)===(LV||null)))&&Math.hypot(m.x-x,m.y-y)<=R);
+  const R=Math.max(.5,14/(PX*cam.z)),m=party().find(m=>okPos(m)&&!m.carried&&!(m.fallen&&!fallenMatches(m.fallen))&&Math.hypot(m.x-x,m.y-y)<=R);
   return m||(Math.hypot(tok.x-x,tok.y-y)<=R?ME0:null);
 }
 function setSel(id){clearSighting();SELID=whoById(id)?String(id):'pc';TGT_PICK=false;hud();draw();}
@@ -9337,7 +9399,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=1103704"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=1102900"></script>
+<script src="adnd-sheet-runtime.js?v=pt81"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

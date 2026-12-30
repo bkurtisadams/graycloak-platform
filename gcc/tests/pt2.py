@@ -82,7 +82,7 @@ with sync_playwright() as pw:
     page.evaluate("""()=>{
       const [a,c,d]=party();
       setAHp(a,-3);setAHp(c,-6);setAHp(d,0);
-      for(const m of party())m.fallen={sc:SC,lv:LV};
+      for(const m of party())m.fallen=fallenLocation();
       window.beforeRescue=nowAbs();
       setHp(-1);saveRet();pcDown('trap');
     }""")
@@ -105,6 +105,7 @@ with sync_playwright() as pw:
     page.wait_for_selector('#rescue-check')
     assert page.evaluate("[SC,nowAbs(),curHp(),...party().map(aHp)]")==['dungeon',before,-1,-3,-6,0]
     page.evaluate("""async()=>{
+      await CampaignDungeons.flush(true);
       await testDB.doc('campaigns/town/players/p').set({uid:'p'});
       window.beforeRescue=nowAbs();
     }""")

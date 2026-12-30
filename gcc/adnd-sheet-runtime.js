@@ -1238,7 +1238,7 @@ function bleedOut(n) {
 function setDown(m) {
   if (!m.carried) return;
   m.carried = false;
-  m.fallen = { sc: SC, lv: LV || null };
+  m.fallen = fallenLocation(SC, LV, CUR);
   m.x = tok.x;
   m.y = tok.y;
   const taken = /* @__PURE__ */ new Set([ci(tok.x) + "," + ci(tok.y)]);
@@ -1839,7 +1839,7 @@ function holderHere(H) {
     return inSettlement() || SC === "road" || !LV || LV === st.level || D.below ? "" : H.name + " is waiting outside.";
   }
   const f = H.m.fallen;
-  if (f && !(f.sc === SC && (f.lv || null) === (LV || null))) return H.name + " is not here.";
+  if (f && !(fallenMatches(f, SC, LV, CUR))) return H.name + " is not here.";
   return "";
 }
 function holdSweep() {
@@ -1860,7 +1860,7 @@ function holdSweep() {
     };
     const dead = o && (o.dead || (o.type ? +o.hp <= 0 : aHp(o) <= -10)), ran = o && !dead && (o.deserting || o.routing);
     if (dead) {
-      const f = o.fallen, here = !f || f.sc === SC && (f.lv || null) === (LV || null);
+      const f = o.fallen, here = !f || fallenMatches(f, SC, LV, CUR);
       if (!here) {
         rows.forEach((r) => {
           r.away = { sc: f.sc, name: nm + "\u2019s body" };
