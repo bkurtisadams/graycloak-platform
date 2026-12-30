@@ -87,7 +87,7 @@ window.GearTransfer=(()=>{
         requireOK(Number.isSafeInteger(amount)&&amount>0&&amount<=+a[field],'Check the coin amount.');
         requireOK(!h||box,'Choose a container for the coins.');
         requireOK(!box||t.capacity(box)>0&&!t.def(box).accepts,'That container cannot hold coins.');
-        requireOK(s===t||!(+a.pendingCoins?.[coin]),'Bank treasure before giving coins to another PC.');
+        requireOK(s===t||!(+a.pendingCoins?.[coin]),typeof PartyLoot==='undefined'?'Bank treasure before giving coins to another PC.':'Use Party → Party loads for unbanked coins and treasure.');
         a[field]-=amount;
         if(box){box.coins??={};box.coins[coin]=(+box.coins[coin]||0)+amount;}
         else b[field]=(+b[field]||0)+amount;
@@ -110,7 +110,7 @@ window.GearTransfer=(()=>{
         requireOK(!moving.has(box),'A container cannot hold itself.');
         for(const r of moving){
           requireOK(!r._nocarry&&!r.worn&&!r.st?.lit,'Remove equipped or lit items first.');
-          if(a!==b)requireOK(!r.pendingXP&&!(r.coins&&Object.values(a.pendingCoins||{}).some(Number)),'Bank treasure before transferring.');
+          if(a!==b)requireOK(!r.pendingXP&&!(r.coins&&Object.values(a.pendingCoins||{}).some(Number)),typeof PartyLoot==='undefined'?'Bank treasure before transferring.':'Use Party → Party loads for unbanked coins and treasure.');
         }
         a.items=items.filter(r=>!moving.has(r));
         const remap=new Map(),used=new Set(b.items.map(x=>x._id));

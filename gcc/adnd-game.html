@@ -489,6 +489,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
     </div>
     <button id="scene-party" aria-expanded="false" aria-controls="party-options">Party ▾</button>
     <div class="menu" id="party-options">
+      <button id="party-loads">Party loads</button>
       <button data-open="party">Manage multiplayer party <span class="k">P</span></button>
       <button data-open="henchmen">Henchmen <span class="k">K</span></button>
       <div id="march-body"></div>
@@ -570,7 +571,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-abilities.js?v=1100108"></script>
 <script src="adnd-session.js?v=1100201" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
-<script src="adnd-transfers.js?v=198602"></script>
+<script src="adnd-transfers.js?v=pt82"></script>
 <script src="adnd-inventories.js?v=199917"></script>
 <script src="adnd-documents.js?v=1100107"></script>
 <script src="adnd-riding.js?v=192200"></script>
@@ -581,6 +582,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-save.js?v=pt11"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
+<script src="adnd-party-loot.js?v=pt82"></script>
 <script src="adnd-economy.js?v=rd2"></script>
 <script src="adnd-dungeon-rest.js?v=pt1"></script>
 <script src="adnd-barghest.js?v=pt4"></script>
@@ -2235,7 +2237,7 @@ function doorBetween(ax,ay,bx,by){return S.doors.find(d=>d.kind!=='window'&&door
 let dungeonStep=null;
 function accountDungeonWalk(squares){
   const k=getClock(CUR),carry=k.walkFraction;
-  const total=(carry>=0&&carry<1?Number(carry):0)+squares*FT*(sneaking?2:1)/Math.max(1,moveRate());
+  const total=(carry>=0&&carry<1?Number(carry):0)+squares*FT*(sneaking?2:1)/Math.max(1,PartyLoot.pace());
   const minutes=Math.floor(total+1e-9);
   k.walkFraction=Math.max(0,total-minutes);
   if(minutes)addMinutes(CUR,minutes,k);
@@ -2267,6 +2269,7 @@ function hazardPanel(t,tx,ty,then){
 }
 function walkTo(tx,ty,then,allowed=null){
   if(CB){combatMoveTo(tx,ty);return false;}
+  if(PartyLoot.blocked())return false;
   if(loadInfo().cat==='overloaded'){toast('You are carrying too much to move. Drop something (Inventory, I).');return false;}
   if(!inSettlement()&&SC!=='road'){const why=handsWhy(CUR);if(why){toast(why);return false;}}
   tx=Math.max(0,Math.min(NC-1,ci(tx)));ty=Math.max(0,Math.min(NR-1,ci(ty)));
@@ -2356,7 +2359,7 @@ function stairControls(){
   };
 }
 async function takeStairs(t){
-  if(stairBusy||CB||!S.stairs.includes(t))return false;
+  if(stairBusy||CB||!S.stairs.includes(t)||PartyLoot.blocked())return false;
   stairBusy=true;stairControls();
   try{return await changeFloor(t);}
   finally{stairBusy=false;stairControls();}
@@ -2374,7 +2377,7 @@ function finishWalk(squares,then){
   followStep(99);snapParty();
   dungeonStep=null;
   if(squares&&DungeonRest.here()){accountDungeonWalk(squares);squares=0;}
-  const ft=Math.round(squares*FT),mins=ft*(sneaking?2:1)/(moveRate()*10)*(SCENES[SC]&&SCENES[SC].settlement&&!CB?1:10);
+  const ft=Math.round(squares*FT),mins=ft*(sneaking?2:1)/(Math.max(1,PartyLoot.pace())*10)*(SCENES[SC]&&SCENES[SC].settlement&&!CB?1:10);
   savePos();if(squares>0&&party().some(m=>m.restStreak)){party().forEach(m=>m.restStreak=0);saveRet();}if(squares>0&&+CUR.restStreak){CUR.restStreak=0;saveChar(CUR);}
   const st=stairAt(tok.x,tok.y);if(!st)stairHold=false;else if(!stairHold&&!CB){if(squares){addMinutes(CUR,mins);}takeStairs(st);return;}
   if(squares)addMinutes(CUR,mins);
@@ -2717,7 +2720,7 @@ function leaveTown(p){
     if(CB||dungeonStep||path?.length||stairBusy||exitingDungeon)return false;
     const here=surfaceHere();
     if(!here||(p&&p!==here)){toast('Reach a surface exit before climbing out.');return false;}
-    if(!confirmDeparture(true))return false;
+    if(PartyLoot.blocked()||!confirmDeparture(true))return false;
     exitingDungeon=true;
     return travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.')
       .finally(()=>{exitingDungeon=false;if($('leave-btn'))$('leave-btn').disabled=false;});
@@ -6572,23 +6575,24 @@ function takeAll(c,quiet){
   bankPending(got,items,c);saveLoot();saveChar(CUR);
   if(left)logl('Took what you have room for from '+ESC(c.name)+'. The rest stays: coins and treasure need a pouch, sack or pack with room.');else if(!quiet)logl('Took everything from '+ESC(c.name)+'.');
 }
-function stowTreasure(i){
-  if(!CUR.items)CUR.items=[];
-  if(window.ADNDTreasure.pickUp(CUR,i))return;
-  if(i.rows){restoreRows(i.rows);return;}
+function stowTreasure(i,carrier=CUR){
+  if(!carrier.items)carrier.items=[];
+  if(window.ADNDTreasure.pickUp(carrier,i))return;
+  if(i.rows){restoreRows(i.rows,carrier);return;}
   const wt=i.kind==='gem'?1:i.kind==='jewellery'?10:i.kind==='map'?1:10;
   const label=i.kind==='gem'?i.name+' ('+i.grade.toLowerCase()+' gem)':i.name;
-  CUR.items.push({name:label,qty:1,weight:wt,location:'',notes:i.kind,value:i.value||0,treasure:i.kind,pendingXP:(i.kind==='gem'||i.kind==='jewellery')?1:0,_id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)});
+  carrier.items.push({name:label,qty:1,weight:wt,location:'',notes:i.kind,value:i.value||0,treasure:i.kind,pendingXP:i.pendingXP??((i.kind==='gem'||i.kind==='jewellery')?1:0),_id:'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)});
 }
 // picking up gear you dropped: the rows come back as they were (what was packed stays packed)
-function restoreRows(rows){
-  const ids=new Set((CUR.items||[]).map(x=>x._id)),map={};
+function restoreRows(rows,carrier=CUR){
+  carrier.items??=[];
+  const ids=new Set((carrier.items||[]).map(x=>x._id)),map={};
   rows.forEach(r=>{if(r._id&&ids.has(r._id))map[r._id]=newGid();});
-  rows.forEach(r0=>{const r=Object.assign({},r0);if(map[r._id])r._id=map[r._id];if(r.in&&map[r.in])r.in=map[r.in];if(r===rows[0]||r0===rows[0])r.in=null;CUR.items.push(r);
-    if(r.notes==='weapon'||r.notes==='ranged'){if(!CUR.weapons)CUR.weapons=[];for(let n=0;n<(+r.qty||1);n++)CUR.weapons.push({name:r.name});}});
+  rows.forEach(r0=>{const r=Object.assign({},r0);if(map[r._id])r._id=map[r._id];if(r.in&&map[r.in])r.in=map[r.in];if(r===rows[0]||r0===rows[0])r.in=null;carrier.items.push(r);
+    if(r.notes==='weapon'||r.notes==='ranged'){if(!carrier.weapons)carrier.weapons=[];for(let n=0;n<(+r.qty||1);n++)carrier.weapons.push({name:r.name});}});
 }
-function lootW(it){if(it.find)return it.weight??10;return it.rows?it.rows.reduce((s,r)=>s+(parseFloat(r.weight)||0)*(parseInt(r.qty)||1),0):it.kind==='gem'||it.kind==='map'?1:10;}
-function bankPending(coins,items,pile){
+function lootW(it){if(it.find)return it.weight??10;return it.rows?it.rows.reduce((s,r)=>s+rowW(r),0):it.kind==='gem'||it.kind==='map'?1:10;}
+function bankPending(coins,items,pile,carrier=CUR){
   // Recovering your own coins must not create treasure XP.
   if(pile?.kind==='pile'){
     coins={...coins};
@@ -6598,64 +6602,34 @@ function bankPending(coins,items,pile){
       coins[k]=n;
     }
   }
-  const P=CUR.pendingCoins||{cp:0,sp:0,ep:0,gp:0,pp:0};Object.keys(coins||{}).forEach(k=>{P[k]=(P[k]||0)+coins[k];});CUR.pendingCoins=P;
+  const P=carrier.pendingCoins||{cp:0,sp:0,ep:0,gp:0,pp:0};Object.keys(coins||{}).forEach(k=>{P[k]=(P[k]||0)+coins[k];});carrier.pendingCoins=P;
 }
-function pendingValue(){
-  const P=CUR.pendingCoins||{};let v=0;Object.keys(ADNDTreasure.COIN_GP).forEach(k=>{v+=(P[k]||0)*ADNDTreasure.COIN_GP[k];});
-  (CUR.items||[]).forEach(i=>{if(i.pendingXP)v+=+(i.value||0);});return Math.floor(v);
-}
-// arriving in a village or town: treasure brought back is worth its value in XP
+function pendingValue(){return PartyLoot.value();}
 function bankTreasure(){
-  if(pendingValue()>0||RET?.departAbs!=null)return SceneEconomy.run(settleTreasure);
+  if(pendingValue()>0||RET?.departAbs!=null||personalMembers.length)return SceneEconomy.run(settleTreasure);
   return settleTreasure();
 }
 function settleTreasure(){
-  const v=pendingValue();CUR.pendingCoins={cp:0,sp:0,ep:0,gp:0,pp:0};(CUR.items||[]).forEach(i=>{i.pendingXP=0;});
+  const v=PartyLoot.pool();
   const T=RET?homeComing(v):4,mine=Math.floor(v*4/T);      // your company's shares are paid out of it in coin (4/2/1)
   if(v<=0){saveChar(CUR);return;}
   awardXP(mine);
   card('<div><b class="hit">Treasure brought home</b></div><div class="d">'+v.toLocaleString()+' gp in coin, gems and jewellery'+(T>4?' · your four shares of '+T+' = <b>'+mine.toLocaleString()+' XP</b>':' = <b>'+v.toLocaleString()+' XP</b>')+' · total '+xpTotal(CUR).toLocaleString()+'</div>');
   nar('You bring your treasure safely to Hommlet: '+mine.toLocaleString()+' experience.');
 }
-function lootWin(c){
-  const coins=['pp','gp','ep','sp','cp'].filter(k=>c.coins[k]);
-  const L=loadInfo();
-  const rows=coins.map(k=>'<div class="row"><span class="nm">'+c.coins[k].toLocaleString()+' '+k+'</span><span class="pr" style="color:var(--tx3)">'+Math.round(c.coins[k]/10)+' lb</span><input type="number" min="0" max="'+c.coins[k]+'" value="'+c.coins[k]+'" data-coin="'+k+'" style="width:84px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:3px 6px;font:inherit"></div>').join('')+
-    c.items.map((i,n)=>'<div class="row"><label class="nm" style="display:flex;gap:8px;align-items:center"><input type="checkbox" checked data-it="'+n+'" style="accent-color:#e2b45c">'+ESC(i.kind==='gem'?i.name+' — '+i.grade.toLowerCase()+' gem':i.name)+'</label><span class="pr">'+(i.value?i.value.toLocaleString()+' gp':'?')+'</span></div>').join('');
-  winShell(c.name,'Worth '+ADNDTreasure.gpValue(c).toLocaleString()+' gp in all',rows||'<div class="empty">Nothing left here.</div>',
-    '<div class="note" id="loot-load"></div><div class="win-f"><button class="buy" id="loot-take">Take selected</button><button class="btn" id="loot-fit">Take what I can carry</button><button class="btn" style="margin-left:auto" data-close>Leave the rest</button></div>','',460);bindClose();
-  const sel=()=>{let coinsW=0,itemsW=0;win.querySelectorAll('[data-coin]').forEach(i=>{coinsW+=Math.max(0,Math.min(+i.max,+i.value||0));});
-    win.querySelectorAll('[data-it]').forEach(b=>{if(b.checked){const it=c.items[+b.dataset.it];itemsW+=lootW(it);}});return coinsW+itemsW;};
-  const upd=()=>{const L2=loadInfo(sel());$('loot-load').innerHTML='Carrying '+lbText(L.w,'0')+' lb now → <b>'+lbText(L2.w,'0')+' lb</b> · '+LOAD_WORD[L2.cat]+(L2.cat!=='overloaded'?' · move '+L2.move+'"':'');};
-  win.querySelectorAll('input').forEach(i=>i.oninput=i.onchange=upd);upd();
-  $('loot-take').onclick=event=>{
-    if(!event.currentTarget.isConnected||!LOOT.includes(c))return;
-    const ok=SceneEconomy.run(()=>{
-    const p=purse(CUR),got={};win.querySelectorAll('[data-coin]').forEach(i=>{const k=i.dataset.coin,n=Math.max(0,Math.min(c.coins[k],Math.floor(+i.value||0)));if(n){p[k]+=n;c.coins[k]-=n;got[k]=n;}});setPurse(CUR,p);
-    const take=[...win.querySelectorAll('[data-it]')].filter(b=>b.checked).map(b=>+b.dataset.it).sort((a,b)=>b-a);
-    const items=take.map(n=>c.items.splice(n,1)[0]);items.forEach(stowTreasure);bankPending(got,items,c);
-    saveLoot();saveChar(CUR);const v=ADNDTreasure.gpValue({coins:got,items});
-    logl('Took '+[Object.keys(got).map(k=>got[k].toLocaleString()+' '+k).join(', '),items.length?items.length+' item'+(items.length>1?'s':''):''].filter(Boolean).join(' and ')+' ('+v.toLocaleString()+' gp).');
-    return true;
-    },true);
-    if(!ok)return;
-    closeWin();hud();draw();if(loadInfo().cat==='overloaded')toast('You are carrying too much to move. Drop something (Inventory, I).');
-  };
-  $('loot-fit').onclick=()=>{   // fill up to the most you can carry and still move ("maximum" band)
-    const cap=loadInfo().th?loadInfo().th.maximum:1500;let room=cap-carriedCoins();
-    win.querySelectorAll('[data-it]').forEach(b=>{const it=c.items[+b.dataset.it],w=lootW(it);b.checked=room>=w;if(b.checked)room-=w;});
-    ['pp','gp','ep','sp','cp'].forEach(k=>{const i=win.querySelector('[data-coin="'+k+'"]');if(!i)return;const n=Math.max(0,Math.min(c.coins[k],room));i.value=n;room-=n;});upd();
-  };
-}
-// dropping from the pack leaves a pile where you stand
-function dropHere(what){
-  if(window.travelSheetMode&&String(CUR._id)!==ADNDWhere.pc)return toast('Only the traveller can drop things here.');
+function lootWin(c){PartyLoot.edit(c);}
+function groundPile(){
   let c=LOOT.find(x=>x.kind==='pile'&&(x.level||null)===(LV||null)&&Math.hypot(x.x-tok.x,x.y-tok.y)<1);
   if(!c){c={id:'pile-'+Date.now().toString(36),level:LV||null,x:tok.x,y:tok.y,name:'Things you left',kind:'pile',coins:{cp:0,sp:0,ep:0,gp:0,pp:0},items:[]};LOOT.push(c);}
+  return c;
+}
+function dropHere(what){
+  if(window.travelSheetMode&&String(CUR._id)!==ADNDWhere.pc)return toast('Only the traveller can drop things here.');
+  const c=groundPile();
   if(what.coin){const p=purse(CUR),n=Math.min(p[what.coin],what.n);p[what.coin]-=n;c.coins[what.coin]+=n;setPurse(CUR,p);
     const P=CUR.pendingCoins||{},pending=Math.min(n,P[what.coin]||0);
     if(pending){P[what.coin]-=pending;c.unbanked=c.unbanked||{};c.unbanked[what.coin]=(c.unbanked[what.coin]||0)+pending;}logl('Left '+n.toLocaleString()+' '+what.coin+' here.');}
-  if(what.item){const i=what.item;CUR.items=CUR.items.filter(x=>x!==i);c.items.push({kind:i.treasure,...(i.find?{find:i.find,weight:i.weight}:{}),name:i.treasure==='gem'?i.name.replace(/ \(.*\)$/,''):i.name,grade:i.treasure==='gem'?(i.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+i.value||0});logl('Left '+ESC(i.name)+' here.');}
+  if(what.item){const i=what.item;CUR.items=CUR.items.filter(x=>x!==i);c.items.push({kind:i.treasure,pendingXP:i.pendingXP||0,...(i.find?{find:i.find,weight:i.weight}:{}),name:i.treasure==='gem'?i.name.replace(/ \(.*\)$/,''):i.name,grade:i.treasure==='gem'?(i.name.match(/\((.*) gem\)/)||[,''])[1]:'',value:+i.value||0});logl('Left '+ESC(i.name)+' here.');}
   saveLoot();saveChar(CUR);hud();draw();
 }
 function lootAt(x,y){return lootHere().find(c=>canSee(c.x,c.y)&&Math.hypot(c.x-x,c.y-y)<=Math.max(.6,14/(PX*cam.z)))||null;}
@@ -7587,6 +7561,7 @@ document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{sceneMenu();i
 document.querySelector('#world .frame').onkeydown=e=>{
   if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();e.currentTarget.click()}
 };
+$('party-loads').onclick=()=>{sceneMenu();PartyLoot.manage();};
 $('scene-party').onclick=()=>sceneMenu('party-options');
 $('w-menu-btn').onclick=()=>sceneMenu('w-menu');
 $('scene-view').onclick=()=>sceneMenu('scene-options');
@@ -9399,7 +9374,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=1103704"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=199914"></script>
-<script src="adnd-sheet-runtime.js?v=pt81"></script>
+<script src="adnd-sheet-runtime.js?v=pt82"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

@@ -1381,7 +1381,7 @@ function stowTreasure(i) {
   }
   const wt = i.kind === "gem" ? 1 : i.kind === "jewellery" ? 10 : i.kind === "map" ? 1 : 10;
   const label = i.kind === "gem" ? i.name + " (" + i.grade.toLowerCase() + " gem)" : i.name;
-  CUR.items.push({ name: label, qty: 1, weight: wt, location: "", notes: i.kind, value: i.value || 0, treasure: i.kind, pendingXP: i.kind === "gem" || i.kind === "jewellery" ? 1 : 0, _id: "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });
+  CUR.items.push({ name: label, qty: 1, weight: wt, location: "", notes: i.kind, value: i.value || 0, treasure: i.kind, pendingXP: i.pendingXP ?? (i.kind === "gem" || i.kind === "jewellery" ? 1 : 0), _id: "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });
 }
 function restoreRows(rows) {
   const ids = new Set((CUR.items || []).map((x) => x._id)), map = {};
@@ -1528,7 +1528,7 @@ function dropHere(what) {
   if (what.item) {
     const i = what.item;
     CUR.items = CUR.items.filter((x) => x !== i);
-    c.items.push({ kind: i.treasure,...(i.find?{find:i.find,weight:i.weight}:{}), name: i.treasure === "gem" ? i.name.replace(/ \(.*\)$/, "") : i.name, grade: i.treasure === "gem" ? (i.name.match(/\((.*) gem\)/) || [, ""])[1] : "", value: +i.value || 0 });
+    c.items.push({ kind: i.treasure,pendingXP:i.pendingXP||0,...(i.find?{find:i.find,weight:i.weight}:{}), name: i.treasure === "gem" ? i.name.replace(/ \(.*\)$/, "") : i.name, grade: i.treasure === "gem" ? (i.name.match(/\((.*) gem\)/) || [, ""])[1] : "", value: +i.value || 0 });
     logl("Left " + ESC(i.name) + " here.");
   }
   saveLoot();

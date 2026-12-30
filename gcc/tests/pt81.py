@@ -73,7 +73,9 @@ with sync_playwright() as pw:
     page.click('#leave-btn')
     wait("!!surfaceHere()&&!dungeonStep")
     point=ev("""()=>{
-      const m=party()[2];m.ch.weight=95;shareXP(112);setAHp(m,-3);m.bound=true;fallenCheck();
+      const m=party()[2];m.ch.weight=95;shareXP(112);
+      setPurse(m.ch,{...purse(m.ch),gp:18});m.ch.pendingCoins={gp:8};
+      setAHp(m,-3);m.bound=true;fallenCheck();
       setPurse(CUR,{...purse(CUR),gp:22});CUR.pendingCoins={gp:12};
       saveChar(CUR);savePos();return [m.x,m.y];
     }""")
@@ -98,7 +100,7 @@ with sync_playwright() as pw:
         assert all(abs(loc[k]*100-v)<1e-6 for k,v in zip(['fx','fy'],point))
         assert ev("!fallenHere().length&&!ADNDWhere.company('b').includes('d')")
     check()
-    assert ev("companyRoster().map(m=>purse(m.ch).gp)")==[14,14,10]
+    assert ev("companyRoster().map(m=>purse(m.ch).gp)")==[14,14,18]
     assert ev("xpTotal(companyRoster()[2].ch)") == 28
     print("PASS cancel, leave, shares and retained combat XP")
     def reload_db(route):
@@ -130,6 +132,8 @@ with sync_playwright() as pw:
     page.click('#leave-btn')
     wait("SC==='hommlet'&&!exitingDungeon")
     assert ev("ADNDWhere.get('d').scene==='hommlet'&&party()[2].carried")
+    assert ev("pendingValue()===0&&xpTotal(party()[2].ch)===30&&purse(party()[2].ch).gp===12")
+    print('PASS treasure left with Dena settled only after carried return')
     assert not errors,errors
     print('PASS original location, floor isolation and carried return')
     browser.close()

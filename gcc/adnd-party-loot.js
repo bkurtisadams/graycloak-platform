@@ -1,0 +1,172 @@
+// Personal parties share a settlement, but every load belongs to one sheet.
+const PartyLoot=(()=>{
+  const walkers=()=>party().filter(m=>m.personalPC&&walks(m)&&!m.dead&&aHp(m)>0);
+  const carriers=()=>[CUR,...walkers().map(m=>m.ch)];
+  const returning=()=>[CUR,...party().filter(m=>m.personalPC&&(m.carried||!m.fallen&&!m.stay)).map(m=>m.ch)];
+  const name=c=>c.characterName||'Unnamed';
+  function load(c,extra=0){
+    return loadInfo(extra+(c===CUR?0:holdW(String(c._id))),c);
+  }
+  function room(c){
+    const L=load(c);
+    return Math.max(0,Math.floor((L.th?.maximum??1500)-L.w+
+      (c===CUR?Math.max(0,porterCap()-carriedCoins(c)):0)));
+  }
+  function pace(){
+    return SC==='dungeon'&&!CB?Math.min(moveRate(),...walkers().map(m=>load(m.ch).move)):moveRate();
+  }
+  function blocked(){
+    if(SC!=='dungeon'||CB)return false;
+    const c=carriers().find(x=>load(x).cat==='overloaded');
+    if(!c)return false;
+    toast(name(c)+' is overloaded. Open Party → Party loads to move or drop treasure.');
+    return true;
+  }
+  function tracked(c,k,p){
+    return Math.min(p[k],Math.max(0,Math.floor(+c.pendingCoins?.[k]||0)));
+  }
+  function value(sheets=returning()){
+    const rates=ADNDPurse.CP_VALUE;
+    let cp=0;
+    for(const c of sheets){
+      const p=purse(c);
+      for(const k of COIN_K)cp+=tracked(c,k,p)*rates[k];
+      for(const r of c.items||[])if(r.pendingXP&&!awayOf(c,r))cp+=Math.round((+r.value||0)*rates.gp);
+    }
+    return Math.floor(cp/rates.gp);
+  }
+  function pool(){
+    // Only recovered coins enter the leader's existing payment routine.
+    // Items remain with their carriers. Round once for the whole expedition.
+    const sheets=returning(),v=value(sheets),pool=purse(CUR);
+    for(const c of sheets){
+      if(c!==CUR){
+        const p=purse(c);
+        for(const k of COIN_K){const n=tracked(c,k,p);p[k]-=n;pool[k]+=n;}
+        setPurse(c,p);
+      }
+      c.pendingCoins=Object.fromEntries(COIN_K.map(k=>[k,0]));
+      for(const r of c.items||[])if(r.pendingXP&&!awayOf(c,r))r.pendingXP=0;
+    }
+    setPurse(CUR,pool);
+    return v;
+  }
+  function movable(c){
+    return (c.items||[]).filter(r=>r.treasure&&!r.worn&&!r._nocarry&&!r.st?.lit&&!awayOf(c,r)&&
+      !r.coins&&!c.items.some(child=>child.in&&child.in===r._id));
+  }
+  const weight=n=>lbText(n,'0')+' lb';
+  const speed=L=>L.cat==='overloaded'?'Overloaded':L.move+'″';
+  function list(cs,key,selected){
+    return '<select id="'+key+'" style="max-width:100%;padding:5px;font:inherit;background:var(--chip);color:var(--tx)">'+
+      cs.map((c,i)=>'<option value="'+i+'"'+(c===selected?' selected':'')+'>'+ESC(name(c))+' · '+weight(room(c))+' free · '+speed(load(c))+'</option>').join('')+'</select>';
+  }
+  function manage(from){
+    if(CB||dungeonStep||path?.length||stairBusy||exitingDungeon||SC==='road')return toast('Stop moving and finish combat first.');
+    const cs=carriers();
+    from=cs.includes(from)?from:cs.find(c=>load(c).cat==='overloaded'||value([c]))||CUR;
+    const pile={name:'Party loads',coins:purse(from),items:movable(from)};
+    edit(pile,from);
+  }
+  function edit(pile,from=null){
+    const cs=carriers(),targets=cs.filter(c=>c!==from),items=pile.items;
+    const itemWeight=r=>from?rowW(r):lootW(r);
+    const amounts=COIN_K.filter(k=>pile.coins[k]>0);
+    const input='style="width:85px;font:inherit;padding:4px;background:var(--chip);color:var(--tx);border:1px solid var(--brd)"';
+    const rows=amounts.map(k=>'<label class="row"><span class="nm">'+pile.coins[k].toLocaleString()+' '+k+'</span><span class="pr">'+weight(pile.coins[k])+'</span><input '+input+' data-coin="'+k+'" type="number" min="0" max="'+pile.coins[k]+'" value="'+(from?0:pile.coins[k])+'"></label>').join('')+
+      items.map((r,i)=>'<label class="row"><span class="nm"><input type="checkbox" data-it="'+i+'" '+(from?'':'checked')+'> '+ESC(r.name)+(r.grade?' · '+ESC(r.grade)+' gem':'')+'</span><span class="pr">'+weight(itemWeight(r))+' · '+(r.value?r.value.toLocaleString():'?')+' gp</span></label>').join('');
+    const summary=cs.map(c=>{
+      const L=load(c);
+      return '<div class="row"><span class="nm">'+ESC(name(c))+'</span><span>'+weight(L.w)+' / '+weight(L.th?.maximum??1500)+' · '+speed(L)+'</span></div>';
+    }).join('');
+    winShell(pile.name,from?'Choose coins or treasure to move. Other equipment is in Gear.':'Worth '+ADNDTreasure.gpValue(pile).toLocaleString()+' gp in all',
+      (from?summary+'<label class="row">From '+list(cs,'loot-from',from)+'</label>':'')+
+      (targets.length?'<label class="row">'+(from?'Give to':'Carrier')+' '+list(targets,'loot-carrier',targets[0])+'</label>':'')+
+      (rows||'<div class="empty">No loose treasure or coins.</div>'),
+      '<div class="note" id="loot-load" aria-live="polite"></div><div class="win-f" style="flex-wrap:wrap">'+
+      (targets.length?'<button class="buy" id="loot-take">'+(from?'Give selected':'Take selected')+'</button><button class="btn" id="loot-fit">Fit to carrier</button>':'')+
+      (from?'<button class="btn" id="loot-drop">Drop selected</button>':'')+
+      '<button class="btn" data-close>'+(from?'Done':'Leave the rest')+'</button></div>','',520);
+    bindClose();
+    if(from)$('loot-from').onchange=e=>manage(cs[+e.target.value]);
+    const panel=$('loot-load');
+    const target=()=>targets[+$('loot-carrier')?.value];
+    const fields=[...win.querySelectorAll('[data-coin]')],checks=[...win.querySelectorAll('[data-it]')];
+    const count=i=>Math.min(+i.max,Math.max(0,Math.floor(+i.value||0)));
+    const chosen=()=>checks.filter(b=>b.checked).map(b=>items[+b.dataset.it]);
+    function update(){
+      const to=target(),w=fields.reduce((s,i)=>s+count(i),0)+chosen().reduce((s,r)=>s+itemWeight(r),0);
+      const any=fields.some(count)||chosen().length;
+      if(from)$('loot-drop').disabled=!any;
+      if(!to)return;
+      const after=load(to,w);
+      $('loot-load').textContent=name(to)+' · '+weight(load(to).w)+' → '+weight(after.w)+' · '+speed(after)+
+        (after.cat==='overloaded'?' · Reduce the amount or fit to carrier.':' · '+LOAD_WORD[after.cat]);
+      $('loot-take').disabled=!any;
+    }
+    for(const el of [...fields,...checks,$('loot-carrier')])if(el)el.oninput=el.onchange=update;
+    update();
+    if(targets.length)$('loot-fit').onclick=()=>{
+      let space=room(target());
+      for(const b of checks){const n=itemWeight(items[+b.dataset.it]);b.checked=n<=space;if(b.checked)space-=n;}
+      for(const i of fields){i.value=Math.min(+i.max,Math.floor(space));space-=+i.value;}
+      update();
+    };
+    function commit(drop){
+      if(!panel.isConnected||!win.classList.contains('on'))return;
+      const to=drop?null:target(),active=carriers(),picked=chosen();
+      if(CB||dungeonStep||stairBusy||exitingDungeon||(!drop&&!active.includes(to))||
+        (from?!active.includes(from):!lootHere().includes(pile)))return toast('Reopen the treasure window.');
+      const got=Object.fromEntries(fields.filter(count).map(i=>[i.dataset.coin,count(i)]));
+      if(!picked.length&&!Object.keys(got).length)return;
+      const added=Object.values(got).reduce((sum,n)=>sum+n,0)+picked.reduce((sum,r)=>sum+itemWeight(r),0);
+      if(cs.length>1&&to&&load(to,added).cat==='overloaded'&&!confirm(name(to)+' will be overloaded and cannot move. Continue anyway?'))return;
+      const ok=SceneEconomy.run(()=>{
+        const source=from?purse(from):pile.coins,dest=drop?groundPile():null;
+        const out=drop?dest.coins:purse(to),pending={};
+        for(const [k,n] of Object.entries(got)){
+          if(!(source[k]>=n))throw Error('Coin amount changed.');
+          if(from){
+            pending[k]=Math.min(n,tracked(from,k,source));
+            if(pending[k])from.pendingCoins[k]-=pending[k];
+          }
+          source[k]-=n;out[k]=(out[k]||0)+n;
+        }
+        if(from)setPurse(from,source);
+        if(drop){
+          dest.unbanked??={};
+          for(const [k,n] of Object.entries(pending))dest.unbanked[k]=(dest.unbanked[k]||0)+n;
+        }else{
+          setPurse(to,out);
+          bankPending(from?pending:got,picked,from?null:pile,to);
+        }
+        for(const r of picked){
+          const src=from?from.items:items,index=src.indexOf(r);
+          if(index<0||from&&!movable(from).includes(r))throw Error('Item changed.');
+          src.splice(index,1);
+          if(from){
+            r.in=null;
+            if(drop)dest.items.push({kind:'gear',name:r.name,value:r.value||0,rows:[r]});
+            else restoreRows([r],to);
+          }else stowTreasure(r,to);
+        }
+        if(!from||drop)saveLoot();
+        saveChar(CUR);
+        const what=[...Object.keys(got).map(k=>got[k]+' '+k),...picked.map(r=>r.name)].join(', ');
+        logl(ESC(drop?name(from)+' dropped '+what:name(to)+' received '+what+(from?' from '+name(from):''))+'.');
+        return true;
+      },true);
+      if(!ok){
+        // Rollback can replace item objects. Bind the retry to the restored rows.
+        if(from)manage(from);else if(LOOT.includes(pile))edit(pile);
+        return;
+      }
+      closeWin();hud();draw();
+      if(from)manage(from);
+      else if(cs.length>1&&!isEmptyLoot(pile))edit(pile);
+    }
+    if(targets.length)$('loot-take').onclick=()=>commit(false);
+    if(from)$('loot-drop').onclick=()=>commit(true);
+  }
+  return {edit,manage,pace,blocked,value,pool};
+})();
