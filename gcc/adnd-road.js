@@ -91,6 +91,25 @@
       attacks:ok?Array.from({length:n},(_,i)=>({name:'attack',dmg:parts[i]||parts[0]})):[],
       atkText:mm.damage,lair:parseInt(mm.lairProbability,10)||0,int:mm.intelligence,noEnc:mm.numberAppearing};
   }
+  function applyTraits(M,e){
+    for(const key of ['gmEffect','fearFire','disease','swim','treasureType','abilities','reference','powers','barghest','minimumWeapon','fireImmune','magicResistance','strength',
+      'halfEdged','halfWeapon','silverWeapon','halfSilver','bluntOnly','coldImmune','halfCold',
+      'lightningImmune','halfLightning','firePerDie','golemMagic','paralysis','turns','ghoulTouch','petrifies','drainStrength','ignoreProtection'])if(e[key]!=null&&M[key]==null)M[key]=e[key];
+  }
+  // Read pre-PT4 snapshots without rerolling HD, equipment or any saved values.
+  function restoredStats(saved,entry){
+    if(!entry||saved?.source!=='osric'||saved.book!==entry.name)return saved;
+    const result={...saved};
+    applyTraits(result,entry);
+    if(saved.attacks?.length&&saved.attacks.length===entry.attacks?.length){
+      result.attacks=saved.attacks.map((a,i)=>{
+        const rule=entry.attacks[i];
+        return rule.poison&&!a.poison&&rule.dmg===a.dmg?
+          {...a,poison:rule.poison,poisonSave:rule.poisonSave||0}:a;
+      });
+    }
+    return result;
+  }
   function monsterFor(P, r=Math.random) {
     const B=window.ADNDBestiary,id=P.osricId||B?.find(P.monster||P.mm?.name||'');
     const book=P.template||(id&&B?.get(id==='rat-giant'?'rat-giant-sumatran':id)),name=book?.name||P.monster||P.mm?.name||id||'Unidentified encounter';
@@ -103,11 +122,11 @@
     if (e.hdRange) hd = { hitDice: e.hdRange[0] + Math.floor(r() * (e.hdRange[1] - e.hdRange[0] + 1)), modifier: null, bonus: 0 };
     const xp = e.xp || (e.xpByHd && e.xpByHd[hd.hitDice]) || xpByTable(hd.hitDice + (hd.modifier === 'plus' ? 1 : 0));
     const M = { name: e.fearFire?'Giant rat (Sumatran)':shortName(e.name), book: e.name, page: e.page, ac: e.ac, hd, hp: e.hp, move: e.move || e.fly || e.swim || 0,
-      attacks: automatic?e.attacks.map(a => ({ name: a.name, dmg: a.byWeapon ? '1d6' : a.dmg })):[], xp, morale: e.morale != null ? e.morale : null,
+      attacks: automatic?e.attacks.map(a => ({name:a.name,dmg:a.byWeapon?'1d6':a.dmg,...(a.poison?{poison:a.poison,poisonSave:a.poisonSave||0}:{})})):[], xp, morale: e.morale != null ? e.morale : null,
       size: ({ H: 'L', G: 'L' })[e.size] || e.size || 'M', infravision: /infravision/i.test(e.senses || ''), loot: e.loot && Object.keys(e.loot).length ? e.loot : null,
       lairChance: e.lair || 0, int: e.int || '', noEnc: e.noEnc || '', source: e===book?'osric':'mm' };
     if(!automatic)M.gmAttack=e.gmAttack||e.atkText||'Attack requires adjudication';
-    for(const key of ['gmEffect','fearFire','disease','swim','treasureType','abilities','reference','powers','barghest','minimumWeapon','fireImmune','magicResistance','strength'])if(e[key]!=null)M[key]=e[key];
+    applyTraits(M,e);
     if (e===book) Object.assign(M, spellTags(P.template?.baseId||id||'', e));
     if(P.template){
       if(Array.isArray(e.creatureFamilies))M.creatureFamilies=e.creatureFamilies.slice();
@@ -717,5 +736,5 @@
   const statBlock = (osricId, r, template) => monsterFor({ osricId, template }, r || Math.random);
   window.ADNDRoad = { engageMarked(){
     if(!CB&&window.ROAD&&!ROAD.P.done&&$('road-card')?.style.display==='flex')choose('fight');
-  }, boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, monsterFor, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
+  }, boundaryEscape, pending: load, begin, leave, afterCombat, fell, statBlock, restoredStats, monsterFor, campCheck, get KEY(){return key()},get RES(){return resultKey()} };
 })();

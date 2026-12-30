@@ -77,6 +77,8 @@
   };
   Object.keys(TAGS).forEach((k) => { if (MONSTERS[k]) Object.assign(MONSTERS[k], TAGS[k]); });
 
+  Object.assign(MONSTERS['ooze-grey'],{fireImmune:true,coldImmune:true,
+    gmEffect:'Check susceptible metal weapons and armour for corrosion.'});
   MONSTERS['rat-giant-sumatran']=MONSTERS['rat-giant'];
   function rollDice(expr, rnd) {
     rnd = rnd || Math.random;
@@ -102,5 +104,29 @@
   // register(id, M): a stat block made at run time (adnd-road.js builds one from adnd-bestiary.js for each road encounter)
   function register(id, M) { MONSTERS[id] = M; return M; }
 
-  window.ADNDMonsters = { MONSTERS, get: id => MONSTERS[id] || null, rollDice, rollHp, xpFor, register };
+  // The attacker's hit modifier is not an enchantment. Use the actual
+  // weapon and projectile, including the ammunition already expended.
+  function weaponDefense(M,w){
+    if(!M||!(M.minimumWeapon||M.halfEdged||M.halfWeapon||M.bluntOnly))return {};
+    const E=window.ADNDEquipment;
+    const def=E?.WEAPONS?.[w.weapon]||E?.RANGED_WEAPONS?.[w.weapon]||E?.findWeapon?.(w.name);
+    const ammo=w.ammo||def?.ammoType;
+    const silver=ammo?!!w.projectileSilver||/\bsilver(?:ed)?\b/i.test(w.projectileName||''):
+      !!w.silver||/\bsilver(?:ed)?\b/i.test(w.name||'');
+    const plus=Math.max(+w.magic||0,+w.projectilePlus||0);
+    if(plus<M.minimumWeapon&&!(M.silverWeapon&&silver))
+      return {blocked:'Requires a +'+M.minimumWeapon+' or better weapon'+(M.silverWeapon?' or silver':'')+'.'};
+    if(M.halfWeapon||M.halfSilver&&silver&&!plus)return {half:true};
+    if(!M.halfEdged&&!M.bluntOnly)return {};
+    const kind=w.dmgType||def?.dmgType||
+      (/sling/i.test(ammo||w.name)||/^(fists|open hand)$/i.test(w.name)?'blunt':
+      ammo||/\b(dart|arrow|bolt|bow|crossbow)\b/i.test(w.name)?'piercing':'');
+    if(!kind||/blunt/.test(kind)&&/piercing|slashing/.test(kind))
+      return {review:'GM resolution required for '+(kind||'unknown')+' weapon damage.'};
+    if(kind==='blunt')return {};
+    if(!/piercing|slashing/.test(kind))return {review:'GM resolution required for this damage type.'};
+    return M.bluntOnly?{blocked:'Only magical blunt weapons can harm it.'}:{half:true};
+  }
+
+  window.ADNDMonsters = { MONSTERS, weaponDefense, get: id => MONSTERS[id] || null, rollDice, rollHp, xpFor, register };
 })();

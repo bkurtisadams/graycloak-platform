@@ -863,6 +863,7 @@ function strike(s,a,b,th,modifier,dmg,bonus,what,ranged=false,multiple=1){
   }
  }
  note(s,a.name+' → '+b.name+' · '+what+' · d20 '+roll+(hit?' ('+(hit>0?'+':'')+hit+')':'')+' vs '+gate.need+(ok?' · '+damage+' damage'+(!b.hp?' · down':''):' · miss'));
+ return damage;
 }
 function award(s,enc){
  applyDoses(s,true);
@@ -1217,9 +1218,22 @@ function tiedMelee(s,h,f,damage){
  }
 }
 function monsterMelee(s,f,target,M,hit=0,multiple=1){
+ if(M.gmAttack)return note(s,f.name+' · GM resolution · '+M.gmAttack);
  for(const a of M.attacks){
   if(!target.hp)break;
-  strike(s,f,target,monThac0(M),hit,a.dmg,0,a.name,false,multiple);
+  if(!strike(s,f,target,monThac0(M),hit,a.dmg,0,a.name,false,multiple))continue;
+  if(M.gmEffect)note(s,target.name+' · GM resolution · '+M.gmEffect);
+  if(a.poison==='death'){
+   // Shared heroes only track HP down to zero. Leave permanent death to the GM.
+   if(!target.savePPD)return note(s,target.name+' · GM resolution · save vs poison or die.');
+   const result=ADNDProtection.save(dice(20),target.savePPD,{extraSave:target.gear||0},{
+    Stalwart:target.stalwart||0,familiar:target.familiar||0,venom:a.poisonSave||0,
+    protection:has(s,target,'protection from evil')&&evil({M})?2:0
+   });
+   note(s,target.name+' · save vs poison '+result.text.replace(/<[^>]+>/g,'')+
+    (result.ok?' · saved':' · deadly venom — GM must resolve death.'));
+   if(!result.ok)return;
+  }
  }
 }
 function declarations(s,map){

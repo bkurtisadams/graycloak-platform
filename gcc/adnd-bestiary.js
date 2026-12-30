@@ -457,7 +457,7 @@
   Object.assign(B['dog-or-wild'],{name:'Dog (ordinary or wild)',freq:'Common',noEnc:'4d4',
     align:'Neutral',size:'S',int:'Semi- (2-4)',move:150,ac:7,hd:diceHD(1),attacks:bite('1d4'),
     senses:'Keen smell',lair:0,morale:50,xp:[10,1],check:[]});
-  Object.assign(B.cockatrice,{hd:diceHD(5),hdText:'5',check:[],gmEffect:'Petrification on a hit'});
+  Object.assign(B.cockatrice,{hd:diceHD(5),hdText:'5',check:[]});
   Object.assign(B['skeleton-warrior'],{hd:diceHD(9,2),gmAttack:'By weapon, +3 to hit. GM selects weapon and any higher HD.'});
   Object.assign(B['zombie-juju'],{hd:diceHD(3,12),check:[]});
   Object.assign(B['batrachian-tadpole'],{hd:diceHD(0),hp:'1d2',hdText:'1d2 hp'});
@@ -479,6 +479,49 @@
     shrieker:'Shriek','slime-green':'Green slime contact', 'ant-giant-queen':'No melee attack',
     'lurker-above':'Smother',trapper:'Special attack',disenchanter:'Disenchantment'
   }))B[id].gmAttack=description;
+  // PT4. OSRIC 3.0 GM Guide ch. 10, keyed by the exact stat block.
+  // Keep creature traits separate from the numeric routine and encounter size.
+  function traits(ids,fields){
+    for(const id of ids.split(' '))Object.assign(B[id],fields);
+  }
+  traits('skeleton',{halfEdged:true,coldImmune:true});
+  traits('skeleton-warrior',{minimumWeapon:1,magicResistance:90});
+  traits('gargoyle coffer-corpse shadow spectre vampire lich mummy',{minimumWeapon:1});
+  traits('shadow spectre lich wight wraith wolf-winter giant-frost grey-ooze xorn',{coldImmune:true});
+  traits('giant-fire grey-ooze spectre xorn',{fireImmune:true});
+  traits('gelatinous-cube lich',{lightningImmune:true});
+  traits('xorn vampire',{halfLightning:true});
+  traits('vampire',{halfCold:true,gmEffect:'Drain two levels on a hit. GM handles regeneration and gaseous escape.'});
+  traits('wight wraith lycanthrope-werebear lycanthrope-wereboar lycanthrope-wererat lycanthrope-weretiger lycanthrope-werewolf',
+    {minimumWeapon:1,silverWeapon:true});
+  traits('wraith',{halfSilver:true});
+  traits('wight wraith',{gmEffect:'Drain one level on a hit.'});
+  traits('spectre',{gmEffect:'Drain two levels on a hit.'});
+  traits('mummy',{halfWeapon:true,firePerDie:1,gmEffect:'Mummy rot on a hit. GM handles fear, disease and impaired healing.'});
+  traits('shadow',{drainStrength:true,gmEffect:'GM handles transformation at zero Strength or HP.'});
+  traits('grey-ooze',{gmEffect:'Check susceptible metal weapons and armour for corrosion.'});
+  traits('golem-clay-golem',{minimumWeapon:1,bluntOnly:true,golemMagic:'clay',gmEffect:'Check restrictions on magical healing of these wounds.'});
+  traits('golem-flesh-golem',{minimumWeapon:1,golemMagic:'flesh'});
+  traits('golem-stone-golem',{minimumWeapon:2,golemMagic:'stone'});
+  traits('golem-iron-golem',{minimumWeapon:3,golemMagic:'iron',gmEffect:'GM adjudicates poison breath separately from melee.'});
+  traits('ghoul ghast',{paralysis:'3d4',turns:true});
+  traits('ghoul',{ghoulTouch:true});
+  traits('ghast',{ignoreProtection:true,gmEffect:'GM checks stench in melee within 10 ft. Save vs poison or suffer −2 to actions and damage.'});
+  traits('lycanthrope-werebear lycanthrope-wereboar lycanthrope-wererat lycanthrope-weretiger lycanthrope-werewolf',
+    {gmEffect:'GM checks lycanthropy for surviving humanoids bitten and damaged for at least half their total HP.'});
+  traits('gelatinous-cube',{paralysis:'3d6+2'});
+  traits('lich',{paralysis:'3d8',turns:true,gmEffect:'GM handles fear, spell use and any levels above 12.'});
+  traits('cockatrice',{petrifies:true});
+
+  B.ettercap.attacks[2].name='bite';
+  for(const [id,bonus] of Object.entries({
+    'snake-giant-adder':0,'snake-giant-amphisbaena':0,'spider-giant-big':2,
+    'spider-giant-bigger':1,'spider-giant-biggest':0,'spider-giant-water':0,'spider-phase':-2,ettercap:0
+  })){
+    for(const a of B[id].attacks)if(id!=='ettercap'||a.name==='bite'){
+      a.poison='death';a.poisonSave=bonus;
+    }
+  }
   const norm = s => String(s || '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   // PT1.1. Load named supplements before indexing. Native OSRIC names and IDs win.
   function supplement(reference,id,entry){

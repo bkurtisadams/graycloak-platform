@@ -46,3 +46,30 @@ for (const [site, x, y, level] of [['moathouse',20.5,40.5,'1st-floor'],['abbey',
   assert.equal(saved.tally.kills['Bandit']+saved.tally.kills['Bandit archer'],3);
   console.log('PASS turn ownership and bandit reward replay',a.coins,b.coins);
 }
+
+// Exercise shared melee independently of initiative and the campaign attack table.
+{
+  const sandbox=vm.createContext({
+    monThac0:()=>15,campaignTarget:()=>({need:1}),attackHits:()=>true,
+    ADNDProtection:{save:(roll,need)=>({ok:roll>=need,text:String(roll)})}
+  });
+  sandbox.window=sandbox;
+  vm.runInContext(read('adnd-monsters.js'),sandbox);
+  vm.runInContext(read('adnd-shared-dungeon.js').replace('root.SharedDungeon={',
+    'root.SharedDungeon={monsterMelee,'),sandbox);
+  const hero={id:'pc',hp:25,name:'Scout',savePPD:12,ac:7};
+  const s={heroes:[hero],log:[]},f={type:'snake-giant-adder',name:'Adder'};
+  const attack=M=>sandbox.SharedDungeon.monsterMelee(s,f,hero,M);
+  const adder=sandbox.ADNDMonsters.get(f.type);
+  vm.runInContext('Math.random=()=>0',sandbox);
+  attack(adder);
+  assert.match(s.log.at(-1),/resolve death/);
+  vm.runInContext('Math.random=()=>0.99',sandbox);
+  attack(adder);
+  assert.match(s.log.at(-1),/saved/);
+  const before=hero.hp;
+  attack({gmAttack:'Manual only'});
+  assert.equal(before,hero.hp);
+  assert.match(s.log.at(-1),/Manual only/);
+  console.log('PASS shared venom saves and GM-only attacks');
+}

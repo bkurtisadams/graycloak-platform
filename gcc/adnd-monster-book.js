@@ -15,7 +15,8 @@ window.GCCMonsterBook=(()=>{
     if(SC==='dungeon'&&st[LV+'-wander']?.group)placed.push(st[LV+'-wander'].group);
     for(const g of placed){
       if(g.level!==LV||(!g.custom&&!entry(g.bookId))||!g.members?.length)continue;
-      for(const m of g.members)ADNDMonsters.register(m.type,m.stats);
+      const base=g.custom?null:entry(g.bookId);
+      for(const m of g.members)ADNDMonsters.register(m.type,base&&window.ADNDRoad?.restoredStats?ADNDRoad.restoredStats(m.stats,base):m.stats);
       enc.groups.push(g);
     }
   }

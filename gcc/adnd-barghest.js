@@ -18,9 +18,9 @@ window.Barghest=(()=>{
     return !!(h?.canine&&h.concealed&&h.x===f.x&&h.y===f.y&&active(f)&&!CB&&!seeAll());
   }
   function blocked(f,w){
-    const need=f.M?.minimumWeapon;
-    if(!need||Math.max(Number(w.magic)||0,Number(w.projectilePlus)||0)>=need)return false;
-    sys(ESC(f.name)+' is unharmed. A +'+need+' or better magical weapon is required.');
+    const result=ADNDMonsters.weaponDefense(f.M,w);
+    if(!result.blocked&&!result.review)return false;
+    sys(ESC(f.name+' · '+(result.blocked||result.review)));
     return true;
   }
   function resists(f,level){
