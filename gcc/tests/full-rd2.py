@@ -591,6 +591,66 @@ with sync_playwright() as pw:
         M.ac===7&&M.hp==='1d4'&&hp>=1&&hp<=4&&M.attacks.length===1&&M.attacks[0].dmg==='1d3');
     }""")
     print('PASS PT1 Stonevault room 14, 14 Sumatran rats and four PCs')
+    # Exercise the Flee command on a generated map without advancing the
+    # encounter. Capture its animation route and count expensive searches.
+    flight=page.evaluate("""()=>{
+      const rats=FOES.filter(f=>f.gid==='L1-r14');
+      const prev=CB,search=findPath,animate=animateTo,bar=barState,blocks=ADNDTraps.combatBlocks;
+      const start=[ci(tok.x),ci(tok.y)];
+      let searches=0,plans=0,route;
+      try{
+        CB={foes:rats,allies:party(),phase:'pc',moved:0,cap:36};
+        findPath=(...args)=>{searches++;return search(...args);};
+        ADNDTraps.combatBlocks=()=>{plans++;return blocks();};
+        animateTo=p=>{route=p;};barState=()=>{};
+        const t=performance.now();
+        pcFlee();
+        const ms=performance.now()-t;
+        if(searches||plans!==1||!CB.fleeing||!route?.length||route.length>36)
+          throw Error(JSON.stringify({searches,plans,route}));
+        const blocked=pathBlocker(false);
+        let [x,y]=start;
+        for(const [nx,ny] of route){
+          if(Math.max(Math.abs(nx-x),Math.abs(ny-y))!==1||blocked(x,y,nx,ny)||occupiedByFoe(nx,ny))
+            throw Error('Illegal flight step');
+          x=nx;y=ny;
+        }
+        if(search(...start,x,y,false,occupiedByFoe)?.length!==route.length)throw Error('Not shortest');
+        return {ms,steps:route.length,end:[x,y]};
+      }finally{
+        CB=prev;findPath=search;animateTo=animate;barState=bar;ADNDTraps.combatBlocks=blocks;
+      }
+    }""")
+    print('PASS PT3 four PCs, one bounded search, Stonevault',flight)
+    # Small deterministic combat-grid cases use the real collision checks.
+    page.evaluate("""()=>{
+      const old={CB,NC,NR,segCache,blocks:ADNDTraps.combatBlocks};
+      try{
+        CB={};NC=7;NR=5;segCache={grid:new Map()};
+        let pit=null;
+        ADNDTraps.combatBlocks=()=> (x,y)=>!!pit&&ci(x)===pit[0]&&ci(y)===pit[1];
+        const enemy=[{x:cc(0),y:cc(2)}];
+        const run=(n,occupied=()=>false)=>flightRoute(2,2,n,enemy,occupied,true);
+        const eq=(a,b)=>{if(JSON.stringify(a)!==JSON.stringify(b))throw Error(JSON.stringify([a,b]));};
+        eq(run(0),null);
+        eq(run(1).at(-1),[3,1]); // equal score to the south, prefer the top row
+        eq(run(3,()=>true),null);
+        eq(run(2,(x,y)=>x===3).at(-1),[2,0]);
+        pit=[3,2];
+        eq(run(1).at(-1),[2,1]); // cannot cut either corner of a known pit
+        pit=null;
+        segCache.grid=bucket([[3*G,0,3*G,5*G]]);
+        eq(run(4).at(-1),[2,0]); // sealed wall
+        segCache.grid=bucket([[3*G,G,3*G,5*G]]);
+        eq(run(2).at(-1),[2,0]); // a gap exists, beyond the available move
+        eq(run(4).at(-1),[4,0]);
+        const threats=[{x:cc(0),y:cc(2)},{x:cc(4),y:cc(2)}];
+        eq(flightRoute(2,2,1,threats,()=>false,true),[[2,1]]);
+      }finally{
+        CB=old.CB;NC=old.NC;NR=old.NR;segCache=old.segCache;ADNDTraps.combatBlocks=old.blocks;
+      }
+    }""")
+    print('PASS PT3 walls, diagonal hazards, occupied cells, movement limits, multiple foes and ties')
     page.evaluate("""()=>{
       const rats=FOES.filter(f=>f.gid==='L1-r14');
       window.ptSite=ADNDDungeon.on.site;

@@ -1576,10 +1576,16 @@ function stepBlocked(ax,ay,bx,by,viaDoors,reachOnly){
   const L=(g.get(Math.floor(x1)*1000+Math.floor(y1))||[]).concat(g.get(Math.floor(x2)*1000+Math.floor(y2))||[]);
   for(const s of L)if(crosses(x1,y1,x2,y2,s)||(!reachOnly&&segDist(x2,y2,s)<WALL_GUARD))return true;return false;
 }
-function findPath(sx,sy,tx,ty,viaDoors,avoid){
-  if(sx===tx&&sy===ty)return [];
+const PATH_STEPS=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+function pathBlocker(viaDoors){
   const hazards=CB&&SC==='dungeon'?ADNDTraps.combatBlocks():null;
   const blocked=(a,b,c,d)=>stepBlocked(a,b,c,d,viaDoors)||!!hazards?.(cc(c),cc(d));
+  return (x,y,nx,ny)=>blocked(x,y,nx,ny)||
+    (nx!==x&&ny!==y&&(blocked(x,y,nx,y)||blocked(x,y,x,ny)));
+}
+function findPath(sx,sy,tx,ty,viaDoors,avoid){
+  if(sx===tx&&sy===ty)return [];
+  const blocked=pathBlocker(viaDoors);
   const N=NC,key=(x,y)=>y*N+x,open=[[0,sx,sy]],g=new Map([[key(sx,sy),0]]),from=new Map();
   const H=(x,y)=>Math.max(Math.abs(x-tx),Math.abs(y-ty));
   let it=0;
@@ -1588,10 +1594,9 @@ function findPath(sx,sy,tx,ty,viaDoors,avoid){
     const [,x,y]=open.splice(bi,1)[0];
     if(x===tx&&y===ty){const out=[];let k=key(x,y);while(from.has(k)){out.push([k%N,Math.floor(k/N)]);k=from.get(k);}return out.reverse();}
     const gc=g.get(key(x,y));
-    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+    for(const [dx,dy] of PATH_STEPS){
       const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=NR)continue;
       if(blocked(x,y,nx,ny))continue;
-      if(dx&&dy&&(blocked(x,y,nx,y)||blocked(x,y,x,ny)))continue;
       if(avoid&&avoid(nx,ny)&&!(nx===tx&&ny===ty))continue;
       const ng=gc+1,k=key(nx,ny);
       if(!g.has(k)||ng<g.get(k)){g.set(k,ng);from.set(k,key(x,y));open.push([ng+H(nx,ny),nx,ny]);}
@@ -4226,8 +4231,7 @@ function contactsDue(i){
   return moved;
 }
 // a flight from segment 1 at a tenth of the move a segment; whether the runner got away is seen when the round ends
-function timedFlight(who,dest,full,probe,put){
-  const p=findPath(ci(who.x),ci(who.y),dest[0],dest[1]);if(!p||!p.length){put(dest);return false;}
+function timedFlight(who,p,full,probe,put){
   const per=full/10,go=Math.min(p.length,Math.floor(CB.seg*per));if(go>0)put(p[go-1]);
   who.fleeing={route:p,n:p.length+1,per,moved:go,probe};return true;
 }
@@ -4395,8 +4399,8 @@ function engagedWithAnyone(f){return partyTargets().some(t=>canReach(f,t));}
 function routeAway(f,surprise){
   if(canReach(ME0,f)&&curHp()>0&&!CB.pcOut){sys('The '+ESC(f.name.toLowerCase())+' turns to run — you get a free swing at +4.');resolvePcAttack(f,curWeapon(),{free:true,flee:true});if(!fighting(f))return;}
   for(const a of CB.allies){if(!fighting(f))return;if(allyFights(a)&&!aStat(a).noncombatant&&canReach(a,f)){sys('The '+ESC(f.name.toLowerCase())+' turns to run — '+ESC(aFirst(a))+' gets a free swing at +4.');allyStrike(a,f,{flee:true});}}
-  const dest=awayCell(f,surprise?segCap(fullSq2(f)):fullSq2(f));
-  if(dest&&!surprise&&timedCharge()&&timedFlight(f,dest,fullSq2(f),c=>({x:cc(c[0]),y:cc(c[1]),M:f.M,_self:f}),c=>{f.x=cc(c[0]);f.y=cc(c[1]);})){line('<b class="foe">'+ESC(f.name)+'</b> runs.');draw();return;}
+  const route=monsterFlight(f,surprise?segCap(fullSq2(f)):fullSq2(f)),dest=route?.at(-1);
+  if(dest&&!surprise&&timedCharge()&&timedFlight(f,route,fullSq2(f),c=>({x:cc(c[0]),y:cc(c[1]),M:f.M,_self:f}),c=>{f.x=cc(c[0]);f.y=cc(c[1]);})){line('<b class="foe">'+ESC(f.name)+'</b> runs.');draw();return;}
   if(dest){f.x=cc(dest[0]);f.y=cc(dest[1]);}
   if(!inLOS(f.x,f.y)||dist(f,ME())>sq5(12)){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');
 }
@@ -4804,14 +4808,47 @@ function moraleCheckNow(gid){
   const who='The '+ESC((lone?mem[0].name:g.name).toLowerCase());
   sys(lw+': d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender&&margin<51?(lone?'It ':'They ')+(outrun?'cannot outrun you. ':(lone?'has':'have')+' nowhere to run. '):'')+(surrender?'<b class="hit">'+who+(beastly(M)?(lone?' cowers':' cower')+' and will not fight on.':lone?' throws down its arms and surrenders.':' throw down their arms and surrender.')+'</b>':'<b class="hit">'+who+(lone?' breaks and runs!':' break and run!')+'</b>'));
 }
-function awayCell(from,budget){
-  const N=NC;let best=null,bs=-1;const fx=ci(from.x),fy=ci(from.y);
-  for(let cy=Math.max(0,fy-budget);cy<=Math.min(NR-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from],'foe'))continue;
-    const sc=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(sc<=bs+.01)continue;const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;
-    bs=sc;best=[cx,cy];}
-  return bs>dist(from,ME())+.5?best:null;
+// Each orthogonal or diagonal step costs one cell. Visit only cells within
+// the remaining move, retaining one shortest route to each reachable cell.
+function flightRoute(sx,sy,budget,threats,occupied,avoidBodies,epsilon=0){
+  const limit=Math.floor(budget);
+  if(!(limit>0)||sx<0||sx>=NC||sy<0||sy>=NR)return null;
+  const start=sy*NC+sx,queue=[start],parent=new Map([[start,null]]);
+  const blocked=pathBlocker(false);
+  for(let head=0,depth=0;head<queue.length&&depth<limit;depth++){
+    const end=queue.length;
+    while(head<end){
+      const k=queue[head++],x=k%NC,y=Math.floor(k/NC);
+      for(const [dx,dy] of PATH_STEPS){
+        const nx=x+dx,ny=y+dy,key=ny*NC+nx;
+        if(nx<0||ny<0||nx>=NC||ny>=NR||parent.has(key))continue;
+        if(blocked(x,y,nx,ny)||avoidBodies&&occupied(nx,ny))continue;
+        parent.set(key,k);queue.push(key);
+      }
+    }
+  }
+  // Preserve the old top-to-bottom, left-to-right tie breaker and the
+  // small score tolerance used for companion and monster retreats.
+  let best=null,score=-1;
+  for(const k of queue.sort((a,b)=>a-b)){
+    const x=k%NC,y=Math.floor(k/NC);
+    if((!avoidBodies||k===start)&&occupied(x,y))continue;
+    let nearest=threats.length?Infinity:0;
+    for(const f of threats)nearest=Math.min(nearest,Math.hypot(cc(x)-f.x,cc(y)-f.y));
+    if(nearest>score+epsilon){best=k;score=nearest;}
+  }
+  if(best==null||best===start)return null;
+  const route=[];
+  for(let k=best;k!==start;k=parent.get(k))route.push([k%NC,Math.floor(k/NC)]);
+  return route.reverse();
 }
+function monsterFlight(from,budget){
+  const route=flightRoute(ci(from.x),ci(from.y),budget,[ME0],(x,y)=>bodyAt(x,y,[from],'foe'),false,.01);
+  if(!route)return null;
+  const [x,y]=route.at(-1);
+  return Math.hypot(cc(x)-tok.x,cc(y)-tok.y)>dist(from,ME())+.5?route:null;
+}
+function awayCell(from,budget){return monsterFlight(from,budget)?.at(-1)||null;}
 // flight (1.6.2.3; GM ruling, 14 Dec 2026): the destination is chosen once — a click on the ground, or the Flee button for the
 // farthest from the foes — the blows of every foe in reach land first, then the run is timed from segment 1 at a tenth of
 // the move a segment, so anything that lands before the round ends finds you part way
@@ -4820,11 +4857,13 @@ function pcFlee(dest){
   {const x=declOf(ME0);if(x&&x.k!=='flee'&&!(SC==='road'&&x.k==='move'&&!engagedFoes().length)){toast(declBlock(ME0)||'You did not declare flight this round.');return;}}
   if(casting(ME0)){toast('You cannot move while casting.');return;}
   const budget=moveBudget()-CB.moved;if(budget<=0){toast('No movement left this round.');return;}
-  const fx=ci(tok.x),fy=ci(tok.y);let best=null,bs=-1;
-  if(dest){const p=findPath(fx,fy,dest[0],dest[1],false,occupiedByFoe);if(!p||!p.length){toast('You cannot get there.');return;}best=p.slice(0,budget);}
-  else for(let cy=fy-budget;cy<=fy+budget;cy++)for(let cx=fx-budget;cx<=fx+budget;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||occupiedByFoe(cx,cy))continue;
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget)continue;const sc=Math.min(...CB.foes.filter(fighting).map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y)));if(sc<=bs)continue;
-    const p=findPath(fx,fy,cx,cy,false,occupiedByFoe);if(p&&p.length<=budget){bs=sc;best=p;}}
+  const fx=ci(tok.x),fy=ci(tok.y);
+  let best;
+  if(dest){
+    const p=findPath(fx,fy,dest[0],dest[1],false,occupiedByFoe);
+    if(!p?.length||p.length<=budget&&occupiedByFoe(...dest)){toast('You cannot get there.');return;}
+    best=p.slice(0,budget);
+  }else best=flightRoute(fx,fy,budget,CB.foes.filter(fighting),occupiedByFoe,true);
   if(!best||!best.length){toast('There is nowhere to go.');return;}
   const near=engagedFoes(),eng=near.filter(f=>canReach(f,ME0));       // screened by the front rank, a foe gets no blow (1.6.2.3)
   if(near.length&&!eng.length)sys('You turn and run. No foe can reach you as you go.');
@@ -5899,12 +5938,18 @@ function henchFallBack(dest){
   {const x=declOf(HT().a);if(x&&x.k!=='flee'){toast(declBlock(HT().a)||aFirst(HT().a)+' did not declare flight this round.');return;}}
   const h=HT(),a=h.a,left=hBudget()-h.moved;if(casting(a)){toast(aFirst(a)+' cannot move while casting.');return;}if(left<=0){toast(aFirst(a)+' has no movement left.');return;}
   const occ=(x,y)=>bodyAt(x,y,[a],'party');let p=null;
-  if(dest){p=findPath(ci(a.x),ci(a.y),dest[0],dest[1],false,occ);if(!p||!p.length){toast(aFirst(a)+' cannot get there.');return;}p=p.slice(0,left);}
-  else{const anchor=CB.pcOut||curHp()<=0?null:ME0;let c=null;
-    if(anchor){const q=findPath(ci(a.x),ci(a.y),ci(tok.x),ci(tok.y),false,(x,y)=>bodyAt(x,y,[a,'pc'],'party'));if(q&&q.length>1)c=q[Math.min(left,q.length-1)-1];}
-    if(!c||CB.foes.some(f=>fighting(f)&&canReach(f,allyAt(a,c))))c=cellsAway(a,left);
-    if(!c){toast('There is nowhere for '+aFirst(a)+' to go.');henchEnd();return;}
-    p=findPath(ci(a.x),ci(a.y),c[0],c[1],false,occ)||[c];}
+  if(dest){
+    p=findPath(ci(a.x),ci(a.y),dest[0],dest[1],false,occ);
+    if(!p?.length||p.length<=left&&occ(...dest)){toast(aFirst(a)+' cannot get there.');return;}
+    p=p.slice(0,left);
+  }else{
+    if(!CB.pcOut&&curHp()>0){
+      const q=findPath(ci(a.x),ci(a.y),ci(tok.x),ci(tok.y),false,occ);
+      if(q&&q.length>1)p=q.slice(0,Math.min(left,q.length-1));
+    }
+    if(!p?.length||CB.foes.some(f=>fighting(f)&&canReach(f,allyAt(a,p.at(-1)))))p=allyFlight(a,left,true);
+    if(!p?.length){toast('There is nowhere for '+aFirst(a)+' to go.');henchEnd();return;}
+  }
   const eng=hEngaged(a);if(eng.length){sys(ESC(aFirst(a))+' turns to fall back — every foe within 10 ft strikes at +4.');freeSwings(a);if(aHp(a)<=0){henchEnd();return;}}
   h.moved+=p.length;CB.phase='hmoving';barState();line(allyName(a)+' falls back '+ftOf(p.length)+' ft.');
   if(!h.surprise&&timedCharge()){const per=hBudget()/10,go=Math.min(p.length,Math.floor(CB.seg*per));
@@ -6025,19 +6070,16 @@ function approach(a,t,budget){const p=findPath(ci(a.x),ci(a.y),ci(t.x),ci(t.y));
   const go=[];for(const c of p){if(go.length>=budget||bodyAt(c[0],c[1],[a],'party'))break;go.push(c);}while(go.length&&crowdedBy(allyAt(a,go[go.length-1])))go.pop();if(!go.length)return false;
   const c=go[go.length-1];a.x=cc(c[0]);a.y=cc(c[1]);line(allyName(a)+' moves up behind.');return true;}
 function allyBlocked(a){CB.stuckSaid=CB.stuckSaid||new Set();if(CB.stuckSaid.has(a))return;CB.stuckSaid.add(a);sys(ESC(aFirst(a))+' cannot get past to the fight and waits for an opening.');}
-function cellsAway(from,budget){
-  const N=NC,fx=ci(from.x),fy=ci(from.y),foes=CB.foes.filter(fighting);let best=null,bs=-1;
-  for(let cy=Math.max(0,fy-budget);cy<=Math.min(NR-1,fy+budget);cy++)for(let cx=Math.max(0,fx-budget);cx<=Math.min(N-1,fx+budget);cx++){
-    if(Math.max(Math.abs(cx-fx),Math.abs(cy-fy))>budget||bodyAt(cx,cy,[from],'party'))continue;
-    const sc=foes.length?Math.min(...foes.map(f=>Math.hypot(cc(cx)-f.x,cc(cy)-f.y))):0;if(sc<=bs+.01)continue;
-    const p=findPath(fx,fy,cx,cy);if(!p||p.length>budget)continue;bs=sc;best=[cx,cy];}
-  return best;
+function allyFlight(from,budget,avoidBodies=false){
+  return flightRoute(ci(from.x),ci(from.y),budget,CB.foes.filter(fighting),
+    (x,y)=>bodyAt(x,y,[from],'party'),avoidBodies,.01);
 }
+function cellsAway(from,budget){return allyFlight(from,budget)?.at(-1)||null;}
 function freeSwings(a){CB.foes.filter(f=>fighting(f)&&!f.routing&&canReach(f,a)).forEach(f=>{if(aHp(a)>0)foeHitAlly(f,a,{flee:true});});}
 function allyRun(a,surprise){
   freeSwings(a);if(aHp(a)<=0)return;
-  const c=cellsAway(a,aBudget(a,surprise));
-  if(c&&!surprise&&timedCharge()&&timedFlight(a,c,aBudget(a,false),x=>allyAt(a,x),x=>{a.x=cc(x[0]);a.y=cc(x[1]);})){line(allyName(a)+' runs.');return;}
+  const route=allyFlight(a,aBudget(a,surprise)),c=route?.at(-1);
+  if(c&&!surprise&&timedCharge()&&timedFlight(a,route,aBudget(a,false),x=>allyAt(a,x),x=>{a.x=cc(x[0]);a.y=cc(x[1]);})){line(allyName(a)+' runs.');return;}
   if(c){a.x=cc(c[0]);a.y=cc(c[1]);}
   const near=CB.foes.filter(fighting).some(f=>dist(f,a)<=sq5(12)&&clearLine(f,a));
   if(!near){a.out=true;line(allyName(a)+' runs off out of sight.');}else line(allyName(a)+' runs.');
