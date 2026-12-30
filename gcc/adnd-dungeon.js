@@ -13,7 +13,7 @@
 // scenes; what is drawn, and where figures stand, is the 3⅓ ft space.
 // GM rulings, Dec 2026 (confirmed readings of GMG 2.7): an even chance of trick or trap; a guard (D-10) and a hiding
 // place (D-11) half the time; gems and jewellery multiplied by the dungeon level; D-1 starting areas on the 10' grid.
-// Not yet here: tricks do nothing in play, NPC parties are not placed, guards on treasure are only told.
+// Not yet here: tricks do nothing in play, NPC parties are not placed.
 // RD2 named sites keep their floor state in the campaign. Unnamed saves
 // keep the original per-character directory and can still be opened offline.
 (function () {
@@ -363,8 +363,7 @@
     if (!here.length) return tr;
     here.forEach((c) => { c.found = true; });
     saveLoot();
-    return here.map((c) => 'Your search turns up hidden treasure' + (c.hideNote ? ' (' + c.hideNote.toLowerCase().replace(/\.$/, '') + ')' : '') + ': ' + c.name.toLowerCase() + '.' +
-      (c.guard ? ' It was guarded — ' + c.guard.toLowerCase().replace(/\.$/, '') + ' (guards are not in play yet).' : '')).concat(tr ? [tr] : []).join(' ');
+    return here.map((c) => 'Your search turns up hidden treasure' + (c.hideNote ? ' (' + c.hideNote.toLowerCase().replace(/\.$/, '') + ')' : '') + ': ' + c.name.toLowerCase() + '.').concat(tr ? [tr] : []).join(' ');
   }
 
   // ── the scene ──

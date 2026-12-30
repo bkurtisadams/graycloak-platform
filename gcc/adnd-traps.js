@@ -254,12 +254,12 @@
   async function landed() { hurtTotal = 0; await fall(10, 'The drop at the bottom of the chute'); after(); }
 
   // ── searching (a turn, from the game's Search) ──
-  function thiefTraps(actor) {
+  function thiefTraps(actor,strict=false) {
     const cl = clsList(actor), lv = trainedLevels(actor); let lvl = 0;
     cl.forEach((c, i) => { const n = +lv[i] || 0; if (c === 'thief') lvl = Math.max(lvl, n); if (c === 'assassin') lvl = Math.max(lvl, n - 2); });
     if (lvl < 1) return 0;
     const race = String(actor.race || 'human').toLowerCase().replace(/\s+/g, '-');
-    try { return RULES.getThiefSkillProfile({ level: lvl, dexterity: +actor.dex || 10, race }).totals.traps; } catch (e) { return 20; }
+    try { return RULES.getThiefSkillProfile({ level: lvl, dexterity: +actor.dex || 10, race }).totals.traps; } catch (e) { return strict?0:20; }
   }
   function look(name, isPitLike, isStoneLike, actor) {
     const th = thiefTraps(actor), kenner = /dwarf|gnome/i.test(actor.race || '');
@@ -299,5 +299,5 @@
   }
   function reset() { STATE = null; CACHE = {}; }
 
-  window.ADNDTraps = { hazard, combatBlocks, stopAtEdge, unseen, reveal, at, spring, search, trapDoor, landed, known, drawTraps, reset, trapsOn, FX, tierOf, get state() { return st(); } };
+  window.ADNDTraps = { thiefTraps, hazard, combatBlocks, stopAtEdge, unseen, reveal, at, spring, search, trapDoor, landed, known, drawTraps, reset, trapsOn, FX, tierOf, get state() { return st(); } };
 })();

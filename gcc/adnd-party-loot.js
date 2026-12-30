@@ -69,6 +69,7 @@ const PartyLoot=(()=>{
     edit(pile,from);
   }
   function edit(pile,from=null){
+    if(!from&&!TreasureTraps.ready(pile))return TreasureTraps.show(pile);
     const cs=carriers(),targets=cs.filter(c=>c!==from),items=pile.items;
     const itemWeight=r=>from?rowW(r):lootW(r);
     const amounts=COIN_K.filter(k=>pile.coins[k]>0);
@@ -121,6 +122,7 @@ const PartyLoot=(()=>{
       if(!picked.length&&!Object.keys(got).length)return;
       const added=Object.values(got).reduce((sum,n)=>sum+n,0)+picked.reduce((sum,r)=>sum+itemWeight(r),0);
       if(cs.length>1&&to&&load(to,added).cat==='overloaded'&&!confirm(name(to)+' will be overloaded and cannot move. Continue anyway?'))return;
+      if(!from&&!TreasureTraps.allowTake(pile,to))return;
       const ok=SceneEconomy.run(()=>{
         const source=from?purse(from):pile.coins,dest=drop?groundPile():null;
         const out=drop?dest.coins:purse(to),pending={};

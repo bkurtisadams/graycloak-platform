@@ -582,7 +582,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-save.js?v=pt11"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
-<script src="adnd-party-loot.js?v=pt82"></script>
+<script src="adnd-treasure-traps.js?v=pt83"></script>
+<script src="adnd-party-loot.js?v=pt83"></script>
 <script src="adnd-economy.js?v=rd2"></script>
 <script src="adnd-dungeon-rest.js?v=pt1"></script>
 <script src="adnd-barghest.js?v=pt4"></script>
@@ -600,7 +601,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd81"></script>
 <script src="adnd-campaign-dungeons.js?v=pt7"></script>
-<script src="adnd-dungeon.js?v=pt81"></script>
+<script src="adnd-dungeon.js?v=pt83"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -6568,6 +6569,7 @@ function armourCap(c=CUR){return armourProfile(c).cap;}
 const LOAD_WORD={normal:'Unencumbered',heavy:'Heavy',loaded:'Loaded',maximum:'At your limit',overloaded:'Overloaded — you cannot move'};
 // ── taking loot ──
 function takeAll(c,quiet){
+  if(TreasureTraps.isHoard(c))return lootWin(c);
   gearSetup(CUR);const h0=handsInfo(CUR);let room=Math.max(0,h0.room-h0.coins),left=0;
   const items=[];c.items.slice().forEach(i=>{const w=i.rows?0:lootW(i);if(w<=room){room-=w;items.push(i);c.items.splice(c.items.indexOf(i),1);}else left++;});
   items.forEach(i=>stowTreasure(i));
@@ -9180,7 +9182,7 @@ function gmWin(tab){
     const reviews=SC==='dungeon'?ADNDDungeon.levels[Number(LV.slice(1))]?.rooms.filter(({p})=>p.review)||[]:[];
     if(SC==='dungeon')for(const roll of lj(foesKey(CUR,SC))?.[LV+'-review']?.rolls||[])
       reviews.push({p:{id:'—',review:'Wandering · '+roll.name+' × '+roll.number+' · minute '+roll.at}});
-    body=Barghest.panel()+(reviews.length?'<div class="cat">GM RESOLUTION</div>'+reviews.map(({p})=>'<div>Room '+p.id+' · '+ESC(p.review)+'</div>').join(''):'')+'<div class="cat">SHARED DUNGEONS</div><div class="row"><span class="nm">Moathouse and Abbey · edit, test and publish</span><button class="buy" id="gm-dungeon-editor"'+(CB?' disabled':'')+'>Dungeon editor</button></div>'+
+    body=TreasureTraps.panel()+Barghest.panel()+(reviews.length?'<div class="cat">GM RESOLUTION</div>'+reviews.map(({p})=>'<div>Room '+p.id+' · '+ESC(p.review)+'</div>').join(''):'')+'<div class="cat">SHARED DUNGEONS</div><div class="row"><span class="nm">Moathouse and Abbey · edit, test and publish</span><button class="buy" id="gm-dungeon-editor"'+(CB?' disabled':'')+'>Dungeon editor</button></div>'+
       '<div class="cat">TELEPORT</div><div class="row"><span class="nm">Click anywhere on this map to appear there</span><button class="buy" id="gm-tp"'+(CB?' disabled':'')+'>Teleport</button></div>'+
       '<div class="row"><span class="nm">Go to</span><select id="gm-scene" class="gm-in" style="width:220px">'+opts.map(([v,n])=>'<option value="'+ESC(v)+'"'+(v===SC+'|'+(LV||'')?' selected':'')+'>'+ESC(n)+'</option>').join('')+'</select><button class="buy" id="gm-jump"'+(CB?' disabled':'')+'>Go</button></div>'+
       '<div class="cat">TIME</div><div class="row"><span class="nm">Move the clock on (no healing)</span><input id="gm-hrs" class="gm-in" type="number" min="1" value="8" style="width:64px"><select id="gm-unit" class="gm-in"><option value="60">hours</option><option value="1440">days</option></select><button class="buy" id="gm-time">Advance</button></div>'+
@@ -9195,7 +9197,7 @@ function gmWin(tab){
   winShell('GM tools',(T==='char'||T==='gear')?'Editing '+(t.m?t.m.name:(CUR.characterName||'you')):'Only you see this',body,foot,tabs,500);bindClose();
   win.querySelectorAll('[data-gtab]').forEach(b=>b.onclick=()=>gmWin(b.dataset.gtab));
   const W=id=>win.querySelector('#'+id);
-  if(T==='world')Barghest.bind(win);
+  if(T==='world'){Barghest.bind(win);TreasureTraps.bind(win);}
   if(W('gm-who'))W('gm-who').onchange=e=>{GM_WHO=e.target.value;gmWin(T);};
   if(T==='char')W('gm-save').onclick=()=>{
     const NUM=new Set(['xpTotal','str','strPct','int','wis','dex','con','cha','hpCurrent','hpMax','ac','acRear','savePPD','savePP','saveRSW','saveBW','saveSpell']);
@@ -9373,7 +9375,7 @@ async function boot(){
 <script src="adnd-quests.js?v=rd8"></script>
 <script src="adnd-charwin.js?v=1103704"></script>
 <script src="adnd-items.js?v=1100102"></script>
-<script src="adnd-traps.js?v=199914"></script>
+<script src="adnd-traps.js?v=pt83"></script>
 <script src="adnd-sheet-runtime.js?v=pt82"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
