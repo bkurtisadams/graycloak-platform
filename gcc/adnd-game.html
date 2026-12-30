@@ -299,7 +299,7 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 #combat-prompt strong{max-width:200px;text-align:center}
 #combat-prompt strong[role=button]{cursor:pointer;color:#ffda94}
 #combat-prompt strong small{display:block;color:var(--tx2)}
-#decl.on{z-index:6;padding:0;max-height:calc(100% - 80px);overflow:hidden;container-type:inline-size}
+#decl.on{z-index:6;padding:0;max-height:min(calc(100% - 80px),max(145px,46%));overflow:hidden;container-type:inline-size}
 #decl header,#decl footer,.dc-line{display:flex;gap:7px;align-items:center;flex:none}
 #decl header,#decl footer{padding:6px 10px;background:#281e14;color:var(--gold)}
 #decl header{cursor:move;touch-action:none;user-select:none}
@@ -1625,7 +1625,7 @@ function visPoly(ox,oy,R){
 
 // render
 const cv=$('cv'),ctx=cv.getContext('2d'),dark=document.createElement('canvas'),dctx=dark.getContext('2d');
-function resize(){const r=$('vp').getBoundingClientRect();cv.width=dark.width=Math.max(1,r.width|0);cv.height=dark.height=Math.max(1,r.height|0);draw();}
+function resize(){const r=$('vp').getBoundingClientRect();cv.width=dark.width=Math.max(1,r.width|0);cv.height=dark.height=Math.max(1,r.height|0);draw();if(CB)syncBattleLayout();}
 window.addEventListener('resize',resize);
 // the grid and the scale: one map unit is 5 ft, so a 10 ft square is two units and a standing space is G
 const GRID_KEY='adnd-grid';let gridOn=false;try{gridOn=localStorage.getItem(GRID_KEY)==='1';}catch(e){}
@@ -1664,39 +1664,72 @@ function visibleCombatants(){
   return [ME0,...CB.allies.filter(a=>!a.out&&!a.carried&&okPos(a)&&allyUp(a)),
     ...CB.foes.filter(f=>fighting(f)&&canSee(f.x,f.y))];
 }
-function frameEncounter(){
-  if(!CB||!S)return;
+// Pick a clear rectangle on the canvas. A dragged panel can be on any side.
+function battleArea(dx,dy){
   const box=cv.getBoundingClientRect();
-  if(!box.width||!box.height)return;
-  let left=10,right=box.width-10,top=12,bottom=box.height-65;
-  const rect=id=>document.querySelector(id)?.getBoundingClientRect();
-  const rail=rect('#initbar.on'),tracker=rect('.live-tracker:not([hidden])'),decl=rect('#decl.on');
-  if(rail)top=Math.max(top,rail.bottom-box.top+8);
-  if(tracker){
-    const l=tracker.left-box.left,r=tracker.right-box.left;
-    if(l>box.width*.53)right=Math.min(right,l-8);
-    else if(r<box.width*.47)left=Math.max(left,r+8);
+  let areas=[[10,12,box.width-10,box.height-64]];
+  for(const el of document.querySelectorAll('#initbar.on,#tgt.on,.live-tracker:not([hidden]),#decl.on')){
+    const r=el.getBoundingClientRect();
+    if(!r.width||!r.height)continue;
+    const l=r.left-box.left-8,t=r.top-box.top-8,b=r.bottom-box.top+8,h=r.right-box.left+8;
+    const free=[];
+    for(const [x,y,X,Y] of areas){
+      if(h<=x||l>=X||b<=y||t>=Y)free.push([x,y,X,Y]);
+      else for(const a of [[x,y,l,Y],[h,y,X,Y],[x,y,X,t],[x,b,X,Y]])
+        if(a[2]-a[0]>=60&&a[3]-a[1]>=60)free.push(a);
+    }
+    if(free.length)areas=free;
   }
-  if(decl){
-    const y=decl.top-box.top;
-    if(y>box.height*.42)bottom=Math.min(bottom,y-8);
-    else if(decl.bottom-box.top<box.height*.5)top=Math.max(top,decl.bottom-box.top+8);
-  }
-  if(bottom-top<145){top=8;bottom=box.height-60}
+  const score=([x,y,X,Y])=>Math.min((X-x)/dx,(Y-y)/dy);
+  return areas.sort((a,b)=>score(b)-score(a))[0];
+}
+function frameEncounter(force=true){
+  if(!CB||!S||!cv.width||!cv.height)return;
   const points=visibleCombatants().map(w=>drawPos(w));
   const x=points.map(p=>p[0]),y=points.map(p=>p[1]);
   const x0=Math.min(...x),x1=Math.max(...x),y0=Math.min(...y),y1=Math.max(...y);
-  const scale=Math.min((right-left)/(x1-x0+2.5),(bottom-top)/(y1-y0+2.5))/PX;
+  const dx=x1-x0+2.5,dy=y1-y0+2.5;
+  const [left,top,right,bottom]=battleArea(dx,dy);
+  if(encounterView)encounterView.area=[left,top,right,bottom];
+  follow=false;
+  if(!force&&battleTokens(PX*cam.z).every(({x,y,r})=>x-r>=left&&x+r<=right&&y-r>=top&&y+r<=bottom))return;
+  const scale=Math.min((right-left)/dx,(bottom-top)/dy)/PX;
   cam.z=Math.max(SC==='road'?.22:.45,Math.min(2.4,scale));
-  cam.x=(x0+x1)/2+(box.width-left-right)/(2*PX*cam.z);
-  cam.y=(y0+y1)/2+(box.height-top-bottom)/(2*PX*cam.z);
-  follow=false;draw();
+  cam.x=(x0+x1)/2+(cv.width-left-right)/(2*PX*cam.z);
+  cam.y=(y0+y1)/2+(cv.height-top-bottom)/(2*PX*cam.z);
+  draw();
 }
+function scheduleBattleFit(){
+  const v=encounterView;
+  if(!v||v.pending||v.manual)return;
+  v.pending=requestAnimationFrame(()=>{
+    v.pending=null;
+    if(v===encounterView&&CB===v.battle&&S===v.scene&&!v.manual)frameEncounter(!v.area);
+  });
+}
+// Only pan the distance needed to bring a moving actor back into view.
+function keepActorVisible(w){
+  const v=encounterView;
+  if(!v?.area||v.manual||!CB)return;
+  const [l,t,r,b]=v.area,[x,y]=w2s(...drawPos(w)),z=PX*cam.z;
+  const m=Math.min(Math.max(20,z*.4+5),(r-l)/2,(b-t)/2);
+  cam.x+=(x-Math.max(l+m,Math.min(r-m,x)))/z;
+  cam.y+=(y-Math.max(t+m,Math.min(b-m,y)))/z;
+}
+function syncBattleLayout(){
+  if(!CB)return;
+  fitDeclaration();
+  scheduleBattleFit();
+}
+window.addEventListener('gcc-tracker-layout',()=>requestAnimationFrame(syncBattleLayout));
+document.addEventListener('lostpointercapture',e=>{
+  if(e.target.closest?.('.live-tracker'))syncBattleLayout();
+});
 function combatCamera(on){
   if(on){
     if(encounterView?.battle===CB)return;
     const view=encounterView={battle:CB,scene:S,cam:{...cam},follow};
-    requestAnimationFrame(()=>{if(encounterView===view&&CB===view.battle&&S===view.scene&&!view.manual)frameEncounter()});
+    scheduleBattleFit();
   }else{
     const view=encounterView;encounterView=null;
     if(view?.scene===S){Object.assign(cam,view.cam);follow=view.follow}
@@ -2413,7 +2446,7 @@ window.addEventListener('mouseup',e=>{const d=drag;drag=null;if(!d||d.moved||e.b
 cv.addEventListener('dblclick',e=>{if(!S)return;const r=cv.getBoundingClientRect(),[x,y]=s2w(e.clientX-r.left,e.clientY-r.top),w=whoAt(x,y);if(w){if(!CB)setSel(idOfW(w));sheetFor(idOfW(w));}});
 function sceneZoom(step){
   if(encounterView)encounterView.manual=true;
-  if(!step)follow=true;
+  if(!step)follow=!CB;
   cam.z=step?Math.max(SC==='road'?.22:.45,Math.min(CB?3:1.8,cam.z*1.12**step)):(SC==='road'?.32:1);
   draw();
 }
@@ -3632,20 +3665,31 @@ let declPosition;
 try{declPosition=JSON.parse(localStorage.getItem('gcc-declare-position'))}catch{}
 function fitDeclaration(){
   const el=$('decl'),parent=el.offsetParent;
-  if(!parent||!Number.isFinite(declPosition?.x)||!Number.isFinite(declPosition?.y))return;
-  const x=Math.max(0,Math.min(declPosition.x,parent.clientWidth-el.offsetWidth));
-  let y=Math.max(0,Math.min(declPosition.y,parent.clientHeight-el.offsetHeight));
+  if(!parent)return;
+  scheduleBattleFit();
+  const custom=Number.isFinite(declPosition?.x)&&Number.isFinite(declPosition?.y);
+  if(!custom){
+    el.style.left='';el.style.transform='';el.style.top='';el.style.bottom='';
+    if(!document.querySelector('.live-tracker:not([hidden])'))return;
+  }
+  let x=custom?Math.max(0,Math.min(declPosition.x,parent.clientWidth-el.offsetWidth)):(parent.clientWidth-el.offsetWidth)/2;
+  let y=custom?Math.max(0,Math.min(declPosition.y,parent.clientHeight-el.offsetHeight)):parent.clientHeight-el.offsetHeight-72;
   // The floating sidebar lives outside the scene's stacking context.
-  // Keep the declaration header reachable when a drag ends under it.
+  // Keep the entire panel clear, including the commit button.
   const frame=document.querySelector('.live-tracker.actor-frame:not([hidden])');
   if(frame){
     const r=frame.getBoundingClientRect(),p=parent.getBoundingClientRect();
-    if(p.left+x+el.offsetWidth>r.left&&p.left+x<r.right&&p.top+y<r.bottom&&p.top+y+38>r.top){
+    if(p.left+x+el.offsetWidth>r.left&&p.left+x<r.right&&p.top+y<r.bottom&&p.top+y+el.offsetHeight>r.top){
       const below=r.bottom-p.top+6;
-      y=below+el.offsetHeight<=parent.clientHeight?below:Math.max(0,r.top-p.top-el.offsetHeight-6);
+      if(r.left-p.left>=el.offsetWidth+6)x=r.left-p.left-el.offsetWidth-6;
+      else if(p.right-r.right>=el.offsetWidth+6)x=r.right-p.left+6;
+      else if(r.top-p.top>=el.offsetHeight+6)y=r.top-p.top-el.offsetHeight-6;
+      else if(below+el.offsetHeight<=parent.clientHeight)y=below;
+      else {window.GCCSidebar?.toggle('combat',true);return;}
     }
   }
-  Object.assign(el.style,{left:x+'px',top:y+'px',bottom:'auto',transform:'none'});
+  const placed=custom||y!==parent.clientHeight-el.offsetHeight-72;
+  Object.assign(el.style,{left:x+'px',top:placed?y+'px':'',bottom:placed?'auto':'',transform:'none'});
 }
 function declarationHandle(el){
   const h=el.querySelector('header');
@@ -3973,6 +4017,7 @@ function playerTurn(surprise){
   CB.phase='pc';LOOKID=null;CB.cap=surprise?segCap(fullSq()):null;CB.moved=0;
   {const b=boundTgt(ME0)||tgOf(ME0);if(b)CB.target=b;}
   if(!CB.target||!fighting(CB.target))CB.target=nearestFoe();renderInit();renderTarget();barState();draw();
+  scheduleBattleFit();
   $('hint').textContent=declHint(declOf(ME0));
 }
 function afterPlayer(){
@@ -4549,7 +4594,7 @@ function foeShot(f,t){
 function animateTo(p,then){
   let last=performance.now();GCCLifecycle.cancel(walking);
   const step=now=>{if(!p.length){savePos();draw();then&&then();return;}const [nx,ny]=p[0],gx=cc(nx),gy=cc(ny),dx=gx-tok.x,dy=gy-tok.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
-    if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;draw();walking=GCCLifecycle.frame(step);};
+    if(dd<=sp){tok.x=gx;tok.y=gy;p.shift();}else{tok.x+=dx/dd*sp;tok.y+=dy/dd*sp;}visCache=null;keepActorVisible(ME0);draw();walking=GCCLifecycle.frame(step);};
   walking=GCCLifecycle.frame(step);
 }
 const occupiedByFoe=(x,y)=>CB&&bodyAt(x,y,['pc'],'party');
@@ -5899,14 +5944,14 @@ function henchTurn(a,surprise,done){
   if(!surprise)altCheck(a);
   CB.hturn={a,surprise,done,moved:0};CB.phase='hench';LOOKID=null;{const b=boundTgt(a)||tgOf(a);if(b)CB.target=b;}
   if(!CB.target||!fighting(CB.target))CB.target=nearestOf(a,CB.foes.filter(f=>fighting(f)&&canSee(f.x,f.y)))||nearestFoe();
-  if(!encounterView?.manual){follow=false;cam.x=a.x;cam.y=a.y;}
+  scheduleBattleFit();
   $('hint').textContent=aFirst(a)+'’s turn · click a foe to attack · click a square to move · Space ends the turn';
   renderWield();renderInit();renderTarget();barState();draw();
 }
 function henchEnd(){
   const h=HT();if(!h)return;CB.hturn=null;if(CB.went)CB.went.add(h.a);LOOKID=null;CB.phase='allies';toggleWpick(false);saveRet();
   $('hint').textContent='Click a foe to attack · click a square to move · Space ends your turn';
-  if(!encounterView?.manual)follow=true;renderWield();renderInit();renderTarget();barState();hud();draw();
+  renderWield();renderInit();renderTarget();barState();hud();draw();
   if(endCheck())return;CombatSave.save("allies",CB.remainingAllies);h.done();
 }
 function hBudget(){const h=HT();return aBudget(h.a,h.surprise);}
@@ -5914,7 +5959,7 @@ function hEngaged(a){return CB.foes.filter(f=>fighting(f)&&inMelee(f,a));}
 function animateAlly(a,cells,then){
   let last=performance.now();GCCLifecycle.cancel(walking);
   const step=now=>{if(!cells.length){draw();then&&then();return;}const [nx,ny]=cells[0],gx=cc(nx),gy=cc(ny),dx=gx-a.x,dy=gy-a.y,dd=Math.hypot(dx,dy),sp=(now-last)/1000*9;last=now;
-    if(dd<=sp){a.x=gx;a.y=gy;cells.shift();}else{a.x+=dx/dd*sp;a.y+=dy/dd*sp;}cam.x=a.x;cam.y=a.y;draw();walking=GCCLifecycle.frame(step);};
+    if(dd<=sp){a.x=gx;a.y=gy;cells.shift();}else{a.x+=dx/dd*sp;a.y+=dy/dd*sp;}keepActorVisible(a);draw();walking=GCCLifecycle.frame(step);};
   walking=GCCLifecycle.frame(step);
 }
 function henchClick(x,y){
@@ -6013,7 +6058,7 @@ function henchFallBack(dest){
 function setAutoHench(on){
   if(!RET)return;RET.autoHench=!!on;saveRet();
   sys(on?'Company default is now standing orders.':'Company default is now player commands.');
-  const h=HT();if(on&&h&&!commanded(h.a)&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);if(!CB)return;CB.went?.add(h.a);follow=true;renderWield();renderTarget();barState();hud();draw();if(!endCheck()){CombatSave.save('allies',CB.remainingAllies);combatDelay(h.done,200);}}
+  const h=HT();if(on&&h&&!commanded(h.a)&&CB.phase==='hench'){CB.hturn=null;CB.phase='allies';allyAct(h.a,h.surprise);if(!CB)return;CB.went?.add(h.a);renderWield();renderTarget();barState();hud();draw();if(!endCheck()){CombatSave.save('allies',CB.remainingAllies);combatDelay(h.done,200);}}
   else hud();
 }
 function aBudget(a,surprise){const sq=Math.floor(aStat(a).move*hasteF(a)/FT+1e-9);return surprise?segCap(sq):sq;}
@@ -8516,7 +8561,8 @@ function trackerPane(){
   const pane=$('here');
   if(!$('ct-body')){
     pane.classList.add('combat-list');
-    pane.innerHTML='<div class="ct-head"><strong id="ct-round"></strong><button type="button" id="ct-switch">Pop out</button></div><div class="ct-status" role="status" id="ct-status"></div><div id="ct-body" class="ct-body"></div>';
+    pane.innerHTML='<div class="ct-head"><strong id="ct-round"></strong><button type="button" id="ct-fit" title="Show the party and visible enemies">Fit battle</button><button type="button" id="ct-switch">Pop out</button></div><div class="ct-status" role="status" id="ct-status"></div><div id="ct-body" class="ct-body"></div>';
+    $('ct-fit').onclick=()=>{if(encounterView)encounterView.manual=false;frameEncounter();};
     $('ct-switch').onclick=()=>window.GCCSidebar?.toggle('combat');
     window.GCCSidebar?.tracker(true);
   }
@@ -9252,7 +9298,7 @@ async function boot(){
 <script src="gcc-campaign-ships.js?v=9503e646"></script>
 <script src="adnd-ships.js?v=12287bcf"></script>
 <script src="gcc-voyage-journal.js?v=4cb1a2f4"></script>
-<script src="adnd-travel-panel.js?v=f5c75dd5"></script>
+<script src="adnd-travel-panel.js?v=pt5"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>

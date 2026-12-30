@@ -97,7 +97,7 @@
     if(live){
       if(owner!==active())sync();
       const preference=prefs().combatFloat;
-      if(!floating('combat')&&(preference??(innerWidth>=1100&&innerHeight>=650))){
+      if(!floating('combat')&&preference===true){
         encounterWindow=true;
         attach('combat',true);
       }
@@ -123,6 +123,7 @@
     if(el.parentElement!==parent)parent.insertBefore(el,out?body('combat'):byId('pty-here'));
     el.classList.toggle('popped',out);
     pane.classList.toggle('live-tracker',out);
+    if(live)window.dispatchEvent(new Event('gcc-tracker-layout'));
     const button=byId('ct-switch');
     if(button&&live){
       button.textContent=out?'Dock':'Pop out';
@@ -158,13 +159,13 @@
     b.title=(out?'Dock ':'Detach ')+names[id];b.textContent=out?'Dock':'Pop out';
     if(id==='combat')placeTracker(!!byId('ct-body'));
   }
-  function toggle(id){
+  function toggle(id,temporary=false){
     if(!panes.has(id))return;
     const out=!floating(id),mini=dock.classList.contains('mini');
     const liveCombat=id==='combat'&&!map&&!!byId('ct-body');
     if(id==='combat'&&!map){
       encounterWindow=out&&liveCombat;
-      remember({combatFloat:out});
+      if(!temporary)remember({combatFloat:out});
     }
     attach(id,out);
     if(!out&&liveCombat&&!floating('chat'))select('chat');

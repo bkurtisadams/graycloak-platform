@@ -20,7 +20,7 @@ async def run(p):
           if(tokens.length!==4)throw Error('Missing rats');
           for(const t of tokens){
             if(t.y<t.r||t.x<t.r||t.y+t.r+vp.top>=$('decl').getBoundingClientRect().top||
-              t.x+t.r+vp.left>=document.querySelector('.live-tracker').getBoundingClientRect().left)throw Error('Obscured');
+              t.x+t.r+vp.left>=document.querySelector('#here').getBoundingClientRect().left)throw Error('Obscured');
           }
           const before=JSON.stringify(cam),old=canSee;
           try{
