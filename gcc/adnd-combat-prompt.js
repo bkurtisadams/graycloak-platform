@@ -97,7 +97,7 @@ window.CombatPrompt=(()=>{
         button.innerHTML='<b>Attack</b><small>Unavailable</small>';
       }else if(gate.force==='throw')button.innerHTML='<b>Throw at '+ESC(f.name)+'</b>';
       tip=blocked||(hero?'Heroic assault ready':gate.force==='throw'?'Throw ready':
-        info?.mode==='close'?'Close in · strike next round':info?.mode==='charge'?'Charge available':
+        info?.mode==='close'?'Close in · no attack this round':info?.mode==='charge'?'Charge available':
         info?.mode==='shift'?'Step and strike available':'Attack available');
       button.title=tip;
       const left=you?moveBudget()-CB.moved:hBudget()-HT().moved;
