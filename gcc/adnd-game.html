@@ -489,6 +489,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
     </div>
     <button id="scene-party" aria-expanded="false" aria-controls="party-options">Party ▾</button>
     <div class="menu" id="party-options">
+      <button id="party-rescue">Rescue &amp; evacuate</button>
       <button id="party-loads">Party loads</button>
       <button data-open="party">Manage multiplayer party <span class="k">P</span></button>
       <button data-open="henchmen">Henchmen <span class="k">K</span></button>
@@ -583,7 +584,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=pt83"></script>
-<script src="adnd-party-loot.js?v=pt83"></script>
+<script src="adnd-party-loot.js?v=pt84"></script>
+<script src="adnd-rescue.js?v=pt84"></script>
 <script src="adnd-economy.js?v=rd2"></script>
 <script src="adnd-dungeon-rest.js?v=pt1"></script>
 <script src="adnd-barghest.js?v=pt4"></script>
@@ -2873,7 +2875,7 @@ async function travelTo(sc,at,text,opt){
   tok.x=cc(ci(at.x));tok.y=cc(ci(at.y));lastBldg=bldgAt(tok.x,tok.y);follow=true;
   // Bedridden survivors stay at the inn, never at their old dungeon coordinates.
   for(const m of opt?.patients||[]){
-    m.x=tok.x;m.y=tok.y;m.carried=false;
+    m.x=tok.x;m.y=tok.y;m.carried=false;delete m.carrierId;
     m.fallen=aHp(m)<=0?fallenLocation():null;
   }
   placeParty();
@@ -5320,7 +5322,7 @@ function repairInnParty(){
   let changed=false;
   for(const m of personalMembers){
     if(m.dead||aHp(m)<=-10||aHp(m)>0||!m.bound||m.fallen?.sc!=='dungeon'||m.fallen.campaign!==undefined||locOf(m.ch)?.scene!=='hommlet')continue;
-    m.fallen={sc:'hommlet',lv:null};m.carried=false;m.x=tok.x;m.y=tok.y;
+    m.fallen={sc:'hommlet',lv:null};m.carried=false;delete m.carrierId;m.x=tok.x;m.y=tok.y;
     changed=true;
   }
   if(changed){saveRet();savePos();}
@@ -5636,7 +5638,7 @@ function personalRecords(list){
     const i=list.findIndex(c=>String(c._id)===m.id),old=list[i];
     if(!old||old._payment!==m.ch._payment||(+old._saved||0)>(+m.ch._saved||0))throw Error('Party sheet changed. Reload first.');
     const state={};
-    for(const k of ['x','y','fallen','bound','carried','recoverUntil','ko','restStreak'])
+    for(const k of ['x','y','fallen','bound','carried','carrierId','recoverUntil','ko','restStreak'])
       if(m[k]!=null)state[k]=m[k];
     m.ch.personalHommlet=state;
     // A PC can be resumed on their own or chosen as the next leader.
@@ -5660,7 +5662,8 @@ function refreshTravelParty(){
 function savePartyPositions(leaderPosition){
   for(const member of personalMembers){
     if(member.fallen&&!member.carried&&!fallenMatches(member.fallen))continue;
-    const at=!member.carried&&okPos(member)?{fx:member.x/100,fy:member.y/100,level:LV}:leaderPosition;
+    const pos=member.carried?Rescue.position(member):member;
+    const at=okPos(pos)?{fx:pos.x/100,fy:pos.y/100,level:LV}:leaderPosition;
     if(leaderPosition.site)at.site=leaderPosition.site;
     ADNDWhere.setScene(member.id,SC,at);
     sj(posKey(member.ch,SC),at);
@@ -5684,7 +5687,7 @@ function loadRet(){
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
   holdSweep();
 }
-function saveRet(){if(CUR&&RET){if(SceneEconomy.stale(CUR))return;holdSweep();savePersonal();sj(retKey(CUR),RET);}if(!SceneEconomy.current)henchSoon();}
+function saveRet(){if(CUR&&RET){if(SceneEconomy.stale(CUR))return;Rescue.check();holdSweep();savePersonal();sj(retKey(CUR),RET);}if(!SceneEconomy.current)henchSoon();}
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
 function defM(m){if(!Object.getOwnPropertyDescriptor(m,'M'))Object.defineProperty(m,'M',{value:{size:'M'},enumerable:false,configurable:true});return m;}
 const nowAbs=()=>absMin(getClock(CUR));
@@ -5796,10 +5799,10 @@ function bodyLb(m){
   const v=d(6);if(v===1)w-=d(20);else if(v===6)w+=d(20);      // OSRIC: on a 1 subtract 1d20 lb, on a 6 add 1d20 lb
   m.bodyLb=w;if(m.kind==='henchman'&&m.ch)m.ch.weight=w;saveRet();return w;
 }
-function gearLb(m){return m.kind==='henchman'&&m.ch?carriedCoins(m.ch)/10:0;}
+function gearLb(m){return m.kind==='henchman'&&m.ch?carriedCoins(m.ch,false)/10:0;}
 const walks=m=>!(m.fallen||m.carried||m.stay);
 const packLb=m=>gearLb(m)+holdW(String(m.id))/10;
-function carriedW(){return party().filter(m=>m.carried).reduce((s,m)=>s+(bodyLb(m)+packLb(m))*10,0);}   // coins
+function carriedW(c=CUR){return Rescue.assigned(c).reduce((s,m)=>s+Math.round((bodyLb(m)+packLb(m))*10),0);}   // coins
 // after a fight, and whenever we look: who is down stays down; who is up again gets back on their feet
 function bleeding(m){return aHp(m)<=0&&!m.dead&&!m.bound;}
 // Elapsed time still applies to bleeding members left on another floor.
@@ -5837,36 +5840,25 @@ function bindWounds(w,t){
   if(you)afterPlayer();else henchEnd();
 }
 function fallenCheck(){
-  if(!RET)return;let ch=false;
+  if(!RET)return;let ch=Rescue.check();
   party().forEach(m=>{
     if(m.dead)return;
     if(aHp(m)<=0){if(!m.fallen&&!m.carried&&!(CB&&CB.allies.includes(m))){m.fallen=fallenLocation();ch=true;}return;}
-    if(m.carried){m.carried=false;m.x=tok.x;m.y=tok.y;ch=true;nar(m.name+' comes round, and you set '+(m.sex==='female'?'her':'him')+' down.');}
+    if(m.carried){Rescue.release(m);m.fallen=null;ch=true;nar(m.name+' comes round, and you set '+(m.sex==='female'?'her':'him')+' down.');}
     else if(m.fallen){const here=fallenMatches(m.fallen);m.fallen=null;ch=true;nar(m.name+(here?' comes round and gets up.':' comes round and makes '+(m.sex==='female'?'her':'his')+' own way back to you.'));if(!here){m.x=NaN;m.y=NaN;}}
   });
   if(ch){saveRet();placeParty();}
 }
 function fallenHere(){return party().filter(m=>m.fallen&&fallenMatches(m.fallen)&&okPos(m));}
-function fallenWin(m){
-  const lb=Math.round(bodyLb(m)+packLb(m)),extra=lb*10,L=loadInfo(extra),she=m.sex==='female';
-  const far=Math.hypot(m.x-tok.x,m.y-tok.y)>1.6;
-  winShell(m.name,'Unconscious at '+aHp(m)+' hit points'+(bleeding(m)?' — bleeding':''),
-    '<div style="line-height:1.5">'+ESC(m.name)+' lies where '+(she?'she':'he')+' fell. '+(she?'She':'He')+' weighs about '+lb+' lb'+(packLb(m)?' with '+(she?'her':'his')+' gear':'')+'.</div>'+
-    '<div class="note" style="margin:10px 0 0">Carrying '+(she?'her':'him')+': '+lbText(L.w,'0')+' lb, '+LOAD_WORD[L.cat]+(L.cat!=='overloaded'?' (move '+L.move+'″)':'')+'.</div>',
-    '<div class="win-f">'+(bleeding(m)?'<button class="buy" id="fl-bind">Bind wounds</button>':'')+'<button class="buy" id="fl-carry"'+(L.cat==='overloaded'?' disabled title="Too heavy for you to carry and still move"':'')+'>Pick '+(she?'her':'him')+' up</button><button class="btn" style="margin-left:auto" data-close>Leave '+(she?'her':'him')+'</button></div>','',400);bindClose();
-  {const bb=$('fl-bind');if(bb)bb.onclick=()=>{
-    const go=()=>{if(m.dead)return;m.bound=true;saveRet();addMinutes(CUR,1);closeWin();nar('You bind '+m.name+'’s wounds. The bleeding stops.');hud();draw();};
-    if(far){closeWin();walkTo(m.x,m.y,go);}else go();};}
-  $('fl-carry').onclick=()=>{
-    const go=()=>{if(loadInfo(extra).cat==='overloaded'){toast('Too heavy to carry.');return;}m.fallen=null;m.carried=true;saveRet();closeWin();
-      nar('You heave '+m.name+' over your shoulder.');logl('Carrying '+ESC(m.name)+' ('+lb+' lb).');hud();draw();};
-    if(far){closeWin();walkTo(m.x,m.y,go);}else go();};
-}
-function setDown(m){if(!m.carried)return;m.carried=false;m.fallen=fallenLocation();m.x=tok.x;m.y=tok.y;
-  const taken=new Set([ci(tok.x)+','+ci(tok.y)]);const seen=reachable();let best=null,bd=1e9;
-  for(let cy=ci(tok.y)-3;cy<=ci(tok.y)+3;cy++)for(let cx=ci(tok.x)-3;cx<=ci(tok.x)+3;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||!seen[cy*NC+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-tok.x,cc(cy)-tok.y);if(dd<bd){bd=dd;best=[cx,cy];}}
+function fallenWin(m){Rescue.show(m);}
+function setDown(m){
+  if(!m.carried||CB||dungeonStep||path?.length||stairBusy||exitingDungeon)return;
+  const origin=Rescue.position(m);
+  Rescue.release(m);
+  const taken=new Set([ci(origin.x)+','+ci(origin.y)]);const seen=reachable();let best=null,bd=1e9;
+  for(let cy=ci(origin.y)-3;cy<=ci(origin.y)+3;cy++)for(let cx=ci(origin.x)-3;cx<=ci(origin.x)+3;cx++){if(cx<0||cy<0||cx>=NC||cy>=NR||!seen[cy*NC+cx]||taken.has(cx+','+cy))continue;const dd=Math.hypot(cc(cx)-origin.x,cc(cy)-origin.y);if(dd<bd){bd=dd;best=[cx,cy];}}
   if(best){m.x=cc(best[0]);m.y=cc(best[1]);}
-  saveRet();nar('You lay '+m.name+' down.');hud();draw();}
+  saveRet();savePos();nar('You lay '+m.name+' down.');hud();draw();}
 function placeParty(){
   if(!RET||!S)return;const seen=reachable(),N=NC,taken=new Set([ci(tok.x)+','+ci(tok.y)]);
   fallenHere().forEach(m=>taken.add(ci(m.x)+','+ci(m.y)));
@@ -6549,8 +6541,8 @@ function ensureLoot(){
   made.forEach(t=>nar(t));
 }
 // ── weight and movement ──
-function carriedCoins(c=CUR){
-  let w=c===CUR?carriedW():0;(c.items||[]).forEach(i=>{if(i._nocarry||offLoad(c,i))return;w+=isMagicCont(i)?(+i.fixW||0)*10:rowW(i);});
+function carriedCoins(c=CUR,bodies=true){
+  let w=bodies?carriedW(c):0;(c.items||[]).forEach(i=>{if(i._nocarry||offLoad(c,i))return;w+=isMagicCont(i)?(+i.fixW||0)*10:rowW(i);});
   const p=onPerson(c);w+=p.cp+p.sp+p.ep+p.gp+p.pp;
   if(typeof coinPlan==='function'&&(c.items||[]).some(isMagicCont)){const pl=coinPlan(c);(c.items||[]).forEach(t=>{if(isMagicCont(t)&&pl[t._id])w-=pl[t._id].tr;});}
   return Math.max(0,w-armourProfile(c).discount);
@@ -7563,6 +7555,7 @@ document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{sceneMenu();i
 document.querySelector('#world .frame').onkeydown=e=>{
   if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();e.currentTarget.click()}
 };
+$('party-rescue').onclick=()=>{sceneMenu();Rescue.open();};
 $('party-loads').onclick=()=>{sceneMenu();PartyLoot.manage();};
 $('scene-party').onclick=()=>sceneMenu('party-options');
 $('w-menu-btn').onclick=()=>sceneMenu('w-menu');
@@ -7645,6 +7638,8 @@ async function enterWorld(id){
   const sc=whereOf(c),pos=posOf(c,sc);
   try{if(!await loadScene(sc,pos&&pos.level)){await CampaignDungeons.close();return false;}}catch(e){await CampaignDungeons.close();toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
+  // Account for legacy weapon and armour rows before projecting a rescue load.
+  for(const m of personalMembers)gearSetup(m.ch);
   if(RET&&!lj('gcc-fight-'+c._id))for(const m of companyRoster()){
     if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen=fallenLocation();
   }
@@ -8887,6 +8882,7 @@ function stayText(m){
 }
 function stayKind(m){return m.kind==='henchman'?'placed':isNonCom(m)?'wait':'hold';}
 function stayOrder(m){
+  if(m.ch&&Rescue.assigned(m.ch).length)return toast("Set the companion down or switch carriers first.");
   if(CB){toast('Not in the middle of a fight.');return;}
   m.stay={k:stayKind(m),sc:SC,lv:LV||null};m.x=cc(ci(m.x));m.y=cc(ci(m.y));FORM_C=null;saveRet();
   logl(ESC(m.name)+(m.stay.k==='wait'?' waits here.':m.stay.k==='hold'?' holds here.':' stays here.'));followForm(99);snapParty();hud();draw();
@@ -8906,6 +8902,7 @@ function leadOrder(m){
 }
 // walk a follower to a square and leave him there
 function sendTo(m,x,y){
+  if(m.ch&&Rescue.assigned(m.ch).length)return toast("Set the companion down or switch carriers first.");
   if(CB)return;const tx=ci(x),ty=ci(y);
   if(!standable(tx,ty)||(tx===ci(tok.x)&&ty===ci(tok.y))||party().some(o=>o!==m&&okPos(o)&&ci(o.x)===tx&&ci(o.y)===ty)){toast('No room to stand there.');return;}
   const p=findPath(ci(m.x),ci(m.y),tx,ty);if(!p||!p.length){if(!(ci(m.x)===tx&&ci(m.y)===ty)){toast(aFirst(m)+' cannot get there.');return;}}
@@ -9373,7 +9370,7 @@ async function boot(){
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=rd8"></script>
-<script src="adnd-charwin.js?v=1103704"></script>
+<script src="adnd-charwin.js?v=pt84"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=pt83"></script>
 <script src="adnd-sheet-runtime.js?v=pt82"></script>

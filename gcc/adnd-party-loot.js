@@ -2,6 +2,7 @@
 const PartyLoot=(()=>{
   const walkers=()=>party().filter(m=>m.personalPC&&walks(m)&&!m.dead&&aHp(m)>0);
   const carriers=()=>[CUR,...walkers().map(m=>m.ch)];
+  const sources=()=>carriers().concat(party().filter(m=>m.personalPC&&Rescue.accessible(m)).map(m=>m.ch));
   const returning=()=>[CUR,...party().filter(m=>m.personalPC&&(m.carried||!m.fallen&&!m.stay)).map(m=>m.ch)];
   const name=c=>c.characterName||'Unnamed';
   function load(c,extra=0){
@@ -19,7 +20,7 @@ const PartyLoot=(()=>{
     if(SC!=='dungeon'||CB)return false;
     const c=carriers().find(x=>load(x).cat==='overloaded');
     if(!c)return false;
-    toast(name(c)+' is overloaded. Open Party → Party loads to move or drop treasure.');
+    toast(name(c)+' is overloaded. Open Party → Party loads to move or drop equipment.');
     return true;
   }
   function tracked(c,k,p){
@@ -52,8 +53,19 @@ const PartyLoot=(()=>{
     return v;
   }
   function movable(c){
-    return (c.items||[]).filter(r=>r.treasure&&!r.worn&&!r._nocarry&&!r.st?.lit&&!awayOf(c,r)&&
-      !r.coins&&!c.items.some(child=>child.in&&child.in===r._id));
+    return (c.items||[]).filter(r=>!r.worn&&!isWorn(c,r)&&!r._nocarry&&!r.st?.lit&&!offLoad(c,r)&&!isMagicCont(r)&&
+      !bagCount(r)&&!c.items.some(child=>child.in&&child.in===r._id))
+      .sort((a,b)=>Number(!!b.treasure)-Number(!!a.treasure));
+  }
+  function removeWeapon(c,r){
+    if(!['weapon','ranged'].includes(r.notes))return;
+    for(let n=0;n<(+r.qty||1);n++){
+      const i=(c.weapons||[]).findIndex(w=>w.itemId?w.itemId===r._id:w.name===r.name);
+      if(i<0)break;
+      c.weapons.splice(i,1);
+      if(i===+c.wieldIdx)c.wieldIdx=0;
+      else if(i<+c.wieldIdx)c.wieldIdx--;
+    }
   }
   const weight=n=>lbText(n,'0')+' lb';
   const speed=L=>L.cat==='overloaded'?'Overloaded':L.move+'″';
@@ -63,14 +75,18 @@ const PartyLoot=(()=>{
   }
   function manage(from){
     if(CB||dungeonStep||path?.length||stairBusy||exitingDungeon||SC==='road')return toast('Stop moving and finish combat first.');
-    const cs=carriers();
+    const cs=sources();
     from=cs.includes(from)?from:cs.find(c=>load(c).cat==='overloaded'||value([c]))||CUR;
+    gearSetup(from);
     const pile={name:'Party loads',coins:purse(from),items:movable(from)};
     edit(pile,from);
   }
   function edit(pile,from=null){
     if(!from&&!TreasureTraps.ready(pile))return TreasureTraps.show(pile);
     const cs=carriers(),targets=cs.filter(c=>c!==from),items=pile.items;
+    // Moving equipment from a patient into their carrier's pack adds no weight.
+    const alreadyHeld=to=>from&&Rescue.assigned(to).some(m=>m.ch===from);
+    const preview=(to,w)=>load(to,alreadyHeld(to)?0:w);
     const itemWeight=r=>from?rowW(r):lootW(r);
     const amounts=COIN_K.filter(k=>pile.coins[k]>0);
     const input='style="width:85px;font:inherit;padding:4px;background:var(--chip);color:var(--tx);border:1px solid var(--brd)"';
@@ -80,16 +96,16 @@ const PartyLoot=(()=>{
       const L=load(c);
       return '<div class="row"><span class="nm">'+ESC(name(c))+'</span><span>'+weight(L.w)+' / '+weight(L.th?.maximum??1500)+' · '+speed(L)+'</span></div>';
     }).join('');
-    winShell(pile.name,from?'Choose coins or treasure to move. Other equipment is in Gear.':'Worth '+ADNDTreasure.gpValue(pile).toLocaleString()+' gp in all',
-      (from?summary+'<label class="row">From '+list(cs,'loot-from',from)+'</label>':'')+
+    winShell(pile.name,from?'Move coins, treasure or unworn gear. Empty containers before moving them.':'Worth '+ADNDTreasure.gpValue(pile).toLocaleString()+' gp in all',
+      (from?summary+'<label class="row">From '+list(sources(),'loot-from',from)+'</label>':'')+
       (targets.length?'<label class="row">'+(from?'Give to':'Carrier')+' '+list(targets,'loot-carrier',targets[0])+'</label>':'')+
-      (rows||'<div class="empty">No loose treasure or coins.</div>'),
+      (rows||'<div class="empty">No transferable equipment or coins.</div>'),
       '<div class="note" id="loot-load" aria-live="polite"></div><div class="win-f" style="flex-wrap:wrap">'+
       (targets.length?'<button class="buy" id="loot-take">'+(from?'Give selected':'Take selected')+'</button><button class="btn" id="loot-fit">Fit to carrier</button>':'')+
-      (from?'<button class="btn" id="loot-drop">Drop selected</button>':'')+
+      (from?'<button class="btn" id="loot-drop">Drop selected</button><button class="btn" id="loot-rescue">Rescue</button>':'')+
       '<button class="btn" data-close>'+(from?'Done':'Leave the rest')+'</button></div>','',520);
     bindClose();
-    if(from)$('loot-from').onchange=e=>manage(cs[+e.target.value]);
+    if(from)$('loot-from').onchange=e=>manage(sources()[+e.target.value]);
     const panel=$('loot-load');
     const target=()=>targets[+$('loot-carrier')?.value];
     const fields=[...win.querySelectorAll('[data-coin]')],checks=[...win.querySelectorAll('[data-it]')];
@@ -100,7 +116,7 @@ const PartyLoot=(()=>{
       const any=fields.some(count)||chosen().length;
       if(from)$('loot-drop').disabled=!any;
       if(!to)return;
-      const after=load(to,w);
+      const after=preview(to,w);
       $('loot-load').textContent=name(to)+' · '+weight(load(to).w)+' → '+weight(after.w)+' · '+speed(after)+
         (after.cat==='overloaded'?' · Reduce the amount or fit to carrier.':' · '+LOAD_WORD[after.cat]);
       $('loot-take').disabled=!any;
@@ -108,7 +124,7 @@ const PartyLoot=(()=>{
     for(const el of [...fields,...checks,$('loot-carrier')])if(el)el.oninput=el.onchange=update;
     update();
     if(targets.length)$('loot-fit').onclick=()=>{
-      let space=room(target());
+      let space=alreadyHeld(target())?Infinity:room(target());
       for(const b of checks){const n=itemWeight(items[+b.dataset.it]);b.checked=n<=space;if(b.checked)space-=n;}
       for(const i of fields){i.value=Math.min(+i.max,Math.floor(space));space-=+i.value;}
       update();
@@ -117,11 +133,11 @@ const PartyLoot=(()=>{
       if(!panel.isConnected||!win.classList.contains('on'))return;
       const to=drop?null:target(),active=carriers(),picked=chosen();
       if(CB||dungeonStep||stairBusy||exitingDungeon||(!drop&&!active.includes(to))||
-        (from?!active.includes(from):!lootHere().includes(pile)))return toast('Reopen the treasure window.');
+        (from?!sources().includes(from):!lootHere().includes(pile)))return toast('Reopen the treasure window.');
       const got=Object.fromEntries(fields.filter(count).map(i=>[i.dataset.coin,count(i)]));
       if(!picked.length&&!Object.keys(got).length)return;
       const added=Object.values(got).reduce((sum,n)=>sum+n,0)+picked.reduce((sum,r)=>sum+itemWeight(r),0);
-      if(cs.length>1&&to&&load(to,added).cat==='overloaded'&&!confirm(name(to)+' will be overloaded and cannot move. Continue anyway?'))return;
+      if(cs.length>1&&to&&preview(to,added).cat==='overloaded'&&!confirm(name(to)+' will be overloaded and cannot move. Continue anyway?'))return;
       if(!from&&!TreasureTraps.allowTake(pile,to))return;
       const ok=SceneEconomy.run(()=>{
         const source=from?purse(from):pile.coins,dest=drop?groundPile():null;
@@ -147,11 +163,13 @@ const PartyLoot=(()=>{
           if(index<0||from&&!movable(from).includes(r))throw Error('Item changed.');
           src.splice(index,1);
           if(from){
-            r.in=null;
+            removeWeapon(from,r);r.in=null;
             if(drop)dest.items.push({kind:'gear',name:r.name,value:r.value||0,rows:[r]});
             else restoreRows([r],to);
           }else stowTreasure(r,to);
         }
+        if(from)deriveGear(from);
+        if(to)deriveGear(to);
         if(!from||drop)saveLoot();
         saveChar(CUR);
         const what=[...Object.keys(got).map(k=>got[k]+' '+k),...picked.map(r=>r.name)].join(', ');
@@ -168,7 +186,7 @@ const PartyLoot=(()=>{
       else if(cs.length>1&&!isEmptyLoot(pile))edit(pile);
     }
     if(targets.length)$('loot-take').onclick=()=>commit(false);
-    if(from)$('loot-drop').onclick=()=>commit(true);
+    if(from){$('loot-drop').onclick=()=>commit(true);$('loot-rescue').onclick=Rescue.open;}
   }
-  return {edit,manage,pace,blocked,value,pool};
+  return {edit,manage,pace,blocked,value,pool,load};
 })();
