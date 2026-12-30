@@ -350,7 +350,7 @@ window.CampaignDungeons = (() => {
             if(await ADNDDungeon.enterSite(doc.id))closeWin();
           });
         }
-        status.textContent=snap.empty?'No campaign dungeons yet.':'One expedition at a time. Cleared lairs may gain new inhabitants after a week away.';
+        status.textContent=snap.empty?'No campaign dungeons yet.':'One expedition at a time. Weekly restocking applies only if the GM enables it.';
       }
       await refresh();
       button(root,'Refresh',refresh);

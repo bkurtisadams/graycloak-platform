@@ -65,6 +65,17 @@ with sync_playwright() as pw:
       ADNDParty.useDb(db,'u');await db.doc('campaigns/town').set({ownerUid:'u'});
       localStorage.setItem(GM_KEY,'1');leaveTown(PLACES.find(p=>p.kind==='exit'));
     }""")
+    assert 'no usable torch' in page.inner_text('#dg-light')
+    # Persistence cases start at different rooms. Position the fixture on
+    # the real surface marker before requesting departure on level one.
+    page.evaluate('''()=>{
+      window.leaveFixture=()=>{
+        const p=PLACES.find(p=>p.kind==='exit');
+        if(!p||LV!=='L1')throw Error('No surface exit on '+LV);
+        tok.x=cc(ci(p.x));tok.y=cc(ci(p.y));placeParty();
+        return leaveTown(p);
+      };
+    }''')
     page.fill('#dg-seed','keep1')
     page.select_option('#dg-size','crypt')
     page.fill('#dg-rooms','15')
@@ -79,10 +90,11 @@ with sync_playwright() as pw:
       FOES[0].dead=true; FOES[0].hp=0;saveFoes();
       window.deadId=FOES[0].gid;
       await ADNDDungeon.takeStairs(RAW.dungeon.stairs.find(t=>t.to===2));
+      if(LV!=='L2'||leaveTown()!==false||exitLabel()!=='Find stairs up')throw Error('Remote exit from level two');
       for(const f of FOES){f.dead=true;f.hp=0;f.xpPaid=true;}
       saveFoes();
       await ADNDDungeon.takeStairs(RAW.dungeon.stairs.find(t=>t.to===1));
-      leaveTown();
+      leaveFixture();
     }""")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("leaveTown(PLACES.find(p=>p.kind==='exit'))")
@@ -98,7 +110,7 @@ with sync_playwright() as pw:
       }
       window.before=FOES.filter(f=>f.gid===protectedGroup).map(f=>[f.hp,f.dead]);
       const t=LOOT.find(c=>c.kind==='hoard');window.original=t.id;
-      t.coins={};t.items=[];saveLoot();saveFoes();leaveTown();
+      t.coins={};t.items=[];saveLoot();saveFoes();leaveFixture();
     }""")
     def revisit(minutes):
         page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
@@ -110,7 +122,7 @@ with sync_playwright() as pw:
         page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
     revisit(5*1440)
     assert page.evaluate("!FOES.some(f=>f.gid.includes('-v'))")
-    page.evaluate("leaveTown()")
+    page.evaluate("leaveFixture()")
     revisit(30*7*1440)
     page.evaluate("gmWin('world')")
     assert page.locator('#dg-factions svg polygon').count()==15
@@ -154,11 +166,11 @@ with sync_playwright() as pw:
       saveFoes();ensureLoot();ensureLoot();
       const caches=LOOT.filter(c=>c.id==='cache-'+wave);
       if(caches.length!==1||!caches[0].coins.gp)throw Error('Missing or duplicate cache');
-      caches[0].coins={};caches[0].items=[];saveLoot();leaveTown();
+      caches[0].coins={};caches[0].items=[];saveLoot();leaveFixture();
     }""")
     revisit(0)
     assert page.evaluate("FOES.some(f=>f.gid===wave&&f.dead)&&isEmptyLoot(LOOT.find(c=>c.id==='cache-'+wave))")
-    page.evaluate("leaveTown()")
+    page.evaluate("leaveFixture()")
     revisit(52*7*1440)
     assert page.evaluate("""()=>{
       const prefix=wave.split('-v')[0]+'-v';
@@ -193,12 +205,12 @@ with sync_playwright() as pw:
     assert page.locator('select[data-dk]').count()==4
     page.evaluate("""()=>{
       endCombat();const f=FOES.find(f=>f.gid===wgid);f.hp=1;saveFoes();
-      leaveTown();
+      leaveFixture();
     }""")
     revisit(0)
     assert page.evaluate("FOES.find(f=>f.gid===wgid).hp===1 && ENC.groups.filter(g=>g.wandering).length===1")
     print('PASS RD4 wandering encounter interrupts camp, four declarations, Firestore return with wounds')
-    page.evaluate('leaveTown()')
+    page.evaluate('leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
       window.clanSite=await CampaignDungeons.create('Goblin outpost','clan1','crypt',15,2);
@@ -235,7 +247,7 @@ with sync_playwright() as pw:
       await DungeonPopulation.order(branch.id,'L1-r6',1);
       if(FOES.filter(f=>f.gid===branch.id&&f.hp===1).length!==3)throw Error('Lost wounds');
       if(FOES.filter(f=>f.reassigned).length!==3)throw Error('Duplicate reinforcements');
-      leaveTown();
+      leaveFixture();
     }""")
     for weeks in [52,0]:
         page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
@@ -250,12 +262,12 @@ with sync_playwright() as pw:
         }""")
         if weeks:
             original_snapshot=snapshot
-            page.evaluate('leaveTown()')
+            page.evaluate('leaveFixture()')
         else:
             assert original_snapshot==snapshot
     page.evaluate("""()=>{
       const f=FOES.find(f=>f.gid==='L1-r6'&&f.leads);
-      f.hp=0;f.dead=true;f.xpPaid=true;saveFoes();leaveTown();
+      f.hp=0;f.dead=true;f.xpPaid=true;saveFoes();leaveFixture();
     }""")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("async()=>{addMinutes(CUR,52*7*1440);await ADNDDungeon.enterSite(clanSite)}")
@@ -271,7 +283,7 @@ with sync_playwright() as pw:
     assert page.evaluate("FOES.find(f=>f.gid==='L1-r6'&&f.i===9).dead && FOES.filter(f=>f.gid.startsWith('L1-r5-v')&&f.hp===1).length===3")
     page.evaluate('closeWin()')
     print('PASS RD5.2 transfers, reinforcements, dungeon restock, Firestore reload and no automatic succession')
-    page.evaluate('leaveTown()')
+    page.evaluate('leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
       window.battleSite=await CampaignDungeons.create('Border War','war0','crypt',15,2);
@@ -289,7 +301,7 @@ with sync_playwright() as pw:
       closeWin();
       const census=()=>FOES.map(f=>[f.gid,f.i,f.hp,f.dead,f.fled]);
       window.peaceSnapshot=census();
-      saveFoes();leaveTown();
+      saveFoes();leaveFixture();
     }""")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
@@ -314,7 +326,7 @@ with sync_playwright() as pw:
         else if(f.gid===target.id){if(f.i){f.dead=true;f.hp=0;f.xpPaid=true;}}
         else f.surrendered=true;
       }
-      saveFoes();leaveTown();
+      saveFoes();leaveFixture();
     }""")
     for weeks in [52,0]:
         page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
@@ -338,11 +350,11 @@ with sync_playwright() as pw:
         }""")
         if weeks:
             first_record=record
-            page.evaluate('leaveTown()')
+            page.evaluate('leaveFixture()')
         else:
             assert first_record==record
     print('PASS RD6 four-PC border war, wounded garrison, GM reports and Firestore reload')
-    page.evaluate('leaveTown()')
+    page.evaluate('leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
       window.gmSite=await CampaignDungeons.create('GM Battle','war0','crypt',15,2);
@@ -375,7 +387,7 @@ with sync_playwright() as pw:
       if(grp(defend).faction.kind!=='bandit-brigand-footman')throw Error('Automatic capture');
       ensureLoot();
       if(LOOT.some(c=>c.id?.startsWith('body-'+defend)))throw Error('NPC loot');
-      leaveTown();
+      leaveFixture();
     }""")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
@@ -385,7 +397,7 @@ with sync_playwright() as pw:
       if(xpTotal(CUR)!==priorXp||LOOT.some(c=>c.id?.startsWith('body-L1-r3')))throw Error('NPC rewards');
       await DungeonPopulation.order('L1-r3','L1-r4',1);
       if(!ENC.groups.some(g=>g.id.startsWith('L1-r3-v')&&DungeonFactions.allied(g,grp('L1-r4'))))throw Error('Occupation failed');
-      leaveTown();
+      leaveFixture();
     }""")
     print('PASS RD6.1 GM access, 52 peaceful weeks, casualties, no XP or body loot, reload and occupation')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
@@ -398,7 +410,7 @@ with sync_playwright() as pw:
       window.legacy={players:[{uid:'u',rep:{[keyOf(4)]:6},sponsor:keyOf(4),until:null,
         mission:{type:'survey',deadline:6,seen:[1],id:'old'}}],pacts:[{a:keyOf(4),b:keyOf(3),kind:'truce',until:3}],history:[]};
       CampaignDungeons.active.renewal.L1.factions.diplomacy=structuredClone(legacy);
-      CampaignDungeons.savePolitics();leaveTown();
+      CampaignDungeons.savePolitics();leaveFixture();
     }""")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
@@ -430,7 +442,7 @@ with sync_playwright() as pw:
     page.click('#dg-grant')
     page.wait_for_function("document.getElementById('dg-grant')?.innerText==='Revoke passage'")
     assert page.evaluate("DungeonFactions.peaceful(grp('L1-r4'))&&!DungeonFactions.peaceful(grp('L1-r3'))")
-    page.evaluate('closeWin();leaveTown()')
+    page.evaluate('closeWin();leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
       addMinutes(CUR,52*7*1440);await ADNDDungeon.enterSite(treatySite);
@@ -447,7 +459,7 @@ with sync_playwright() as pw:
     page.once('dialog',lambda d:d.accept())
     page.evaluate("startCombat(grp(envoy().gid),envoy())")
     assert page.evaluate("!!CB&&!DungeonFactions.peaceful(grp(envoy().gid))")
-    page.evaluate('endCombat();leaveTown()')
+    page.evaluate('endCombat();leaveFixture()')
     print('PASS RD7.1 speaker, modifier, offer, passage, tribal alliance, breach and paused RD8 ledger across Firestore reload')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
@@ -509,7 +521,7 @@ with sync_playwright() as pw:
     mission('collect')
     page.wait_for_function("win.innerText.includes('Payment pending')",timeout=5000)
     assert before==page.evaluate('wealth()')
-    page.evaluate('SceneEconomy.run=realPay;closeWin();leaveTown()')
+    page.evaluate('SceneEconomy.run=realPay;closeWin();leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate('async()=>{await ADNDDungeon.enterSite(jobSite);greet()}')
     page.click('#sighting [data-do="parley"]')
@@ -519,7 +531,7 @@ with sync_playwright() as pw:
     after=page.evaluate('wealth()')
     print('RD8.1 payment',before,after)
     assert [a-b for a,b in zip(after,before)]==[13,10,10,10,10]
-    page.evaluate('closeWin();leaveTown()')
+    page.evaluate('closeWin();leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate('ADNDDungeon.enterSite(jobSite)')
     assert page.evaluate("job().status==='paid'&&DungeonMissions.journal().includes('Map delivered')&&!!CUR.dungeonReceipts['rd81:'+job().id]")
@@ -576,12 +588,12 @@ with sync_playwright() as pw:
     bargain('decline')
     page.wait_for_function("win.innerText.includes('declined')",timeout=5000)
     assert unchanged==page.evaluate('checkParty()')
-    page.evaluate('closeWin();leaveTown()')
+    page.evaluate('closeWin();leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate('ADNDDungeon.enterSite(jobSite)')
     assert page.evaluate("deals().length===2&&deals()[0].status==='settled'&&deals()[0].npc==='Orrin'&&deals()[1].status==='declined'")
     print('PASS RD9.1 four PCs, player request, denied GM control, GM terms, manual settlement, no sheet or mission changes, decline and Firestore reload')
-    page.evaluate('closeWin();leaveTown()')
+    page.evaluate('closeWin();leaveFixture()')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     assert page.evaluate("""async()=>{
       const id=await CampaignDungeons.create('Stonevault','grey-912','crypt',15,2);
@@ -591,6 +603,11 @@ with sync_playwright() as pw:
         M.ac===7&&M.hp==='1d4'&&hp>=1&&hp<=4&&M.attacks.length===1&&M.attacks[0].dmg==='1d3');
     }""")
     print('PASS PT1 Stonevault room 14, 14 Sumatran rats and four PCs')
+    assert page.evaluate("SC==='dungeon'&&!surfaceHere()&&leaveTown()===false")
+    page.get_by_role('button',name='Walk to exit',exact=True).click()
+    page.wait_for_function("!!surfaceHere()&&!dungeonStep&&SC==='dungeon'")
+    assert page.inner_text('#leave-btn')=='Climb out'
+    print('PASS PT7 Stonevault walk stops at the surface exit')
     # Exercise the Flee command on a generated map without advancing the
     # encounter. Capture its animation route and count expensive searches.
     flight=page.evaluate("""()=>{
@@ -657,7 +674,7 @@ with sync_playwright() as pw:
       rats[0].dead=true;rats[0].hp=0;
       rats[1].hp=1;
       window.ptMax=rats.map(f=>f.hpMax);
-      saveFoes();leaveTown();
+      saveFoes();leaveFixture();
     }""")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("ADNDDungeon.enterSite(ptSite)")
@@ -666,7 +683,7 @@ with sync_playwright() as pw:
       return rats[0].dead&&rats[0].hp===0&&rats[1].hp===1&&rats.every((f,i)=>f.hpMax===ptMax[i]);
     }""")
     print('PASS PT1 Stonevault persistence after casualty and wound')
-    page.evaluate("leaveTown()")
+    page.evaluate("leaveFixture()")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("""async()=>{
       window.dogSite=await CampaignDungeons.create('Gehenna','RD1-0','mega',50,10);
@@ -689,7 +706,15 @@ with sync_playwright() as pw:
     page.locator('[data-whelp] [data-power]').first.select_option('6')
     page.locator('[data-whelp] [data-use]').first.click()
     page.wait_for_function("!!dog().whelp.daily")
-    page.evaluate("closeWin();leaveTown()")
+    page.evaluate('''async()=>{
+      closeWin();
+      for(let level=7;level>1;level--){
+        const up=S.stairs.find(t=>t.to===level-1&&ordinaryStair(t));
+        if(!up)throw Error('Missing return stairs at '+LV);
+        await ADNDDungeon.takeStairs(up);
+      }
+      await leaveFixture();
+    }''')
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("descend()")
     assert page.evaluate('dog().M.canine&&dog().whelp.daily&&dog().M.move===300')

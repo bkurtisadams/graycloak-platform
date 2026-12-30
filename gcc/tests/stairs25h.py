@@ -56,7 +56,7 @@ async def run(p,site):
   await q.click('#use-stairs',timeout=4500)
   await q.wait_for_function("LV==='L1'||LV==='1st-floor'",timeout=7000)
   await snap()
-  assert await q.inner_text('#leave-btn') in ['Climb out','Leave the moathouse']
+  assert await q.inner_text('#leave-btn') in ['Walk to exit','Climb out','Leave the moathouse']
   if site=='dungeon':
    assert await q.evaluate('S.stairs.map(t=>ADNDDungeon.connected(t))')==[True,False,True]
    assert await q.evaluate("async()=>{const n=nowAbs();await takeStairs(S.stairs[1]);return LV==='L1'&&nowAbs()===n}")

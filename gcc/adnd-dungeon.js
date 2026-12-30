@@ -396,6 +396,29 @@
   }
 
   // ── entering, stairs, leaving ──
+  // Read inventory without splitting torch stacks, lighting anything or consuming oil.
+  function carriedLight(c){
+    const rows=(c?.items||[]).filter(r=>r&&!r.treasure&&Number(r.qty??1)>0&&!awayOf(c,r));
+    if(rows.some(r=>isTorchRow(r)&&(!r.st||r.st.burn>0)))return 'torch';
+    if(rows.some(isLanternRow))return rows.some(r=>isLanternRow(r)&&r.st?.fuel>0)||rows.some(isOilRow)?'lantern':'dry';
+    return '';
+  }
+  function lightNotice(inside=false){
+    if(!CUR?.items)return '';
+    const source=carriedLight(CUR);
+    const prefix=inside?'It is dark. ':'Dungeon lighting · ';
+    if(source==='torch'||source==='lantern'){
+      if(curWeapon().twoHand)return prefix+'Ready a one-handed weapon to use your '+source+'.';
+      return prefix+(inside?'Press 5 to light your '+source+'.':'You have a '+source+'. Press 5 after entering to light it.');
+    }
+    const other=party().find(a=>a.ch&&aHp(a)>0&&!a.stay&&!a.carried&&!a.fallen&&['torch','lantern'].includes(carriedLight(a.ch)));
+    const reason=source==='dry'?'Your lantern needs oil.':'You have no usable torch or lantern.';
+    const tip=other?'Transfer a light from '+aFirst(other)+' to the leader.':inside?'Check your party’s gear or use a light spell.':'The trader sells torches and lamp oil.';
+    return prefix+reason+' '+tip;
+  }
+  function darknessNotice(){
+    if(!torchLit&&!spellLights().length&&!infraSq()&&!allyInfra().length)toast(lightNotice(true));
+  }
   async function enterSite(id) {
     if (partyRecovering() || SC!=='hommlet') return false;
     const owner=CUR;
@@ -436,7 +459,7 @@
     }
     placeTreasure(); hud(); draw();
     warSigns(1);
-    if (!torchLit && !infraSq() && !allyInfra().length) toast('It is dark down here. Light a ' + lightName() + ' (5).');
+    darknessNotice();
     return true;
   }
   // before the game loads a character's saved place: rebuild their dungeon if that is where they are
@@ -485,7 +508,7 @@
     nar(td === 'known' ? 'You lower yourself into the trap door and slide down the chute to level ' + to + '.' : t.drop ? 'The floor gives way under you — a trap door! You drop down a chute to level ' + to + '.' : up ? 'You climb up to level ' + to + '.' : 'You go down to level ' + to + ' of the dungeon.');
     logl('Stairs to level ' + to + '.');
     warSigns(to);
-    if (!torchLit && !infraSq() && !allyInfra().length) toast('It is pitch dark down here. Light a ' + lightName() + ' (5).');
+    darknessNotice();
     hud(); draw();
     if (td === 'fell') await ADNDTraps.landed();
   }
@@ -505,5 +528,5 @@
     hud(); draw();
     return true;
   }
-  window.ADNDDungeon = { saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, spoils, placeTreasure, cfgOf, dropTo, groupsFor, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  window.ADNDDungeon = { lightNotice, saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, spoils, placeTreasure, cfgOf, dropTo, groupsFor, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();

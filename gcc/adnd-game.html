@@ -597,8 +597,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon-population.js?v=pt1"></script>
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd81"></script>
-<script src="adnd-campaign-dungeons.js?v=rd71"></script>
-<script src="adnd-dungeon.js?v=pt2"></script>
+<script src="adnd-campaign-dungeons.js?v=pt7"></script>
+<script src="adnd-dungeon.js?v=pt7"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -2325,6 +2325,11 @@ function nearbyStair(){
   return null;
 }
 function stairControls(){
+  if(SC==='dungeon'&&$('leave-btn')){
+    const button=$('leave-btn'),label=exitLabel();
+    if(button.textContent!==label)button.textContent=label;
+    button.disabled=!!(dungeonStep||path?.length||stairBusy||exitingDungeon);
+  }
   const btn=$('use-stairs');if(!btn)return;
   const next=nearbyStair();
   btn.style.display=next?'':'none';
@@ -2393,6 +2398,12 @@ function townLabel(p){
 function goToPlace(p){
   if(CB)return;
   if(p.contactId){closeWin();return GCCContacts.talk(p)}
+  if(SC==='dungeon'&&p.kind==='exit'){
+    if(!PLACES.includes(p)||dungeonStep||path?.length||stairBusy||exitingDungeon)return;
+    if(surfaceHere()===p)return toast('Choose Climb out to return to Hommlet.');
+    // Map clicks only walk. Leaving requires the explicit Climb out command.
+    return walkTo(p.x,p.y,()=>{if(surfaceHere())toast('At the surface exit. Choose Climb out to return to Hommlet.');});
+  }
   if(p.kind==='exit'){walkTo(p.id==='road'?p.x-1:p.x,p.id==='road'?p.y:p.y-.6,()=>leaveTown(p));return;}
   const b=placeRoom(p);
   if(SC==='hommlet'){
@@ -2470,7 +2481,9 @@ cv.addEventListener('click',e=>{
   if(party().length&&Math.hypot(tok.x-x,tok.y-y)<=Math.max(.5,14/(PX*cam.z))){setSel('pc');return;}
   {const c=lootAt(x,y);if(c){openLoot(c);return;}}
   const d=doorNear(x,y,.7);if(d&&Math.hypot(doorMid(d)[0]-tok.x,doorMid(d)[1]-tok.y)<1.8){toggleDoor(d);return;}
-  const ex=PLACES.find(p=>p.kind==='exit');if(ex&&Math.hypot(ex.x-x,ex.y-y)<2.5){goToPlace(ex);return;}
+  const ex=PLACES.filter(p=>p.kind==='exit'&&Math.hypot(p.x-x,p.y-y)<2.5)
+    .sort((a,b)=>Math.hypot(a.x-x,a.y-y)-Math.hypot(b.x-x,b.y-y))[0];
+  if(ex&&ex!==surfaceHere()){goToPlace(ex);return;}
   if(GUARD_PICK){GUARD_PICK=null;selBar();toast('Guard: click one of your own.');return;}
   if(SELID!=='pc'){const m=whoById(SELID);if(m&&m!==ME0&&okPos(m)&&aHp(m)>0&&!m.carried){sendTo(m,x,y);return;}}
   if(SC==='hommlet'&&townGoals().some(d=>d.p===traderBarn)&&Math.hypot(x-traderBarn.x,y-traderBarn.y)<2){goToPlace(traderBarn);return;}
@@ -2665,15 +2678,21 @@ function doSearch(m=null,area='all'){
   if(DungeonRest.here())DungeonRest.explore(10,'Search');
   else{const g=noticedBy('Search');if(g)startCombat(g,null,true);}
 }
+let exitingDungeon=false;
+function surfaceHere(){
+  if(SC!=='dungeon'||LV!=='L1')return null;
+  return PLACES.find(p=>p.kind==='exit'&&p.level===LV&&ci(tok.x)===ci(p.x)&&ci(tok.y)===ci(p.y));
+}
 function leaveOrLocate(){
   if(SC==='road'&&window.ADNDRoad)return ADNDRoad.leave();
+  const here=surfaceHere();if(here)return leaveTown(here);
   const ex=PLACES.find(p=>p.kind==='exit');if(ex)return goToPlace(ex);
   if(S.stairs.some(t=>ordinaryStair(t)&&stairUp(t)&&explored(t.x+t.w/2,t.y+t.h/2)))openWin('map','stairs-up');
   else toast('No stairs up discovered on this floor yet.');
 }
 function exitLabel(){
   if(SC==='road')return window.ROAD?.P?.done?'Leave this place':'Continue the journey';
-  if(SC==='dungeon')return PLACES.some(p=>p.kind==='exit')?'Climb out':'Find stairs up';
+  if(SC==='dungeon')return surfaceHere()?'Climb out':PLACES.some(p=>p.kind==='exit')?'Walk to exit':'Find stairs up';
   if(SC==='abbey')return PLACES.some(p=>p.kind==='exit')?'Leave the abbey':'Find stairs up';
   if(SC==='moathouse')return PLACES.some(p=>p.kind==='exit')?'Leave the moathouse':'Find stairs up';
   return 'Leave town by the road';
@@ -2683,10 +2702,18 @@ function leaveTown(p){
   if(partyRecovering()){recoveringWin();return;}
   if(inSettlement()){const why=handsWhy(CUR);if(why){if(window.leaveGearWin)leaveGearWin(p);else toast(why);return;}}
   if(SC==='moathouse'){toWorldMap('moathouse','You leave the moathouse by the overgrown track.');return;}
-  if(SC==='dungeon'){travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.');return;}
+  if(SC==='dungeon'){
+    if(CB||dungeonStep||path?.length||stairBusy||exitingDungeon)return false;
+    const here=surfaceHere();
+    if(!here||(p&&p!==here)){toast('Reach a surface exit before climbing out.');return false;}
+    exitingDungeon=true;
+    return travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.')
+      .finally(()=>{exitingDungeon=false;if($('leave-btn'))$('leave-btn').disabled=false;});
+  }
   if(SC==='abbey'){toWorldMap('abbey','You leave the abbey for the forest paths.');return;}
   if(!(isGM()&&window.ADNDDungeon)&&!(ADNDWhere.camp()&&ADNDParty.me())){toWorldMap(null,'You take the road out of Hommlet.');return;}
   winShell('The road east','Where are you headed?',
+    (window.ADNDDungeon?'<div id="dg-light" role="status" style="padding:8px 0;line-height:1.4">'+ESC(ADNDDungeon.lightNotice())+'</div>':'')+
     '<div id="campaign-dungeons"></div>'+
     (isGM()&&window.ADNDDungeon?'<div class="row"><span class="nm"><b>Random dungeon setup</b> <span style="font-size:12px;color:var(--gm,#c9a0e8)">GM</span><br><span style="font-size:13px;color:var(--tx3)">OSRIC GMG 2.7, seeded'+(ADNDDungeon.cfgOf(CUR)?' — yours is seed '+ESC(ADNDDungeon.cfgOf(CUR).seed):'')+'.</span><br><label style="font-size:13px;color:var(--tx3)">Seed <input id="dg-seed" value="'+ESC((ADNDDungeon.cfgOf(CUR)||{}).seed||Math.random().toString(36).slice(2,8))+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:2px 5px;font:inherit"></label> <label style="font-size:13px;color:var(--tx3)">Start <select id="dg-start" style="background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;font:inherit"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label></span><button class="buy" id="go-dg">Go</button></div>':'')+
     '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">The moathouse lies about two miles north-east; the old abbey some 60 miles east in the Gnarley.</span></span><button class="buy" id="go-map">Open</button></div>',
