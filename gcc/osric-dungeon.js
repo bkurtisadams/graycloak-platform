@@ -12,12 +12,44 @@
 // Foundry stand-ins below loaded first), adnd-bestiary.js.
 (function () {
   'use strict';
-  const T = window.OSRIC_DUNGEON, D = DMG_DUNGEON;
+
   const d = (n) => 1 + Math.floor(Math.random() * n);
   const dice = (f) => { const m = /^(\d+)d(\d+)([+-]\d+)?$/.exec(String(f).replace(/\s+/g, '')); if (!m) return Math.max(1, parseInt(f, 10) || 1); let t = 0; for (let i = 0; i < +m[1]; i++) t += d(+m[2]); return Math.max(1, t + (+m[3] || 0)); };
   const pick = (rows, r) => rows.find((x) => r >= x.range[0] && r <= x.range[1]) || rows[rows.length - 1];
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   const seedOf = (s) => { if (Number.isFinite(+s) && String(s).trim() !== '') return +s >>> 0; let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+
+  // The world map previews the same seeded targets without loading the
+  // Foundry shims, generator or stocking tables.
+  class DungeonPlan {
+    // RD1 uses a connected floor plan and the existing OSRIC stocking tables.
+    // Keep the original crawl below intact for unversioned expeditions.
+    static sizes = {
+      lair:    {name:'Monster lair',        depth:[1,1],  rooms:[3,8],   side:3},
+      crypt:   {name:'Crypt or barrow',     depth:[1,2],  rooms:[6,15],  side:4},
+      fort:    {name:'Ruined fortification',depth:[1,3],  rooms:[10,25], side:5},
+      caves:   {name:'Cave complex',        depth:[2,5],  rooms:[15,35], side:6},
+      ancient: {name:'Ancient dungeon',     depth:[4,10], rooms:[25,60], side:8},
+      mega:    {name:'Megadungeon',         depth:[10,10],rooms:[50,100],side:10}
+    };
+    static plan(seed, size, count, depth) {
+      if (!Object.hasOwn(this.sizes,size)) throw Error('Unknown dungeon size');
+      const p = this.sizes[size], random = mulberry32(seedOf(JSON.stringify([seed,size,'rd1'])));
+      function choose(value, [min,max]) {
+        if (value == null || value === '') return min + Math.floor(random() * (max-min+1));
+        if (!Number.isInteger(+value) || +value < min || +value > max) throw Error('Dungeon setting outside preset range');
+        return +value;
+      }
+      const levels = choose(depth,p.depth);
+      return {version:1, size, feet:p.side*70, targets:Array.from({length:levels},()=>choose(count,p.rooms))};
+    }
+
+  }
+  if(typeof document!=='undefined' && document.currentScript?.hasAttribute?.('data-plan-only')){
+    window.OSRICDungeon= DungeonPlan;
+    return;
+  }
+  const T = window.OSRIC_DUNGEON, D = DMG_DUNGEON;
 
   // Names on the dungeon tables that the bestiary files differently.
   const ALIAS = {
@@ -115,27 +147,8 @@
     _addLog(text, cls) { this.logLines.push({ text: String(text), cls: cls || '', level: this._currentLevel }); }
     _updateLevelDisplay() {} _updateUndoButtons() {} render() {}
 
-    // RD1 uses a connected floor plan and the existing OSRIC stocking tables.
-    // Keep the original crawl below intact for unversioned expeditions.
-    static sizes = {
-      lair:    {name:'Monster lair',        depth:[1,1],  rooms:[3,8],   side:3},
-      crypt:   {name:'Crypt or barrow',     depth:[1,2],  rooms:[6,15],  side:4},
-      fort:    {name:'Ruined fortification',depth:[1,3],  rooms:[10,25], side:5},
-      caves:   {name:'Cave complex',        depth:[2,5],  rooms:[15,35], side:6},
-      ancient: {name:'Ancient dungeon',     depth:[4,10], rooms:[25,60], side:8},
-      mega:    {name:'Megadungeon',         depth:[10,10],rooms:[50,100],side:10}
-    };
-    static plan(seed, size, count, depth) {
-      if (!Object.hasOwn(this.sizes,size)) throw Error('Unknown dungeon size');
-      const p = this.sizes[size], random = mulberry32(seedOf(JSON.stringify([seed,size,'rd1'])));
-      function choose(value, [min,max]) {
-        if (value == null || value === '') return min + Math.floor(random() * (max-min+1));
-        if (!Number.isInteger(+value) || +value < min || +value > max) throw Error('Dungeon setting outside preset range');
-        return +value;
-      }
-      const levels = choose(depth,p.depth);
-      return {version:1, size, feet:p.side*70, targets:Array.from({length:levels},()=>choose(count,p.rooms))};
-    }
+    static sizes = DungeonPlan.sizes;
+    static plan(...args) { return DungeonPlan.plan(...args); }
 
     async generatePlanned(level, seed, plan) {
       const data = this._levels, prev = Math.random, previousLevel = this._currentLevel;

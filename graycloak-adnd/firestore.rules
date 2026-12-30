@@ -617,10 +617,17 @@ service cloud.firestore {
             && c.Q >= -706 && c.Q <= 756 && c.R >= -900 && c.R <= 900
             && inCell(c);
         }
+        function validEntranceDetails(v) {
+          return v is map && v.keys().hasOnly(['label','kind','notes'])
+            && v.label is string && v.label.size() <= 60
+            && v.notes is string && v.notes.size() <= 1000
+            && v.kind in ['dungeon','cave','ruin','mine','tomb','tower'];
+        }
         function validPlacement(rev) {
           let d = request.resource.data;
           return site.matches('site-.+')
-            && d.keys().hasOnly(['version','revision','cell','updatedAt','updatedBy'])
+            && d.keys().hasOnly(['version','revision','cell','updatedAt','updatedBy','details'])
+            && (!('details' in d) || validEntranceDetails(d.details))
             && d.version == 1 && d.revision is int && d.revision == rev
             && d.updatedAt == request.time && d.updatedBy == request.auth.uid
             && ((rev > 1 && d.cell == null) || validCell(d.cell))

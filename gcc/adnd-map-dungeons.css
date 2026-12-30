@@ -1,0 +1,40 @@
+#md-editor,#md-pick {
+  background:#251c14;color:#f0e4cd;border:1px solid #947139;border-radius:10px;
+  font:17px/1.35 Alegreya,Georgia,serif;box-shadow:0 14px 42px #10090388;
+}
+#md-editor {padding:0;width:min(510px,94vw);max-height:90dvh;margin:auto;overflow:auto}
+#md-editor::backdrop {background:#100b0566}
+#md-editor header,#md-editor section,#md-editor .md-actions,#md-editor #md-location {
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap
+}
+#md-editor header,#md-editor section {justify-content:space-between;border-bottom:1px solid #60492c;padding:12px 0}
+#md-editor header {position:sticky;top:0;background:#312419;padding:12px 18px;z-index:1}
+#md-editor h2 {font:small-caps bold 23px Georgia,serif;margin:0}
+#md-editor main {padding:16px 20px 20px}
+#md-editor p {margin:0 0 12px}
+#md-editor small,#md-editor summary {display:block;color:#dac399;font-size:15px}
+#md-editor summary {cursor:pointer;text-decoration:underline}
+#md-editor section div {flex:1;min-width:130px;overflow-wrap:anywhere}
+#md-editor button,#md-pick button,.hex-ctx-menu .md-context {
+  background:#392a1c;color:#f6dfad;border:1px solid #937045;border-radius:5px;
+  padding:7px 12px;font:inherit;cursor:pointer
+}
+.hex-ctx-menu .md-context {display:block;width:100%;text-align:left}
+#md-editor button:hover,#md-pick button:hover {background:#664822}
+#md-editor button.md-main {color:#21160a;background:#e2ae4e;font-weight:bold}
+#md-editor #md-close {border:0;font-size:26px;padding:0 7px}
+#md-editor #md-clear {color:#ffb69c;margin-left:auto}
+#md-editor fieldset {margin:0;padding:0;border:0;display:grid;gap:13px;min-width:0}
+#md-editor input,#md-editor textarea,#md-editor select {
+  display:block;width:100%;box-sizing:border-box;margin-top:3px;padding:7px 9px;
+  background:#19130d;color:#f1e7d5;border:1px solid #83633e;border-radius:5px;font:inherit
+}
+#md-editor input::placeholder {color:#c7b594}
+#md-editor .md-pair {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#md-editor label {min-width:0}
+#md-editor #md-location {color:#f4d489;border-bottom:1px solid #60492c;padding-bottom:12px}
+#md-editor #md-error:not(:empty) {margin-top:12px;color:#ffc196}
+#md-editor #md-notice {color:#b7d693;margin-top:10px}
+#md-pick {position:fixed;left:50%;transform:translateX(-50%);top:18%;padding:10px 16px;z-index:10020;width:max-content;max-width:85vw}
+#md-pick button {margin-left:10px}
+body.gh-gm #md-owner,#md-owner[hidden],.local-renderer #md-owner {display:none!important}

@@ -706,6 +706,7 @@
   </div>
   <div class="sep"></div>
   <button class="tb-btn" id="btn-view-menu" data-label="View menu" title="What the map shows: hex IDs, coordinates, grid, terrain key, area names" aria-haspopup="true" aria-expanded="false">View ▾</button>
+  <button class="tb-btn" id="md-owner" hidden>Dungeons</button>
   <button class="tb-btn tb-gm" id="btn-hex-edit" hidden data-label="Map Editor" title="Open the Map Editor (30-mile hexes, or subhexes when zoomed in)">✎ Edit map</button>
   <button class="tb-btn tb-gm" id="btn-gm-menu" data-hideable="true" data-label="GM menu" title="GM tools: voyage, finance, trade, move the party, fog of war, reference scan, scanners" aria-haspopup="true" aria-expanded="false">GM ▾</button>
   <!-- v1.25.0: everything below opens from the View and GM menus (or a key); the buttons stay for their wiring but are not shown -->
@@ -2831,6 +2832,7 @@ function buildSubhexLayer(){
     dot.appendChild(title); featG.appendChild(dot);
     if(mark.known && !mark.sceneOnly) names.push([sp.x,sp.y,mark.label,Q,R0]);
   }
+  window.MapDungeons?.paint(featG,R,bbox);
   for (const [x,y,name,q,r] of names) {
     const key = siteAtCell(q,r) ? q+','+r : null;
     if (key) {
@@ -3977,6 +3979,7 @@ function gmMenuItems(){
   const on = id => document.getElementById(id)?.classList.contains('active');
   return [
     ['h', 'Campaign tools'],
+    ['campaign-dungeons','Campaign dungeons',false,'3 mi',true],
     ['btn-voyage', 'Voyage Simulator', false, '', true],
     ['btn-finance', 'Campaign Finance', false, '', true],
     ['btn-trade', 'Merchant Trade', false, '', true],
@@ -4105,6 +4108,7 @@ function closeGmMenu(){
   document.getElementById('btn-gm-menu')?.setAttribute('aria-expanded', 'false');
 }
 function gmMenuAction(id){
+  if(id==='campaign-dungeons')return MapDungeons.open();
   if(id==='map-knowledge') return GHKnowledge.open();
   if(id==='geo-review') return GCCGeography.open();
   if (id === 'fog-preview'){
@@ -7579,6 +7583,7 @@ function showHexContextMenu(x, y, col, row){
   item.textContent = 'Zoom in to subhexes';
   item.addEventListener('click', () => { closeHexContextMenu(); openSubhexAt(col, row); });
   menu.appendChild(item);
+  if(subhexShown)MapDungeons.contextMenu(menu,x,y);
   document.body.appendChild(menu);
   // Clamp to viewport so a click near the edge doesn't push the menu off.
   const r = menu.getBoundingClientRect();
@@ -7664,7 +7669,7 @@ function wireEvents(){
       }
       return;
     }
-    if (mapPlayFree() && !journeyBusy() && onPartyDot(e)){ e.preventDefault(); state.didDrag = false; rulerStart(e); return; }
+    if (!window.MapDungeons?.choosing && mapPlayFree() && !journeyBusy() && onPartyDot(e)){ e.preventDefault(); state.didDrag = false; rulerStart(e); return; }
     state.dragging=true;
     state.didDrag=false;
     state.dragStartX=e.clientX; state.dragStartY=e.clientY;
@@ -7719,6 +7724,7 @@ function wireEvents(){
   wrap.addEventListener('click',e=>{
     if(state.didDrag||state.imgAlignMode) return;
     if(document.body.classList.contains('he-editing')) return;
+    if(MapDungeons.pick(e))return;
     // v1.26.0: one rule at every zoom — the party opens the party card, anywhere else a destination card.
     if (mapPlayFree() && !(state.journey && state.journey.status === 'planning')){
       if (journeyBusy()){
@@ -8291,7 +8297,7 @@ function wireEvents(){
         && e.changedTouches.length === 1){
       if (!document.body.classList.contains('he-editing')){
         const t = e.changedTouches[0];
-        if (mapPlayFree() && activateMapPlace(t)){
+        if (MapDungeons.pick(t) || (mapPlayFree() && activateMapPlace(t))){
           if (e.cancelable) e.preventDefault();
         } else {
           const m = screenToMap(t.clientX, t.clientY);
@@ -8754,7 +8760,11 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 </script>
 <script src="adnd-class-data.js?v=1100108"></script>
 <script src="adnd-party.js?v=192200"></script>
-<script src="adnd-dungeon-entrances.js?v=pt91"></script>
+<script src="adnd-dungeon-entrances.js?v=pt92"></script>
+<script src="osric-dungeon.js?v=pt92" data-plan-only></script>
+<script src="adnd-campaign-dungeons.js?v=pt91"></script>
+<link rel="stylesheet" href="adnd-map-dungeons.css?v=pt92">
+<script src="adnd-map-dungeons.js?v=pt92"></script>
 <script src="adnd-party-hud.js?v=194400"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-retinue.js?v=1100106"></script>

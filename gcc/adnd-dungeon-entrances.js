@@ -17,8 +17,15 @@ window.DungeonEntrances=(()=>{
     }
     throw Error('Entrance outside the Greyhawk map.');
   }
-  function record(site,rev,location){
-    return {site,revision:rev,cell:location};
+  function details(value){
+    if(value===undefined)return {};
+    const {label,kind,notes}=value||{};
+    if(typeof label!=='string'||label.length>60||typeof notes!=='string'||notes.length>1000||
+      !['dungeon','cave','ruin','mine','tomb','tower'].includes(kind))throw Error('Invalid entrance details.');
+    return {details:{label:label.trim(),kind,notes:notes.trim()}};
+  }
+  function record(site,rev,location,info){
+    return {site,revision:rev,cell:location,...details(info)};
   }
   function read(doc){
     if(!doc.exists)return record(doc.id,0,null);
@@ -26,7 +33,7 @@ window.DungeonEntrances=(()=>{
     if(d.version!==1||!Number.isSafeInteger(d.revision)||d.revision<1)throw Error('Unsupported entrance record.');
     const c=d.cell===null?null:cell(d.cell);
     if(c&&(c.col!==d.cell.col||c.row!==d.cell.row))throw Error('Inconsistent entrance coordinates.');
-    return record(doc.id,d.revision,c);
+    return record(doc.id,d.revision,c,d.details);
   }
   async function context(){
     const campaign=ADNDWhere.camp(),uid=ADNDParty.me();
@@ -46,17 +53,17 @@ window.DungeonEntrances=(()=>{
     const {entries}=await context();
     return (await entries.get({source:'server'})).docs.map(read);
   }
-  function write(tx,ref,uid,location,revision){
+  function write(tx,ref,uid,location,revision,info){
     if(ADNDParty.me()!==uid||ADNDWhere.camp()!==ref.parent.parent.id)throw Error('Campaign account changed.');
-    tx.set(ref,{version:1,revision,cell:location,updatedBy:uid,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
-    return record(ref.id,revision,location);
+    tx.set(ref,{version:1,revision,cell:location,...details(info),updatedBy:uid,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    return record(ref.id,revision,location,info);
   }
   // Called inside the transaction that creates the named dungeon.
   function createIn(tx,siteRef,uid,point){
     const ref=siteRef.parent.parent.collection('dungeonEntrances').doc(siteRef.id);
-    return write(tx,ref,uid,cell(point),1);
+    return write(tx,ref,uid,cell(point),1,point.details);
   }
-  async function change(site,location,expected){
+  async function change(site,location,expected,info){
     const {db,uid,sites,entries}=await context();
     const ref=entries.doc(validSite(site));
     return db.runTransaction(async tx=>{
@@ -64,10 +71,10 @@ window.DungeonEntrances=(()=>{
       const old=read(await tx.get(ref));
       if(old.revision!==expected)throw Error('Entrance changed. Refresh before editing.');
       if(location===null&&!old.cell)return old;
-      return write(tx,ref,uid,location,expected+1);
+      return write(tx,ref,uid,location,expected+1,info===undefined?old.details:info);
     });
   }
   return {cell,get,list,createIn,
-    place:(site,point,expected=0)=>change(site,cell(point),expected),
+    place:(site,point,expected=0)=>change(site,cell(point),expected,point.details),
     clear:(site,expected)=>change(site,null,expected)};
 })();

@@ -1,0 +1,242 @@
+// GM tools for the Greyhawk subhex map. Deliberately separate from travel.
+window.MapDungeons=(()=>{
+  'use strict';
+  const E=DungeonEntrances, D=OSRICDungeon;
+  const kinds={dungeon:'Dungeon',cave:'Cave',mine:'Mine',ruin:'Ruins',tomb:'Tomb',tower:'Tower'};
+  const dlg=document.createElement('dialog'),hint=document.createElement('div');
+  dlg.id='md-editor';dlg.setAttribute('aria-labelledby','md-title');
+  hint.id='md-pick';hint.hidden=true;
+  hint.innerHTML='Select a 3-mile hex for the entrance <button>Cancel</button>';
+  document.body.append(dlg,hint);
+  const el=id=>dlg.querySelector('#md-'+id);
+  const same=(a,b)=>a&&b&&a.Q===b.Q&&a.R===b.R;
+  const where=c=>c?hexIdStr(c.col,c.row)+' · subhex '+c.Q+', '+c.R:'Unplaced';
+  const preview=()=>window.GCCFog?.isPreview?.()||window.GHKnowledge?.preview;
+  const at=(x,y)=>{const m=screenToMap(x,y);return E.cell(GCCSubhexData.svgToAxial(m.x,m.y));};
+  const error=e=>e.code==='permission-denied'?'Access denied. Check campaign permissions and the PT9.2 Firestore rules.':e.message;
+  let rows=[],owner=null,selected=null,picking=null,busy=false,epoch=0;
+  const valid=()=>owner&&owner===ADNDParty.me()&&!preview();
+  const shortcut=document.getElementById('md-owner');
+  shortcut.onclick=()=>open();
+  function reset(){
+    shortcut.hidden=true;
+    epoch++;owner=null;rows=[];selected=null;picking=null;busy=false;
+    hint.hidden=true;dlg.close();dlg.replaceChildren();
+    document.querySelectorAll('.md-pin').forEach(p=>p.remove());
+  }
+  // The map toolbar identifies platform GMs only. Verify campaign owners
+  // separately without granting them the rest of the GM menu.
+  async function sync(){
+    reset();
+    const uid=ADNDParty.me(),camp=ADNDWhere.camp(),request=epoch;
+    if(!uid||!camp)return;
+    try{
+      if(!await ADNDParty.ready()||!await ADNDParty.isCampaignGM(camp))return;
+      if(request!==epoch||uid!==ADNDParty.me())return;
+      shortcut.hidden=false;
+      const entries=await E.list();
+      if(request!==epoch||uid!==ADNDParty.me())return;
+      owner=uid;
+      rows=entries.map(entry=>({entry,data:{name:'Dungeon entrance'}}));
+      if(subhexShown)scheduleSubhexLayer();
+    }catch{ /* Opening the editor shows the server error and allows retry. */ }
+  }
+  GCCAuth.onAuthChange(sync);
+  function frame(title,body){
+    dlg.innerHTML='<header><h2 id="md-title"></h2><button aria-label="Close" id="md-close">×</button></header>'+
+      '<main>'+body+'<div id="md-error" role="alert"></div></main>';
+    el('title').textContent=title;
+    el('close').onclick=()=>dlg.close();
+    if(!dlg.open)dlg.showModal();
+    dlg.scrollTop=0;
+  }
+  dlg.oncancel=e=>{if(busy)e.preventDefault();};
+  dlg.onkeydown=e=>e.stopPropagation();
+  async function open(point=null,message=''){
+    if(busy)return;
+    if(preview()||state.imgAlignMode||document.body.classList.contains('he-editing'))
+      return showToast('Close player preview and map editing tools first.');
+    if(!ADNDWhere.camp())return showToast('Open the map from a campaign first.');
+    if(!subhexShown)GHMapHost.setScale('local');
+    picking=null;hint.hidden=true;
+    const request=++epoch;
+    selected=point;
+    frame('Campaign dungeons','Loading campaign…');
+    try{
+      const {sites,uid}=await CampaignDungeons.context();
+      const [snap,records]=await Promise.all([sites.orderBy('name').get({source:'server'}),E.list()]);
+      if(request!==epoch||uid!==ADNDParty.me())return;
+      owner=uid;
+      const entries=new Map(records.map(r=>[r.site,r]));
+      rows=snap.docs.map(doc=>({id:doc.id,data:doc.data(),entry:entries.get(doc.id)||{revision:0,cell:null}}));
+      scheduleSubhexLayer();
+      if(dlg.open)list(message);
+    }catch(e){
+      if(request!==epoch)return;
+      rows=[];owner=null;scheduleSubhexLayer();
+      if(dlg.open)el('error').textContent=error(e);
+    }
+  }
+  function list(message=''){
+    frame('Campaign dungeons','<p id="md-spot"></p><div class="md-actions"><button class="md-main" id="md-new">+ New dungeon</button>'+
+      '<button id="md-refresh">Refresh</button></div><p id="md-notice" role="status"></p><div id="md-list"></div>');
+    el('spot').textContent=selected?'Selected · '+where(selected):'Choose a dungeon or create one, then select its entrance on the map.';
+    el('notice').textContent=message;
+    el('refresh').onclick=()=>open(selected);
+    el('new').onclick=()=>form(null,selected);
+    if(!rows.length)el('list').textContent='No campaign dungeons yet.';
+    const here=r=>!!same(r.entry.cell,selected);
+    for(const row of [...rows].sort((a,b)=>Number(here(b))-Number(here(a)))){
+      const {data,entry}=row;
+      const line=document.createElement('section');
+      line.innerHTML='<div><strong></strong><small></small></div><button></button>';
+      line.querySelector('strong').textContent=entry.details?.label||data.name;
+      line.querySelector('small').textContent=(here(row)?'Here · ':'')+where(entry.cell)+' · '+data.depth+' level'+(data.depth===1?'':'s');
+      const btn=line.querySelector('button');
+      btn.textContent=entry.cell?'Edit':'Place';
+      btn.onclick=()=>form(row,entry.cell||selected);
+      el('list').append(line);
+    }
+  }
+  function choose(done){
+    if(!valid())return reset();
+    if(!subhexShown)GHMapHost.setScale('local');
+    dlg.close();hint.hidden=false;picking=done;
+  }
+  function finish(point){
+    if(!picking)return;
+    const done=picking;picking=null;hint.hidden=true;
+    if(!valid())return reset();
+    done(point);dlg.showModal();
+  }
+  hint.querySelector('button').onclick=()=>finish(null);
+  document.addEventListener('keydown',e=>{
+    if(picking&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();finish(null);}
+  },true);
+  function pick(e){
+    if(!picking)return false;
+    if(!subhexShown){GHMapHost.setScale('local');showToast('Select a 3-mile hex.');return true;}
+    try{finish(at(e.clientX,e.clientY));}catch(err){showToast(err.message);}
+    return true;
+  }
+  function contextMenu(menu,x,y){
+    if(picking||preview()||!ADNDWhere.camp())return;
+    let point;
+    try{point=at(x,y);}catch{return;}
+    const add=()=>{
+      const btn=document.createElement('button');
+      btn.className='hex-ctx-item md-context';
+      btn.textContent='Campaign dungeons here';
+      btn.onclick=()=>{closeHexContextMenu();open(point);};
+      menu.append(btn);
+      if(menu.isConnected)menu.style.top=Math.max(2,Math.min(y,innerHeight-menu.offsetHeight-4))+'px';
+    };
+    if(document.body.classList.contains('gh-gm')||valid())add();
+    else if(ADNDParty.me())ADNDParty.ready().then(ok=>ok&&ADNDParty.isCampaignGM(ADNDWhere.camp()))
+      .then(ok=>{if(ok&&menu.isConnected)add();}).catch(()=>{});
+  }
+  function form(row,point){
+    const entry=row?.entry,info=entry?.details;
+    const create=!row;
+    frame(create?'New campaign dungeon':'Edit entrance',
+      '<form id="md-form"><fieldset><div id="md-location"><strong></strong><div class="md-actions">'+
+      '<button type="button" id="md-choose">Choose on map</button><button type="button" id="md-here">Use selected hex</button></div></div>'+
+      (create?'<label>Dungeon name<input id="md-name" required maxlength="60" pattern=".*\\S.*" placeholder="The Old Burial Grounds"></label>'+
+      '<label>Dungeon size<select id="md-size"></select></label><div class="md-pair">'+
+      '<label>Levels<input id="md-depth" type="number"></label><label>Rooms per level<input id="md-rooms" type="number"></label></div>'+
+      '<small id="md-plan"></small><details><summary>Generation seed</summary><label>Seed<input id="md-seed" required maxlength="64" pattern="[a-zA-Z0-9_\\-]+"></label></details>':
+      '<p id="md-recipe"></p><label>Entrance label<input id="md-label" maxlength="60"></label>')+
+      '<label>Entrance type<select id="md-kind"></select></label><label>GM notes<textarea id="md-notes" maxlength="1000" rows="3"></textarea></label>'+
+      '<div class="md-actions"><button class="md-main" id="md-save"></button><button type="button" id="md-back">Back</button>'+
+      (entry?.cell?'<button type="button" id="md-clear">Remove entrance</button>':'')+'</div></fieldset></form>');
+    const f=el('form');
+    const location=c=>{
+      if(c)point=c;
+      el('location').querySelector('strong').textContent=where(point);
+      el('here').hidden=!selected||!!same(selected,point);
+      el('save').textContent=!point?'Choose location':create?'Create & place':entry.cell&&!same(entry.cell,point)?'Move & save':'Save entrance';
+    };
+    location(point);
+    el('choose').onclick=()=>choose(location);
+    el('here').onclick=()=>location(selected);
+    el('back').onclick=()=>list();
+    for(const [k,v] of Object.entries(kinds))el('kind').add(new Option(v,k));
+    el('kind').value=info?.kind||'dungeon';
+    el('notes').value=info?.notes||'';
+    if(create){
+      for(const [k,v] of Object.entries(D.sizes))el('size').add(new Option(v.name,k));
+      el('size').value='caves';
+      el('seed').value=crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
+      const update=()=>{
+        try{
+          const p=D.plan(el('seed').value,el('size').value,el('rooms').value,el('depth').value);
+          el('plan').textContent='Room targets by level · '+p.targets.join(' / ')+' · Leave blank to roll within range.';
+        }catch{el('plan').textContent='Choose values within the preset ranges.';}
+      };
+      el('size').onchange=()=>{
+        for(const key of ['depth','rooms']){
+          const input=el(key),[low,high]=D.sizes[el('size').value][key];
+          input.min=low;input.max=high;input.placeholder=low+'–'+high;
+          input.value=low===high?low:'';input.readOnly=low===high;
+        }
+        update();
+      };
+      el('size').onchange();f.oninput=update;el('name').focus();
+    }else{
+      const d=row.data;
+      el('recipe').textContent=[d.name,D.sizes[d.size]?.name,d.depth+' levels',d.rooms?d.rooms+' rooms per level':'Rolled rooms','Seed '+d.seed].join(' · ');
+      el('label').value=info?.label||'';el('label').placeholder=d.name;
+    }
+    async function save(remove){
+      if(busy)return;
+      if(!valid())return reset();
+      if(!point&&!remove)return choose(location);
+      const data={...point,details:{label:el('label')?.value||'',kind:el('kind').value,notes:el('notes').value}};
+      const request=epoch;
+      busy=true;f.querySelector('fieldset').disabled=true;el('close').disabled=true;
+      el('error').textContent='Saving…';
+      try{
+        if(remove)await E.clear(row.id,entry.revision);
+        else if(create)await CampaignDungeons.create(el('name').value,el('seed').value.trim(),el('size').value,el('rooms').value,el('depth').value,data);
+        else await E.place(row.id,data,entry.revision);
+      }catch(e){
+        if(request===epoch)el('error').textContent=error(e);
+        return;
+      }finally{
+        if(request===epoch){busy=false;f.querySelector('fieldset').disabled=false;el('close').disabled=false;}
+      }
+      if(request===epoch)open(remove?null:point,remove?'Entrance removed. Dungeon and floors retained.':'Entrance saved.');
+    }
+    f.onsubmit=e=>{e.preventDefault();save(false);};
+    if(el('clear'))el('clear').onclick=()=>{
+      if(confirm('Remove the entrance to '+row.data.name+'? The dungeon, notes and saved floors will remain.'))save(true);
+    };
+  }
+  function paint(group,r,box){
+    if(!valid())return;
+    const seen=new Set();
+    for(const {entry,data} of rows){
+      const c=entry.cell;if(!c)continue;
+      const xy=GCCSubhexData.subhexSvgCenter(c.Q,c.R);
+      if(xy.x<box.minX||xy.x>box.maxX||xy.y<box.minY||xy.y>box.maxY)continue;
+      const key=c.Q+','+c.R;
+      if(seen.has(key))continue;
+      seen.add(key);
+      const p=mapToStage(xy.x,xy.y);
+      const pin=document.createElementNS(group.namespaceURI,'g');
+      pin.setAttribute('class','md-pin');
+      pin.setAttribute('transform','translate('+p.x+' '+p.y+') scale('+(r*.075)+')');
+      pin.innerHTML='<title></title><circle r="9" fill="#392715" stroke="#ffe495"/><path fill="#ffdb87" d="M-5 5V0a5 5 0 0 1 10 0v5H2V0a2 2 0 0 0-4 0v5Z"/>';
+      const kind=entry.details?.kind||'dungeon';
+      const glyph={cave:'M-7 4L-3 -4L2 -6L7 4H3L1 -1H-1L-3 4Z',
+        mine:'M-6 -5H6V-3H5V6H3V-3H-3V6H-5V-3H-6Z',
+        tower:'M-5 -6H-3V-4H-1V-6H1V-4H3V-6H5V-2H4V5H1V2H-1V5H-4V-2H-5Z',
+        ruin:'M-6 5V-4H-3V-1H0V2H2V-5H6V5Z',
+        tomb:'M-6 5V3H-4V-2A4 4 0 0 1 4 -2V3H6V5Z'}[kind];
+      if(glyph)pin.querySelector('path').setAttribute('d',glyph);
+      pin.querySelector('title').textContent=entry.details?.label||data.name;
+      group.append(pin);
+    }
+  }
+  return {open,contextMenu,pick,paint,sync,get choosing(){return !!picking;}};
+})();
