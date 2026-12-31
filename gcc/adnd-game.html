@@ -600,6 +600,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-wilderness.js?v=pt1"></script>
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
+<script src="gcc-march.js?v=pt973"></script>
 <script src="adnd-combat-save.js?v=pt11"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
@@ -5462,7 +5463,10 @@ function restDays(n,slept=()=>true){
   if(!CUR||curHp()<=0||CB||!Number.isInteger(n)||n<1)return 0;
   const before=curHp(),cp=conProf(),ca=isWarrior()?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment;
   const r=healing(before,+CUR.hpMax||before,+CUR.restStreak||0,ca,n);
-  addMinutes(CUR,n*1440);CUR.restStreak=r.streak;CUR.hpCurrent=r.hp;
+  const from=nowAbs(),travellers=[String(CUR._id),...party().filter(m=>m.personalPC&&!m.fallen).map(m=>m.id)];
+  addMinutes(CUR,n*1440);
+  GHMarch.rest(from,from+n*1440,travellers,travellers.filter(id=>slept(id===String(CUR._id)?CUR:party().find(m=>m.id===id)?.ch)));
+  CUR.restStreak=r.streak;CUR.hpCurrent=r.hp;
   restAllies(n);restSpells(slept);return r.hp-before;
 }
 

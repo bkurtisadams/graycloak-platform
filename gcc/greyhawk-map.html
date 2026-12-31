@@ -1103,6 +1103,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-travel-storage.js?v=194200"></script>
 <script src="gcc-flight.js?v=192600"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
+<script src="gcc-march.js?v=pt973"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -1128,7 +1129,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-weather.js?v=62f0aaa1"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
-<script src="gcc-camp.js?v=pt972"></script>
+<script src="gcc-camp.js?v=pt973"></script>
 <script src="gcc-climate.js?v=193800"></script>
 <script src="gcc-wilderness-travel.js?v=pt972"></script>
 <style>
@@ -2898,8 +2899,8 @@ function travelPref(key){
 function saveTravelPref(key,value){
   try { localStorage.setItem(ADNDWhere.scoped(key),value?'1':'0'); } catch(e){}
 }
-function walkingRoute(p,to,via,move,preferRoads){
-  const T=subhexTravel(), opts={move,preferRoads};
+function walkingRoute(p,to,via,move,preferRoads,pace=1){
+  const T=subhexTravel(), opts={move,preferRoads,pace:GHMarch.valid(pace)};
   return via?.length ? T.routeVia(p,via,to,{...opts,maxNodesFor:legNodes}) :
     T.route(p,to,{...opts,maxNodes:footNodes(p,to)});
 }
@@ -3045,7 +3046,7 @@ function shareWalk(sd){
   const forecast=marchPlan(rt);
   sd.share({to:o.col+','+o.row,toName:subDestName(Q,R,rt.cells.at(-1).t),
     miles:rt.miles, days:forecast.camps.length+1, byRoad:rt.cells.every(c=>c.road),
-    walk:{Q,R,via,preferRoads,continuous,autoCamp:forecast.autoCamp},
+    walk:{Q,R,via,preferRoads,continuous,autoCamp:forecast.autoCamp,pace:rt.pace},
     line:rt.cells.map(c=>c.Q+','+c.R).join(' ')});
 }
 // A drawn name can extend across several cells and sit beneath the hex grid.
@@ -3076,7 +3077,7 @@ function openDestAt(cx, cy, more, exact){
     const via = extend ? (extend.via || []).concat([{ Q: extend.Q, R: extend.R }]) : [];
     const preferRoads=extend?.preferRoads ?? travelPref('gh-roads');
     const continuous=extend?.continuous ?? keepMarching();
-    const rt=walkingRoute(p,c,via,partyMoveRate(),preferRoads);
+    const rt=walkingRoute(p,c,via,partyMoveRate(),preferRoads,extend?.rt?.pace??GHMarch.current());
     if (!rt || rt.cells.length < 2){
       const cell = T.cell(c.Q,c.R);
       if(activePcId()&&cell?.t&&window.GHTravel?.card()?.flight?.some(r=>r.fly>0)){
@@ -3143,6 +3144,10 @@ function renderPartyCard(card){
     + `<div>${rcEsc(place)}${ground ? ' · ' + rcEsc(String(ground).toLowerCase()) : ''}</div>`
     + siteFacts(p) + (window.MapDungeons?.facts(p,true)||'') + (window.GHKnowledge?.facts(p)||"")
     + (when ? `<div>${rcEsc(when)}</div>` : '') + `<div class="rc-sub">${rcEsc(status)}</div>`;
+  if(activePcId()){
+    h+='<div class="rc-sub">'+rcEsc(GHMarch.status())+'</div>';
+    if(GHMarch.canResolve())h+='<button data-rc="resolve-march">GM · Record exhaustion ruling</button>';
+  }
   const companions=ADNDWhere.company(activePcId());
   if(!info&&companions.length){
     const sheets=GCC.load(GCC.KEYS.add1eChars)||[];
@@ -3202,6 +3207,7 @@ function renderPartyCard(card){
     if (a === 'centre'){ centreOnParty(); return; }
     if (a === 'hex'){ clearSubhexDest(); onHexClick(col, row); return; }
     if (a === 'log'){ clearSubhexDest(); showJourneyLog(); return; }
+    if(a==='resolve-march'){GHMarch.resolve();return openPartyCard()}
     if(a==='camp')return campHere();
     if (a === 'march'){ clearSubhexDest(); marchOn(); return; }
     if (a === 'nogoal'){ setPartyGoal(null); openPartyCard(); return; }
@@ -3345,6 +3351,7 @@ function drawSubhexDest(){
     ${facts}${window.GHKnowledge?.facts(subhexDest)||""}<div class="rc-facts"><span>${rt.miles} mi</span><span>${spanText(plan.arrival-plan.departure)}</span><span>${plan.eta}</span></div>
     <div>${rcEsc(way)}</div>
     ${groundTiming(rt,plan,runs,unknown)}
+    ${canLead&&activePcId()?GHMarch.controls(rt.pace,plan):""}
     <label><input type="checkbox" data-follow-roads ${preferRoads?'checked':''}> Follow roads${unknown?'':' · '+roadMiles+' of '+rt.miles+' mi'}</label>`
     + (canLead && activePcId()? `<label><input type="checkbox" data-dmg-clock ${clockConfig().mode==='dmg'?'checked':''}> DMG terrain checks · otherwise OSRIC</label>`:'')
     + (canLead && activePcId()? `<label><input type="checkbox" data-auto-camp ${plan.autoCamp?'checked':''}> Camp overnight · travel 8 AM–8 PM</label>`:'')
@@ -3362,6 +3369,13 @@ function drawSubhexDest(){
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   nearbySites(card,subhexDest);
   if(canLead)window.GHTravel?.controls(card,plan.departure);
+  const paceInput=card.querySelector('[data-pace]');
+  if(paceInput)paceInput.onchange=()=>{
+    const sd=subhexDest;
+    const route=walkingRoute(partySub(),sd,sd.via,partyMoveRate(),sd.preferRoads,Number(paceInput.value));
+    if(!route){paceInput.value=sd.rt.pace;return showToast('No route at this pace.')}
+    sd.rt=route;drawSubhexDest();shareWalk(sd);
+  };
   const overnight=card.querySelector('[data-auto-camp]');
   if(overnight)overnight.onchange=()=>{
     saveTravelPref('gh-auto-camp',overnight.checked);
@@ -3373,7 +3387,7 @@ function drawSubhexDest(){
   if(rules)rules.onchange=()=>localStorage.setItem(clockConfig().key+'-rules',rules.checked?'dmg':'osric');
   card.querySelector('[data-follow-roads]').onchange=e=>{
     const sd=subhexDest, prefer=e.target.checked;
-    const rt=walkingRoute(partySub(),sd,sd.via,partyMoveRate(),prefer);
+    const rt=walkingRoute(partySub(),sd,sd.via,partyMoveRate(),prefer,sd.rt.pace);
     if (!rt || rt.cells.length<2){ e.target.checked=!prefer; showToast('No alternative route found.'); return; }
     sd.rt=rt; sd.preferRoads=prefer;
     saveTravelPref('gh-roads',prefer); drawSubhexDest(); shareWalk(sd);
@@ -3447,7 +3461,7 @@ function undoStop(){
   const sd = subhexDest, T = subhexTravel(), p = partySub();
   if (!sd || sd.travelling || !(sd.via && sd.via.length) || !T || !p) return false;
   const via = sd.via.slice(), last = via.pop();
-  let rt=walkingRoute(p,last,via,partyMoveRate(),sd.preferRoads);
+  let rt=walkingRoute(p,last,via,partyMoveRate(),sd.preferRoads,sd.rt.pace);
   if(sd.flight){
     sd.airOnly=!rt||rt.cells.length<2;
     if(sd.airOnly)rt={cells:[p,T.cell(last.Q,last.R)]};
@@ -6295,9 +6309,9 @@ function remainingTrek(g){
   if (!p || !T) return null;
   const move=partyMoveRate();
   // Panning repaints the card. Reuse geometry, but forecast from the current clock.
-  const key=JSON.stringify([p.Q,p.R,g.Q,g.R,g.via,move,g.preferRoads]);
+  const key=JSON.stringify([p.Q,p.R,g.Q,g.R,g.via,move,g.preferRoads,g.pace]);
   if (remainingRoute?.key!==key){
-    const rt=walkingRoute(p,g,g.via,move,g.preferRoads);
+    const rt=walkingRoute(p,g,g.via,move,g.preferRoads,g.pace);
     remainingRoute={key,rt};
   }
   const {rt}=remainingRoute;
@@ -6347,7 +6361,8 @@ function startSubJourney(Q, R, o){
   const via=o.via || intent?.via || saved?.via || [];
   const preferRoads=o.preferRoads ?? intent?.preferRoads ?? saved?.preferRoads ?? travelPref('gh-roads');
   const continuous=o.continuous ?? intent?.continuous ?? keepMarching();
-  let rt=walkingRoute(p,{Q,R},via,move,preferRoads);
+  const pace=GHMarch.valid(o.pace??intent?.rt?.pace??saved?.pace??GHMarch.current());
+  let rt=walkingRoute(p,{Q,R},via,move,preferRoads,pace);
   if (!rt || rt.cells.length < 2){ showToast('No way there on foot'); return false; }
   const plan=marchPlan(rt,o,saved?.credit);
   const {date,startAbs}=plan, marchDate=ghDateFromAbs(startAbs).date;
@@ -6363,7 +6378,7 @@ function startSubJourney(Q, R, o){
     if (w && w.Q===c.Q && w.R===c.R) reached++;
   }
   const goal=i<rt.cells.length-1 ? {Q,R,name:subDestName(Q,R,rt.cells.at(-1).t),miles:rt.miles,
-    via:via.slice(reached),credit:plan.credit,preferRoads} : null;
+    via:via.slice(reached),credit:plan.credit,preferRoads,pace} : null;
   rt={...rt,cells:today,T:rt.T.slice(0,i+1).map((v,j)=>j?v-plan.used:0),
     crossings:rt.crossings.filter(x=>x.i<=i),days:(endAbs-startAbs)/720,miles:i*T.SUB_MILES};
   Q=today[i].Q; R=today[i].R;
@@ -6375,11 +6390,16 @@ function startSubJourney(Q, R, o){
     profile: Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE, { mode: 'foot', partyMove: move }),
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
-    sub: { autoCamp:plan.autoCamp, riding:ride?.name||null, from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
+    sub: { pace,autoCamp:plan.autoCamp, riding:ride?.name||null, from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
       spans:plan.spans.slice(0,i+1),departure:plan.departure, ...(full ? {times:plan.times,camps:plan.camps,via} : {arrivals:plan.times.slice(0,i+1)}),
       periodKey: full ? null : marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
       cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
   };
+  if(activePcId()&&!GHMarch.authorize(state.journey.sub,plan.departure)){
+    state.journey=null;
+    if(subhexDest)drawSubhexDest();
+    return false;
+  }
   subhexDest = { Q, R, rt, via, travelling: true };
   startJourneyExecution();
   if (!state.journey || (state.journey.status !== 'active' && state.journey.pauseReason!=='clock')){ clearSubhexDest(); return false; }
@@ -6537,6 +6557,10 @@ function renderTrek(){
   const paused=j.status==='paused',encounter=j.pauseReason==='encounter';
   action.textContent=j.pauseReason==='sheet'?'Sheet open':j.pauseReason==='bearings'?'Regroup':encounter?(activePcId()?(j.pendingEncounter?.mmStats?'Enter encounter':'Continue'):'Review'):paused?'Resume':'Pause';
   const retry=paused&&j.pauseReason==='clock'&&j.saveBlocked&&!GHSave.conflict();
+  if(paused&&j.pauseReason==='exhausted'){
+    bar.querySelector('small').textContent='Exhausted · Halt to rest a full day or continue for GM resolution.';
+    action.textContent='Review risk';
+  }
   if(paused&&j.pauseReason==='clock'&&j.clockError)bar.querySelector('small').textContent=j.clockError;
   if(GHSave.conflict()){action.disabled=true;action.textContent='Save conflict'}
   if(retry){action.disabled=retryingSaves.has(j);action.textContent=action.disabled?'Saving…':'Retry save'}
@@ -6591,6 +6615,13 @@ function tickWalk(j){
     end=Math.min(mark,s.times[(s.i||0)+4]??Infinity,stop?(stop.start>cursor?stop.start:stop.end):Infinity);
   }
   const start=j.cursor??s.departure;
+  if(!s.flight){
+    end=Math.min(end,(Math.floor(start/1440)+1)*1440);
+    GHMarch.close(start,undefined,j);
+    if(GHMarch.exhausted()&&s.acceptedDay!==Math.floor(start/1440)&&GHMarch.minutes(s.spans,start,end)>0){
+      j.status='paused';j.pauseReason='exhausted';pushPcClock(j);saveActiveJourney();renderTrek();return;
+    }
+  }
   for(const ev of GHClock.between(start,end,config.mode)){
     j.clockStage='Movement';
     const entry=moveSubDuringJourney(j,journeyElapsed(j),false,ev.abs);
@@ -6599,6 +6630,7 @@ function tickWalk(j){
     const camp=GHClock.camping(s,ev.abs);
     if(camp&&ev.slot==='night')GHWild.camp(d,j,ev.abs);
     const result=groundCheck(config,ev,{...entry.hex,cell:entry.cell},s.flight&&GHFlight.airborne(s,ev.abs)?'flight':camp?'camp':'march');
+    GHMarch.record(j,ev.abs);
     j.cursor=ev.abs;
     if(!result)continue;
     const fight=result.occurred&&result.mmStats;
@@ -6622,6 +6654,7 @@ function tickWalk(j){
     pushPcClock(j);
     return openJourneyEncounter(j);
   }
+  GHMarch.record(j,end);
   j.clockStage='Rest and movement';
   const dawn=Math.floor((end-480)/1440)*1440+480;
   if(GHClock.camping(s,dawn-1)&&start<dawn&&dawn<=end){
@@ -6928,6 +6961,7 @@ function continueJourney(){
     return openJourneyEncounter(waiting);
   const j = state.journey;
   if (!j || j.status !== 'paused') return;
+  if(j.sub&&!GHMarch.authorize(j.sub,j.cursor??j.sub.departure))return;
   // River-crossing pause: Continue acknowledges the block and aborts.
   // Phase 2.5 will offer a "build floats / +0.5 day" alternative per
   // WoG rule.
@@ -7100,6 +7134,7 @@ async function applyRoadResult(){
     if(j.cursor!=null && spent){
       if(j.campResumeAt===j.cursor)j.campResumeAt+=spent;
       GHClock.delay(j,spent);
+      j.sub.accounted=j.cursor;
       const s=j.sub;
       j.currentDay=Math.floor(j.cursor/1440)-Math.floor(s.departure/1440);
       j.currentDate=ghDateFromAbs(j.cursor).date;
@@ -7158,7 +7193,7 @@ function turnBackJourney(){
     }
     abortJourney();
     if (here && here.Q === from.Q && here.R === from.R){ showToast('You are back where you set out.'); return; }
-    if (startSubJourney(from.Q, from.R, { abs:j.cursor, date:dt, tod, move:pm, autoCamp:j.sub.autoCamp })) showToast('You turn back the way you came.');
+    if (startSubJourney(from.Q, from.R, { abs:j.cursor, date:dt, tod, move:pm, pace:j.sub.pace, autoCamp:j.sub.autoCamp })) showToast('You turn back the way you came.');
     return;
   }
   abortJourney();
@@ -8912,7 +8947,7 @@ window.GHMapHost = {
     return true;
   },
   // v1.21.0: set off for a 3-mile subhex ("Q,R") on the party's clock at the slowest member's rate.
-  setOffSub: (Q, R, abs, move, walk) => startSubJourney(Q, R, { abs, move, via:walk?.via, flight:walk?.flight, preferRoads:walk?.preferRoads, continuous:walk?.continuous, autoCamp:walk?.autoCamp }),
+  setOffSub: (Q, R, abs, move, walk) => startSubJourney(Q, R, { abs, move, via:walk?.via, flight:walk?.flight, preferRoads:walk?.preferRoads, continuous:walk?.continuous, pace:walk?.pace, autoCamp:walk?.autoCamp }),
   halt: () => { if (state.journey && state.journey.status !== 'planning'){ abortJourney(); refreshJourneyOverlay(); } },
   refreshTrek: renderTrek,
   refreshPartyCard: () => { if (partyCardOn) drawSubhexDest(); },

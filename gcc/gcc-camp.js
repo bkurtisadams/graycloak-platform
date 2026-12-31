@@ -102,6 +102,7 @@ window.GHCamp=(()=>{
     const group=company(),rows=plan(from,to,group.people,order(group.people,from));
     if(!rows.length)return;
     account(from,to,rows,false);
+    GHMarch.rest(from,to,undefined,rows.filter(r=>r.pcId&&r.sleep>0).map(r=>r.pcId));
     const changes=[];
     for(const r of rows){
       if(!r.c||!r.ready)continue;
@@ -152,10 +153,12 @@ window.GHCamp=(()=>{
     const now=()=>shared?GHPartyHUD.departureAbs():pcClockAbs();
     const from=now();
     if(!Number.isFinite(from))return showToast('Set a travel date before camping.');
+    GHMarch.close(from);
     const {people}=company(),ids=order(people,from),book=GHWild.read();
     const d=document.createElement('dialog');d.id='gh-field';d.dataset.camp='1';
     d.innerHTML='<form><strong>Make camp</strong><small>From '+time(from)+' · '+(shared?'Party rest · 24 hours':'Wilderness checks continue')+'</small>'+
-      (shared?'':'<label>Break camp <select name="until"><option value="dawn">Next 8:00 AM</option><option value="480">In 8 hours</option><option value="720">In 12 hours</option></select></label>')+
+      '<small>'+rcEsc(GHMarch.status())+'</small>'+
+      (shared?'':'<label>Break camp <select name="until"><option value="dawn">Next 8:00 AM</option><option value="480">In 8 hours</option><option value="720">In 12 hours</option><option value="1440">In 24 hours</option></select></label>')+
       '<h4>Night watches</h4>'+periods.map((label,i)=>'<label>'+label+'<select data-watch="'+i+'"><option value="">Unguarded</option></select></label>').join('')+
       '<small>Saved for future nights on the road. Each player manages their own company.</small>'+
       people.filter(p=>mustSleep(p,from)).map(p=>'<small>'+rcEsc(p.name)+' must sleep after three sleepless nights.</small>').join('')+
@@ -172,6 +175,7 @@ window.GHCamp=(()=>{
       d.querySelector('[data-forecast]').innerHTML='<b>'+time(until)+' · '+spanText(until-from)+'</b>'+rows.map(r=>'<div style="padding:5px 0;border-bottom:1px solid #524333">'+rcEsc(r.name)+' · '+spanText(r.sleep)+' sleep · '+spanText(r.watch)+' watch'+(r.studied?' · '+r.studied+' min study':'')+(r.ready?'':' · No recovery')+'</div>').join('');
       return until;
     }
+    if(!shared&&GHMarch.exhausted())form.elements.until.value='1440';
     form.onchange=preview;preview();
     d.onclose=()=>d.remove();form.querySelector('button').onclick=()=>{d.close();d.remove()};
     form.onsubmit=e=>{
