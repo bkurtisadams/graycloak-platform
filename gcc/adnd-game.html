@@ -602,9 +602,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon-population.js?v=pt1"></script>
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd81"></script>
-<script src="adnd-campaign-dungeons.js?v=pt93"></script>
+<script src="adnd-campaign-dungeons.js?v=pt94"></script>
 <script src="adnd-dungeon-entrances.js?v=pt93"></script>
-<script src="adnd-dungeon.js?v=pt83"></script>
+<script src="adnd-dungeon.js?v=pt94"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
@@ -2272,6 +2272,7 @@ function hazardPanel(t,tx,ty,then){
   };
 }
 function walkTo(tx,ty,then,allowed=null){
+  if(exitingDungeon)return false;
   if(CB){combatMoveTo(tx,ty);return false;}
   if(PartyLoot.blocked())return false;
   if(loadInfo().cat==='overloaded'){toast('You are carrying too much to move. Drop something (Inventory, I).');return false;}
@@ -2318,7 +2319,7 @@ function walkTo(tx,ty,then,allowed=null){
   };
   walking=GCCLifecycle.frame(step);return true;
 }
-function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};if(SC==='dungeon'&&ADNDDungeon.on?.site)p.site=ADNDDungeon.on.site;sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}refreshTravelParty();if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p);savePartyPositions(p);window.ADNDQuests?.visit();}
+function savePos(){if(window.GCCLocalPilot?.outside||window.travelSheetMode)return;if(SC==='road')return;const p={fx:tok.x/100,fy:tok.y/100,level:LV};if(SC==='dungeon'&&ADNDDungeon.on?.site)p.site=ADNDDungeon.on.site;sj(posKey(CUR),p);try{localStorage.setItem(whereKey(CUR),SC);}catch(e){}refreshTravelParty();if(typeof ADNDWhere!=='undefined')ADNDWhere.setScene(CUR._id,SC,p,undefined,p.site?ADNDDungeon.on.worldEntrance:undefined);savePartyPositions(p);window.ADNDQuests?.visit();}
 let stairHold=false;
 function stairAt(x,y){return S.stairs.find(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)||null;}
 function lvElev(id){const L=RAW[SC]&&RAW[SC].levels&&RAW[SC].levels.find(l=>l.id===id);return L?L.elevation:0;}
@@ -2715,6 +2716,31 @@ function exitLabel(){
   if(SC==='moathouse')return PLACES.some(p=>p.kind==='exit')?'Leave the moathouse':'Find stairs up';
   return 'Leave town by the road';
 }
+async function climbToMap(origin){
+  const owner=CUR,id=owner._id;
+  $('world').inert=true;
+  try{
+    saveRet();saveChar(CUR);savePos();
+    await CampaignDungeons.prepareDeparture();
+    if(CUR!==owner||!surfaceHere())throw Error('Party position changed.');
+    await CampaignDungeons.close(true);
+    const next=ADNDWhere.setWorld(id,origin.col,origin.row,origin.hex,undefined,origin.sub);
+    await GHSave.flush();
+    if(!ADNDWhere.saved(id,next)||ADNDWhere.company(id).some(k=>{
+      const p=ADNDWhere.get(k);
+      return p?.kind!=='world'||p.sub!==origin.sub||p.col!==origin.col||p.row!==origin.row;
+    })){
+      savePos();
+      throw Error('Could not save the outdoor position.');
+    }
+    window.GCCSidebar?.handoff('world');
+    location.replace(ADNDWhere.link('greyhawk-map.html',id));
+    return true;
+  }catch(e){
+    toast('Could not leave the dungeon. '+CampaignDungeons.message(e));
+    $('world').inert=false;exitingDungeon=false;stairControls();return false;
+  }
+}
 function leaveTown(p){
   if(SC==='road'&&window.ADNDRoad){ADNDRoad.leave();return;}
   if(partyRecovering()){recoveringWin();return;}
@@ -2726,6 +2752,8 @@ function leaveTown(p){
     if(!here||(p&&p!==here)){toast('Reach a surface exit before climbing out.');return false;}
     if(PartyLoot.blocked()||!confirmDeparture(true))return false;
     exitingDungeon=true;
+    const origin=ADNDWhere.get(CUR._id)?.entrance;
+    if(origin?.site&&origin.site===ADNDDungeon.on?.site)return climbToMap(origin);
     return travelTo('hommlet',{x:95.5,y:50.5},'You climb back up into daylight and make your way to Hommlet.')
       .finally(()=>{exitingDungeon=false;if($('leave-btn'))$('leave-btn').disabled=false;});
   }
@@ -7612,7 +7640,9 @@ async function enterWorld(id){
   if(!c){renderLobby();return;}
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
-  if(outdoors(c)){
+  const entry=String(id)===ADNDWhere.pc&&outdoors(c)&&!(ADNDRoad.pending(c._id)&&!roadComplete(c._id))&&
+    new URLSearchParams(location.search).get('dungeonSite');
+  if(outdoors(c)&&!entry){
     if(personalMode()&&ADNDRoad.pending(c._id)&&!roadComplete(c._id)){
       CUR=c;gearSetup(c);loadRet();
       history.replaceState(null,'',ADNDWhere.link('adnd-game.html?enter=1&road=1',c._id));
@@ -7634,9 +7664,9 @@ async function enterWorld(id){
   CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();
   history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1'+(personalMode()?'&personal=1':''),c._id));
   CB=null;
-  if(window.ADNDDungeon){try{await ADNDDungeon.restore(c);}catch(e){console.warn('dungeon did not rebuild',e);show('lobby');renderLobby();toast(CampaignDungeons.message(e));return false;}}
+  if(window.ADNDDungeon){try{await ADNDDungeon.restore(c,entry);}catch(e){console.warn('dungeon did not rebuild',e);show('lobby');renderLobby();toast(CampaignDungeons.message(e));return false;}}
   if(CUR!==c)return;
-  const sc=whereOf(c),pos=posOf(c,sc);
+  const sc=entry?"dungeon":whereOf(c),pos=entry?null:posOf(c,sc);
   try{if(!await loadScene(sc,pos&&pos.level)){await CampaignDungeons.close();return false;}}catch(e){await CampaignDungeons.close();toast('Could not load the map.');console.error(e);return;}
   buildSegs();stairHold=true;
   // Account for legacy weapon and armour rows before projecting a rescue load.
@@ -7653,6 +7683,13 @@ async function enterWorld(id){
     while(FEED.local.length&&/class="nar">You (arrive in|return to) /.test(FEED.local[FEED.local.length-1]))FEED.local.pop();
     const k=getClock(c);nar((pos?'You return to ':'You arrive in ')+SCENES[sc].name.replace(/^The /,'the ')+'. It is '+partOfDay(k.min)+' on '+dateText(k)+'.');
   };
+  if(entry){
+    savePos();
+    if(ADNDWhere.get(c._id)?.entrance?.site!==entry){
+      await CampaignDungeons.close();show('lobby');renderLobby();toast('Could not save your entrance.');return false;
+    }
+    ADNDDungeon.arrival();
+  }
   if(!pos)welcome();
   $('leave-btn').textContent=exitLabel();
   resize();hud();renderFeed();
@@ -9344,7 +9381,7 @@ async function boot(){
     openPlayerCreator();return;
   }
   const act=ADNDWhere.pc;
-  if(act && q.has('enter') && ADNDWhere.get(act)?.site && !GCCAuth.getUser()){
+  if(act && q.has('enter') && (ADNDWhere.get(act)?.site||q.has("dungeonSite")) && !GCCAuth.getUser()){
     show('lobby');toast('Sign in to resume the campaign dungeon.');
     await new Promise(resolve=>GCCAuth.onAuthChange(u=>{if(u)resolve()}));
   }
@@ -9396,7 +9433,7 @@ async function boot(){
 #local-loading{position:fixed;inset:0;z-index:50000;background:#19110bd9;color:#f3d08a;font:20px Alegreya,serif}
 #local-loading:not([hidden]){display:grid;place-items:center}
 </style>
-<script src="adnd-local-pilot.js?v=pt2"></script>
+<script src="adnd-local-pilot.js?v=pt94"></script>
 <link rel="stylesheet" href="adnd-ships.css?v=0b60b99e">
 <script src="gcc-landmarks.js?v=5567acbb"></script>
 <script src="gcc-officers.js?v=5d90e13b"></script>

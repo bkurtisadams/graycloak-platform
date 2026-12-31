@@ -3138,7 +3138,7 @@ function renderPartyCard(card){
   const leads = !info || info.leader;
   let h = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(title)}</b>`
     + `<div>${rcEsc(place)}${ground ? ' · ' + rcEsc(String(ground).toLowerCase()) : ''}</div>`
-    + siteFacts(p) + (window.MapDungeons?.facts(p)||'') + (window.GHKnowledge?.facts(p)||"")
+    + siteFacts(p) + (window.MapDungeons?.facts(p,true)||'') + (window.GHKnowledge?.facts(p)||"")
     + (when ? `<div>${rcEsc(when)}</div>` : '') + `<div class="rc-sub">${rcEsc(status)}</div>`;
   const companions=ADNDWhere.company(activePcId());
   if(!info&&companions.length){
@@ -3192,6 +3192,7 @@ function renderPartyCard(card){
   { const kp = card.querySelector('[data-rc-keep]'); if (kp) kp.onchange = () => { saveTravelPref('gh-continuous',kp.checked); }; }
   card.querySelectorAll('[data-rc]').forEach(b => b.onclick = () => {
     const a = b.dataset.rc, v = b.dataset.v;
+    if (a === 'dungeons') return MapDungeons.visit(partySub());
     if (a === 'search') return GHDiscoveries.search();
     if (a === 'actors'){clearSubhexDest();GCCSidebar.select('actors');return;}
     if (a === 'wild'){ GHWild.open(); return; }
@@ -8763,9 +8764,9 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 <script src="adnd-party.js?v=192200"></script>
 <script src="adnd-dungeon-entrances.js?v=pt93"></script>
 <script src="osric-dungeon.js?v=pt92" data-plan-only></script>
-<script src="adnd-campaign-dungeons.js?v=pt93"></script>
+<script src="adnd-campaign-dungeons.js?v=pt94"></script>
 <link rel="stylesheet" href="adnd-map-dungeons.css?v=pt93">
-<script src="adnd-map-dungeons.js?v=pt93"></script>
+<script src="adnd-map-dungeons.js?v=pt94"></script>
 <script src="adnd-party-hud.js?v=194400"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-retinue.js?v=1100106"></script>

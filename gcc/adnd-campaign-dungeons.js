@@ -197,7 +197,7 @@ window.CampaignDungeons = (() => {
       active=null;
     });
   }
-  async function open(id,pc,resume=false){
+  async function open(id,pc,resume=false,origin=null){
     if(active || opening)throw Error('An expedition is already open.');
     opening=true;
     try{
@@ -206,6 +206,15 @@ window.CampaignDungeons = (() => {
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
       const s={...ctx,ref,pc,token,resumeFloor:resume?ADNDWhere.get(pc._id)?.level:null,dirty:new Map(),queue:Promise.resolve(),last:Date.now(),renewal:{},state:fresh(),saved:new Map()};
       await ctx.db.runTransaction(async tx=>{
+        // Read the public marker in the lease transaction. Moving or hiding
+        // it during entry invalidates the read and Firestore retries the check.
+        if(origin){
+          const marker=await tx.get(ctx.sites.parent.collection('dungeonMarkers').doc(id));
+          const c=marker.data()?.cell;
+          if(!c||origin.kind!=='world'||origin.col!==c.col||origin.row!==c.row||
+             origin.sub!==c.Q+','+c.R||!ADNDWhere.saved(pc._id,origin))
+            throw Error('This entrance is no longer at your position. Reopen the world map.');
+        }
         const snap=await tx.get(ref);
         if(!snap.exists)throw Error('Campaign dungeon missing.');
         const d=snap.data();

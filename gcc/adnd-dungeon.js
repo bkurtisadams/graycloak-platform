@@ -462,14 +462,20 @@
     return true;
   }
   // before the game loads a character's saved place: rebuild their dungeon if that is where they are
-  async function restore(c) {
+  async function restore(c,entry=null) {
     const loc=ADNDWhere.get(c._id);
-    if (loc?.scene==='dungeon' && loc.site) {
-      const cfg=await CampaignDungeons.open(loc.site,c,true);
+    if(entry){
+      if(loc?.kind!=='world'||!loc.sub||partyRecovering()||curHp()<=0||await ADNDParty.seatOf(ADNDWhere.camp(),c._id))
+        throw Error('Enter from the world map with a solo character or personal party at the entrance.');
+    }
+    if (entry || (loc?.scene==='dungeon' && loc.site)) {
+      const cfg=await CampaignDungeons.open(entry||loc.site,c,!entry,entry?loc:null);
       try{
-        const level=Number(String(loc.level||'L1').slice(1));
+        if(entry)cfg.worldEntrance={site:entry,col:loc.col,row:loc.row,hex:loc.hex,sub:loc.sub};
+        const level=entry?1:Number(String(loc.level||'L1').slice(1));
         if(CUR!==c || !Number.isInteger(level) || level<1 || level>cfg.plan.targets.length ||
             !await build(cfg,level))throw Error('Could not restore the campaign floor.');
+        if(entry&&!ADNDWhere.saved(c._id,loc))throw Error('Party moved during entry.');
         return true;
       }catch(e){await CampaignDungeons.close();throw e;}
     }
@@ -528,5 +534,5 @@
     hud(); draw();
     return true;
   }
-  window.ADNDDungeon = { lightNotice, saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, connected, takeStairs, search, spoils, placeTreasure, cfgOf, dropTo, groupsFor, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
+  window.ADNDDungeon = { lightNotice, saved: c => index(c)?.entries || [], recordKey, readRecord, write, begin, enterSite, restore, arrival(){warSigns(1);darknessNotice();}, connected, takeStairs, search, spoils, placeTreasure, cfgOf, dropTo, groupsFor, spotsIn, pip, get on() { return ON; }, get gen() { return GEN; }, get levels() { return LEVELS; } };
 })();

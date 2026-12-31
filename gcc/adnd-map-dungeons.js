@@ -32,7 +32,7 @@ window.MapDungeons=(()=>{
       for(const doc of docs){
         const {cell,label,kind}=doc.data(),key=keyOf(cell);
         if(!next.has(key))next.set(key,[]);
-        next.get(key).push({cell,label,kind});
+        next.get(key).push({site:doc.id,cell,label,kind});
       }
       const card=el('visit');
       if(card&&dlg.open){
@@ -248,10 +248,32 @@ window.MapDungeons=(()=>{
       if(confirm('Remove the entrance to '+row.data.name+'? The dungeon, notes and saved floors will remain.'))save(true);
     };
   }
-  function facts(c){
+  function facts(c,party=false){
     if(!subhexShown)return '';
     const list=pins(c);
-    return list.length?'<div class="md-facts">'+list.map(m=>rcEsc(m.label)+' · '+kinds[m.kind]).join('<br>')+'</div>':'';
+    return list.length?'<div class="md-facts">'+list.map(m=>rcEsc(m.label)+' · '+kinds[m.kind]).join('<br>')+
+      (party?'<br><button type="button" data-rc="dungeons">View entrances</button>':'')+'</div>':'';
+  }
+  async function enter(m,button){
+    const id=activePcId();
+    const ready=()=>id&&activePcId()===id&&pins(m.cell).includes(m)&&same(partySub(),m.cell)&&
+      !journeyBusy()&&mapPlayFree()&&!preview()&&dlg.open;
+    if(!ready())return showToast('Stop at this entrance with your character first.');
+    const loc=ADNDWhere.get(id),c=m.cell;
+    if(loc?.kind!=='world'||loc.col!==c.col||loc.row!==c.row||(loc.sub&&loc.sub!==keyOf(c))){
+      el('status').textContent='Travel to this entrance with your active character first.';return;
+    }
+    button.disabled=true;
+    try{
+      // Older travel saves may still use the displayed default cell.
+      if(!loc.sub)ADNDWhere.setWorld(id,c.col,c.row,loc.hex,undefined,keyOf(c));
+      if(window.GCCMapOwner)return GCCMapOwner.dungeon(m.site);
+      await window.GHSave?.flush?.();
+      await window.GCCSync?.flushPendingSaves?.();
+      if(window.GHSave?.warning?.()||window.GHSave?.conflict?.())throw Error("Travel save pending");
+      if(!ready())return;
+      location.replace(ADNDWhere.link('adnd-game.html?enter=1&dungeonSite='+encodeURIComponent(m.site),id));
+    }catch(e){el('status').textContent='Unable to save travel. Please retry.';button.disabled=false;}
   }
   function activate(e){
     if(!subhexShown||!mapPlayFree()||journeyBusy()||e.shiftKey||picking||window.GHKnowledge?.preview)return false;
@@ -259,6 +281,11 @@ window.MapDungeons=(()=>{
     if(!target)return false;
     const list=published.get(target.dataset.dungeonCell);
     if(!list?.length||viewer!==ADNDParty.me())return false;
+    return visit(list[0].cell);
+  }
+  function visit(point){
+    const list=pins(point);
+    if(!list.length||!subhexShown||preview()||!mapPlayFree()||journeyBusy())return false;
     const c=list[0].cell,here=same(partySub(),c);
     frame(list.length===1?'Dungeon entrance':'Dungeon entrances',
       '<div id="md-visit"><p></p><div id="md-sites"></div><p id="md-status"></p>'+
@@ -270,6 +297,12 @@ window.MapDungeons=(()=>{
       const line=document.createElement('section');
       const name=document.createElement('strong'),type=document.createElement('small');
       name.textContent=m.label;type.textContent=kinds[m.kind];line.append(name,type);
+      if(here&&activePcId()){
+        const button=document.createElement('button');
+        button.type='button';button.className='md-main';button.textContent='Enter dungeon';
+        button.onclick=()=>enter(m,button);
+        line.append(button);
+      }
       el('sites').append(line);
     }
     el('status').textContent=here?'Your party is at this entrance.':!onFoot()?'Switch to foot travel to plan a route.':'Review the route before starting your journey.';
@@ -328,5 +361,5 @@ window.MapDungeons=(()=>{
       mark.append(pin);group.append(mark);
     }
   }
-  return {open,contextMenu,pick,paint,sync,activate,facts,get choosing(){return !!picking;}};
+  return {open,contextMenu,pick,paint,sync,activate,facts,visit,get choosing(){return !!picking;}};
 })();

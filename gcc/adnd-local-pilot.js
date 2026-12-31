@@ -220,6 +220,11 @@ window.GCCLocalPilot=(()=>{
       },
       fail:()=>recover(t,Error('Could not prepare Local. Check the map and retry.')),
       actor:(...args)=>valid()&&window.openTravelActor(...args),
+      dungeon:site=>{
+        if(t.phase!=='local'||!valid()||t.api.moving())return;
+        const url=ADNDWhere.link('adnd-game.html?enter=1&dungeonSite='+encodeURIComponent(site),t.id);
+        leaveMap(t,url,'Opening dungeon…');
+      },
       full:async(road=false)=>{
         if(t.phase!=='local')return;
         if(!valid())return location.replace(t.map);
