@@ -13,12 +13,45 @@ window.MapDungeons=(()=>{
   const where=c=>c?hexIdStr(c.col,c.row)+' · subhex '+c.Q+', '+c.R:'Unplaced';
   const preview=()=>window.GCCFog?.isPreview?.()||window.GHKnowledge?.preview;
   const at=(x,y)=>{const m=screenToMap(x,y);return E.cell(GCCSubhexData.svgToAxial(m.x,m.y));};
-  const error=e=>e.code==='permission-denied'?'Access denied. Check campaign permissions and the PT9.2 Firestore rules.':e.message;
+  const error=e=>e.code==='permission-denied'?'Access denied. Check campaign permissions and the PT9.3 Firestore rules.':e.message;
   let rows=[],owner=null,selected=null,picking=null,busy=false,epoch=0;
   const valid=()=>owner&&owner===ADNDParty.me()&&!preview();
   const shortcut=document.getElementById('md-owner');
   shortcut.onclick=()=>open();
+  // Only server-confirmed public records are consumed by player maps.
+  // Ignore the local Firestore cache until membership has been verified.
+  let stop=null,viewer=null,published=new Map();
+  const keyOf=c=>c.Q+','+c.R;
+  const pins=c=>c&&viewer===ADNDParty.me()?published.get(keyOf(c))||[]:[];
+  function watch(uid,camp){
+    viewer=uid;
+    const current=()=>viewer===uid&&ADNDParty.me()===uid&&ADNDWhere.camp()===camp;
+    const update=docs=>{
+      if(!current())return;
+      const next=new Map();
+      for(const doc of docs){
+        const {cell,label,kind}=doc.data(),key=keyOf(cell);
+        if(!next.has(key))next.set(key,[]);
+        next.get(key).push({cell,label,kind});
+      }
+      const card=el('visit');
+      if(card&&dlg.open){
+        const k=card.dataset.cell;
+        if(JSON.stringify(next.get(k))!==JSON.stringify(published.get(k))){
+          dlg.close();showToast('The dungeon marker changed. Select it again.');
+        }
+      }
+      published=next;
+      if(subhexShown)scheduleSubhexLayer();
+      if(partyCardOn||subhexDest)drawSubhexDest();
+    };
+    stop=firebase.firestore().collection('campaigns').doc(camp).collection('dungeonMarkers')
+      .onSnapshot({includeMetadataChanges:true},snap=>{
+        if(!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites)update(snap.docs);
+      },()=>update([]));
+  }
   function reset(){
+    stop?.();stop=null;viewer=null;published.clear();
     shortcut.hidden=true;
     epoch++;owner=null;rows=[];selected=null;picking=null;busy=false;
     hint.hidden=true;dlg.close();dlg.replaceChildren();
@@ -31,7 +64,9 @@ window.MapDungeons=(()=>{
     const uid=ADNDParty.me(),camp=ADNDWhere.camp(),request=epoch;
     if(!uid||!camp)return;
     try{
-      if(!await ADNDParty.ready()||!await ADNDParty.isCampaignGM(camp))return;
+      if(!await ADNDParty.ready()||request!==epoch||uid!==ADNDParty.me())return;
+      watch(uid,camp);
+      if(!await ADNDParty.isCampaignGM(camp))return;
       if(request!==epoch||uid!==ADNDParty.me())return;
       shortcut.hidden=false;
       const entries=await E.list();
@@ -91,7 +126,7 @@ window.MapDungeons=(()=>{
       const line=document.createElement('section');
       line.innerHTML='<div><strong></strong><small></small></div><button></button>';
       line.querySelector('strong').textContent=entry.details?.label||data.name;
-      line.querySelector('small').textContent=(here(row)?'Here · ':'')+where(entry.cell)+' · '+data.depth+' level'+(data.depth===1?'':'s');
+      line.querySelector('small').textContent=(here(row)?'Here · ':'')+where(entry.cell)+(entry.cell?(entry.shared?' · Player maps':' · GM only'):'')+' · '+data.depth+' level'+(data.depth===1?'':'s');
       const btn=line.querySelector('button');
       btn.textContent=entry.cell?'Edit':'Place';
       btn.onclick=()=>form(row,entry.cell||selected);
@@ -146,7 +181,7 @@ window.MapDungeons=(()=>{
       '<label>Levels<input id="md-depth" type="number"></label><label>Rooms per level<input id="md-rooms" type="number"></label></div>'+
       '<small id="md-plan"></small><details><summary>Generation seed</summary><label>Seed<input id="md-seed" required maxlength="64" pattern="[a-zA-Z0-9_\\-]+"></label></details>':
       '<p id="md-recipe"></p><label>Entrance label<input id="md-label" maxlength="60"></label>')+
-      '<label>Entrance type<select id="md-kind"></select></label><label>GM notes<textarea id="md-notes" maxlength="1000" rows="3"></textarea></label>'+
+      '<label>Entrance type<select id="md-kind"></select></label><label class="md-share"><input type="checkbox" id="md-share"> Show on player maps</label><small>Shares the label (or dungeon name), entrance type and location with campaign members, including in unexplored country.</small><label>GM notes<textarea id="md-notes" maxlength="1000" rows="3"></textarea></label>'+
       '<div class="md-actions"><button class="md-main" id="md-save"></button><button type="button" id="md-back">Back</button>'+
       (entry?.cell?'<button type="button" id="md-clear">Remove entrance</button>':'')+'</div></fieldset></form>');
     const f=el('form');
@@ -162,6 +197,7 @@ window.MapDungeons=(()=>{
     el('back').onclick=()=>list();
     for(const [k,v] of Object.entries(kinds))el('kind').add(new Option(v,k));
     el('kind').value=info?.kind||'dungeon';
+    el('share').checked=!!entry?.shared;
     el('notes').value=info?.notes||'';
     if(create){
       for(const [k,v] of Object.entries(D.sizes))el('size').add(new Option(v.name,k));
@@ -191,7 +227,7 @@ window.MapDungeons=(()=>{
       if(busy)return;
       if(!valid())return reset();
       if(!point&&!remove)return choose(location);
-      const data={...point,details:{label:el('label')?.value||'',kind:el('kind').value,notes:el('notes').value}};
+      const data={...point,shared:el('share').checked,details:{label:el('label')?.value||'',kind:el('kind').value,notes:el('notes').value}};
       const request=epoch;
       busy=true;f.querySelector('fieldset').disabled=true;el('close').disabled=true;
       el('error').textContent='Saving…';
@@ -212,31 +248,85 @@ window.MapDungeons=(()=>{
       if(confirm('Remove the entrance to '+row.data.name+'? The dungeon, notes and saved floors will remain.'))save(true);
     };
   }
-  function paint(group,r,box){
-    if(!valid())return;
-    const seen=new Set();
-    for(const {entry,data} of rows){
-      const c=entry.cell;if(!c)continue;
+  function facts(c){
+    if(!subhexShown)return '';
+    const list=pins(c);
+    return list.length?'<div class="md-facts">'+list.map(m=>rcEsc(m.label)+' · '+kinds[m.kind]).join('<br>')+'</div>':'';
+  }
+  function activate(e){
+    if(!subhexShown||!mapPlayFree()||journeyBusy()||e.shiftKey||picking||window.GHKnowledge?.preview)return false;
+    const target=document.elementsFromPoint(e.clientX,e.clientY).find(n=>n.dataset?.dungeonCell);
+    if(!target)return false;
+    const list=published.get(target.dataset.dungeonCell);
+    if(!list?.length||viewer!==ADNDParty.me())return false;
+    const c=list[0].cell,here=same(partySub(),c);
+    frame(list.length===1?'Dungeon entrance':'Dungeon entrances',
+      '<div id="md-visit"><p></p><div id="md-sites"></div><p id="md-status"></p>'+
+      '<div class="md-actions"><button id="md-route" class="md-main">Plan route</button>'+
+      '<button id="md-done">Close</button></div></div>');
+    el('visit').dataset.cell=keyOf(c);
+    el('visit').querySelector('p').textContent=where(c);
+    for(const m of list){
+      const line=document.createElement('section');
+      const name=document.createElement('strong'),type=document.createElement('small');
+      name.textContent=m.label;type.textContent=kinds[m.kind];line.append(name,type);
+      el('sites').append(line);
+    }
+    el('status').textContent=here?'Your party is at this entrance.':!onFoot()?'Switch to foot travel to plan a route.':'Review the route before starting your journey.';
+    el('route').hidden=!here&&!onFoot();
+    if(here)el('route').textContent='Party & location';
+    el('done').onclick=()=>dlg.close();
+    el('route').onclick=()=>{
+      dlg.close();
+      if(!pins(c).length||journeyBusy()||!mapPlayFree())return;
+      if(same(partySub(),c))return openPartyCard();
+      if(here||!onFoot())return;
+      const share=subhexDest?.share;
+      if(!openDestAt(0,0,false,c))return showToast('No route available from this location.');
+      if(share&&subhexDest){subhexDest.share=share;shareWalk(subhexDest);}
+    };
+    return true;
+  }
+  function paint(group,r,box,occupied){
+    const cells=new Map();
+    if(viewer===ADNDParty.me())for(const [key,list] of published)cells.set(key,list[0]);
+    if(valid())for(const {entry,data} of rows){
+      const c=entry.cell;
+      if(c&&!cells.has(keyOf(c)))cells.set(keyOf(c),{cell:c,label:entry.details?.label||data.name,kind:entry.details?.kind});
+    }
+    for(const [key,{cell:c,label,kind='dungeon'}] of cells){
+      const list=pins(c);
       const xy=GCCSubhexData.subhexSvgCenter(c.Q,c.R);
       if(xy.x<box.minX||xy.x>box.maxX||xy.y<box.minY||xy.y>box.maxY)continue;
-      const key=c.Q+','+c.R;
-      if(seen.has(key))continue;
-      seen.add(key);
       const p=mapToStage(xy.x,xy.y);
       const pin=document.createElementNS(group.namespaceURI,'g');
       pin.setAttribute('class','md-pin');
       pin.setAttribute('transform','translate('+p.x+' '+p.y+') scale('+(r*.075)+')');
       pin.innerHTML='<title></title><circle r="9" fill="#392715" stroke="#ffe495"/><path fill="#ffdb87" d="M-5 5V0a5 5 0 0 1 10 0v5H2V0a2 2 0 0 0-4 0v5Z"/>';
-      const kind=entry.details?.kind||'dungeon';
       const glyph={cave:'M-7 4L-3 -4L2 -6L7 4H3L1 -1H-1L-3 4Z',
         mine:'M-6 -5H6V-3H5V6H3V-3H-3V6H-5V-3H-6Z',
         tower:'M-5 -6H-3V-4H-1V-6H1V-4H3V-6H5V-2H4V5H1V2H-1V5H-4V-2H-5Z',
         ruin:'M-6 5V-4H-3V-1H0V2H2V-5H6V5Z',
         tomb:'M-6 5V3H-4V-2A4 4 0 0 1 4 -2V3H6V5Z'}[kind];
       if(glyph)pin.querySelector('path').setAttribute('d',glyph);
-      pin.querySelector('title').textContent=entry.details?.label||data.name;
-      group.append(pin);
+      pin.querySelector('title').textContent=label;
+      const mark=document.createElementNS(group.namespaceURI,'g');
+      mark.setAttribute('class','md-pin');
+      if(list.length){
+        mark.dataset.dungeonCell=key;
+        const caption=list.length>1?label+' +'+(list.length-1):label;
+        subhexLabel(mark,p.x,p.y,r,caption,occupied);
+        for(const node of [pin,mark.querySelector('text')])if(node)node.dataset.dungeonCell=key;
+        if(list.length>1){
+          const count=document.createElementNS(group.namespaceURI,'text');
+          count.textContent=list.length;
+          count.setAttribute('x',5);count.setAttribute('y',-4);
+          count.setAttribute('style','font:bold 10px Georgia;fill:white;stroke:#231607;stroke-width:2;paint-order:stroke');
+          pin.append(count);
+        }
+      }
+      mark.append(pin);group.append(mark);
     }
   }
-  return {open,contextMenu,pick,paint,sync,get choosing(){return !!picking;}};
+  return {open,contextMenu,pick,paint,sync,activate,facts,get choosing(){return !!picking;}};
 })();

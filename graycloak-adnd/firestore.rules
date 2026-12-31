@@ -595,7 +595,35 @@ service cloud.firestore {
 
       // PT9.1. Only campaign owners and platform GMs see raw placements.
       // Moving a pin never writes a lease or a floor. Clearing retains revision.
+      // PT9.3. Only the exact, deliberately shared map projection may exist.
+      // Enforce both directions so older editors cannot leave stale pins.
+      function markerMatches(site, entrance, pin) {
+        let info = entrance.get('details', {});
+        let label = info.get('label', '');
+        return entrance.get('shared', false) == true && entrance.cell != null
+          && pin.keys().hasOnly(['cell','kind','label'])
+          && pin.cell == entrance.cell && pin.kind == info.get('kind','dungeon')
+          && pin.label == (label != '' ? label :
+            getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/randomDungeons/$(site)).data.name);
+      }
+      match /dungeonMarkers/{site} {
+        function privateAfter() {
+          return getAfter(/databases/$(database)/documents/campaigns/$(campaignId)/dungeonEntrances/$(site)).data;
+        }
+        allow get, list: if isPartyViewer(campaignId)
+          && exists(/databases/$(database)/documents/campaigns/$(campaignId));
+        allow create, update: if (isCampaignOwner(campaignId) || isGM())
+          && markerMatches(site, privateAfter(), request.resource.data);
+        allow delete: if (isCampaignOwner(campaignId) || isGM())
+          && privateAfter().get('shared', false) == false;
+      }
       match /dungeonEntrances/{site} {
+        function synced(d) {
+          let path = /databases/$(database)/documents/campaigns/$(campaignId)/dungeonMarkers/$(site);
+          return d.get('shared', false) is bool && (d.get('shared', false)
+            ? markerMatches(site, d, getAfter(path).data)
+            : !existsAfter(path));
+        }
         function editor() {
           return exists(/databases/$(database)/documents/campaigns/$(campaignId))
             && (isCampaignOwner(campaignId) || isGM());
@@ -626,7 +654,8 @@ service cloud.firestore {
         function validPlacement(rev) {
           let d = request.resource.data;
           return site.matches('site-.+')
-            && d.keys().hasOnly(['version','revision','cell','updatedAt','updatedBy','details'])
+            && d.keys().hasOnly(['version','revision','cell','updatedAt','updatedBy','details','shared'])
+            && synced(d)
             && (!('details' in d) || validEntranceDetails(d.details))
             && d.version == 1 && d.revision is int && d.revision == rev
             && d.updatedAt == request.time && d.updatedBy == request.auth.uid

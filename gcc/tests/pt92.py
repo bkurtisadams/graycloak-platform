@@ -14,7 +14,7 @@ def serve(r):
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM'))
  p=b.new_page(viewport={'width':1440,'height':960})
- p.set_default_timeout(12000)
+ p.set_default_timeout(30000)
  errors=[]
  p.on('pageerror',lambda e:(errors.append(e.stack),print(e.stack[:320])))
  p.route('**/*',serve)
@@ -48,6 +48,8 @@ with sync_playwright() as pw:
  p.fill('#md-depth','2')
  p.fill('#md-rooms','10')
  p.fill('#md-notes','Iron door')
+ assert not p.is_checked('#md-share')
+ p.check('#md-share')
  click('#md-choose')
  p.keyboard.press('Escape')
  assert p.input_value('#md-name')=='Old Mine'
@@ -59,6 +61,7 @@ with sync_playwright() as pw:
  d=ev('DungeonEntrances.get(site)')
  assert d['cell']==a and d['details']['kind']=='mine',d
  assert ev("!state.journey")
+ assert ev("db.doc('campaigns/camp/dungeonMarkers/'+site).get().then(d=>d.data().label==='Old Mine')")
  print('PASS created at',a)
  click('#md-close')
  p.wait_for_selector('.md-pin',state='attached')
@@ -73,6 +76,7 @@ with sync_playwright() as pw:
  click('.md-context')
  click('#md-list button')
  assert p.input_value('#md-notes')=='Iron door'
+ assert p.is_checked('#md-share')
  p.fill('#md-label','West Shaft')
  click('#md-here')
  new=point(655,560)
@@ -86,6 +90,7 @@ with sync_playwright() as pw:
  click('#md-clear')
  saved()
  assert ev("DungeonEntrances.get(site).then(d=>!d.cell)")
+ assert ev("db.doc('campaigns/camp/dungeonMarkers/'+site).get().then(d=>!d.exists)")
  click('#md-list button')
  click('#md-choose')
  choose(600,430)

@@ -38,3 +38,9 @@
 #md-pick {position:fixed;left:50%;transform:translateX(-50%);top:18%;padding:10px 16px;z-index:10020;width:max-content;max-width:85vw}
 #md-pick button {margin-left:10px}
 body.gh-gm #md-owner,#md-owner[hidden],.local-renderer #md-owner {display:none!important}
+#md-editor .md-share{display:flex;align-items:center;gap:9px;color:#ffdb87}
+#md-editor #md-share{width:18px;height:18px;margin:0;accent-color:#ce942e}
+#md-sites strong{overflow-wrap:anywhere}
+#md-editor #md-status{margin:15px 0}
+body:not(.he-editing):not(.mk-preview) #hex-svg .md-pin [data-dungeon-cell]{pointer-events:bounding-box;cursor:pointer}
+#reach-card .md-facts{border-left:3px solid #dea749;padding:3px 8px;overflow-wrap:anywhere}

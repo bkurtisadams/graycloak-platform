@@ -117,7 +117,7 @@ window.CampaignDungeons = (() => {
       if((await tx.get(ref)).exists)throw Error('A dungeon already has that name.');
       tx.set(ref,{name,seed,size,rooms:Number(rooms)||0,depth:plan.targets.length,rolledDepth:!depth,version:1,
         revision:0,holder:'',token:'',touched:stamp()});
-      if(entrance!==null)DungeonEntrances.createIn(tx,ref,uid,entrance);
+      if(entrance!==null)DungeonEntrances.createIn(tx,ref,uid,entrance,name);
     });
     return ref.id;
   }

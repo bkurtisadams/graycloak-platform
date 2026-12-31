@@ -2832,7 +2832,7 @@ function buildSubhexLayer(){
     dot.appendChild(title); featG.appendChild(dot);
     if(mark.known && !mark.sceneOnly) names.push([sp.x,sp.y,mark.label,Q,R0]);
   }
-  window.MapDungeons?.paint(featG,R,bbox);
+  window.MapDungeons?.paint(featG,R,bbox,occupied);
   for (const [x,y,name,q,r] of names) {
     const key = siteAtCell(q,r) ? q+','+r : null;
     if (key) {
@@ -3048,6 +3048,7 @@ function shareWalk(sd){
 // A drawn name can extend across several cells and sit beneath the hex grid.
 function activateMapPlace(e){
   if (e.shiftKey || journeyBusy() || state.journey?.status === 'planning' || window.GHKnowledge?.preview) return false;
+  if(window.MapDungeons?.activate(e))return true;
   const key = document.elementsFromPoint(e.clientX,e.clientY).find(el=>el.dataset?.mapPlace)?.dataset.mapPlace;
   if (!key) return false;
   const [Q,R] = key.split(',').map(Number);
@@ -3137,7 +3138,7 @@ function renderPartyCard(card){
   const leads = !info || info.leader;
   let h = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(title)}</b>`
     + `<div>${rcEsc(place)}${ground ? ' · ' + rcEsc(String(ground).toLowerCase()) : ''}</div>`
-    + siteFacts(p) + (window.GHKnowledge?.facts(p)||"")
+    + siteFacts(p) + (window.MapDungeons?.facts(p)||'') + (window.GHKnowledge?.facts(p)||"")
     + (when ? `<div>${rcEsc(when)}</div>` : '') + `<div class="rc-sub">${rcEsc(status)}</div>`;
   const companions=ADNDWhere.company(activePcId());
   if(!info&&companions.length){
@@ -3334,7 +3335,7 @@ function drawSubhexDest(){
   const {preferRoads,continuous}=subhexDest;
   const stops = subhexDest.via?.length || 0;
   const canLead = !document.body.classList.contains('phud') || window.GHPartyHUD?.cardInfo()?.leader;
-  const facts=siteFacts(subhexDest);
+  const facts=siteFacts(subhexDest)+(window.MapDungeons?.facts(subhexDest)||'');
   const risks = rt.crossings.filter(x=>!subhexFogged(rt.cells[x.i].Q,rt.cells[x.i].R));
   card.innerHTML = `<button type="button" class="rc-x" aria-label="Close">×</button><b>${rcEsc(cap1(subDestName(subhexDest.Q,subhexDest.R,rt.cells.at(-1).t)))}</b>
     ${facts}${window.GHKnowledge?.facts(subhexDest)||""}<div class="rc-facts"><span>${rt.miles} mi</span><span>${spanText(plan.arrival-plan.departure)}</span><span>${plan.eta}</span></div>
@@ -8760,11 +8761,11 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 </script>
 <script src="adnd-class-data.js?v=1100108"></script>
 <script src="adnd-party.js?v=192200"></script>
-<script src="adnd-dungeon-entrances.js?v=pt92"></script>
+<script src="adnd-dungeon-entrances.js?v=pt93"></script>
 <script src="osric-dungeon.js?v=pt92" data-plan-only></script>
-<script src="adnd-campaign-dungeons.js?v=pt91"></script>
-<link rel="stylesheet" href="adnd-map-dungeons.css?v=pt92">
-<script src="adnd-map-dungeons.js?v=pt92"></script>
+<script src="adnd-campaign-dungeons.js?v=pt93"></script>
+<link rel="stylesheet" href="adnd-map-dungeons.css?v=pt93">
+<script src="adnd-map-dungeons.js?v=pt93"></script>
 <script src="adnd-party-hud.js?v=194400"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-retinue.js?v=1100106"></script>
