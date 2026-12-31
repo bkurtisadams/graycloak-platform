@@ -318,7 +318,7 @@ function portHtml(c) {
   return c.portrait ? '<img src="' + ESC(c.portrait) + '" alt="">' : ESC((c.characterName || "?").charAt(0).toUpperCase());
 }
 var MONTHS = [["Needfest", 7], ["Fireseek", 28], ["Readying", 28], ["Coldeven", 28], ["Growfest", 7], ["Planting", 28], ["Flocktime", 28], ["Wealsun", 28], ["Richfest", 7], ["Reaping", 28], ["Goodmonth", 28], ["Harvester", 28], ["Brewfest", 7], ["Patchwall", 28], ["Ready'reat", 28], ["Sunsebb", 28]];
-var START = { year: 570, doy: 364 - 28 + 11 - 1, min: 17 * 60 };
+var START = GHTime.start;
 function getClock(c) {
   const k = lj(clockKey(c));
   return k && k.year ? k : { ...START };

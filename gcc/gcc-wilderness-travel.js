@@ -154,7 +154,7 @@ window.GHWild = (() => {
   }
   function open(){
     const b=read(), p=partySub(), at=p?id(p):'', gm=document.body.classList.contains('gh-gm');
-    const clock=currentClock()??ghAbsOf({year:569,monthIdx:15,day:11},'morning');
+    const clock=currentClock()??GHTime.startAbs;
     const d=ghDateFromAbs(clock).date, w=weather(d,clock,p),history=remember(d,w);
     const climate=w.latitude+'° N · '+(w.estimated?'~':'')+w.elevation.toLocaleString('en-US')+' ft · '+w.terrain.replaceAll('-',' ');
     const dialog=document.createElement('dialog');

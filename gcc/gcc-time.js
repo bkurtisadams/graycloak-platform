@@ -1,8 +1,54 @@
 // Campaign minutes stay numeric in clocks, saves, travel plans and encounter checks.
-globalThis.GHTime = Object.freeze({
+globalThis.GHTime = (()=>{
+  // Needfest occupies days 0–6. Fireseek 1 follows on day 7.
+  const start=Object.freeze({year:570,doy:7,min:17*60});
+  function absolute(k){
+    if(!Number.isInteger(k?.year)||k.year<1||!Number.isInteger(k.doy)||k.doy<0||k.doy>=364||
+       !Number.isInteger(k.min)||k.min<0||k.min>=1440)return null;
+    return (k.year*364+k.doy)*1440+k.min;
+  }
+  const startAbs=absolute(start);
+  function parts(at){
+    if(!Number.isSafeInteger(at)||at<364*1440)throw Error('Invalid campaign minute');
+    const d=Math.floor(at/1440);
+    return {year:Math.floor(d/364),doy:d%364,min:at%1440};
+  }
+  function read(id){
+    const raw=GHSave.getItem(ADNDWhere.clockKey(id));
+    if(!raw)return null;
+    const k=JSON.parse(raw);
+    if(k===null)return null;
+    if(absolute(k)===null)throw Error('Invalid saved character clock. Check the save before travelling.');
+    return k;
+  }
+  // The starting date is a fallback, never a lower bound for old campaigns.
+  function latest(ids){
+    let at=null;
+    for(const id of ids){
+      const n=absolute(read(id));
+      if(n!==null&&(at===null||n>at))at=n;
+    }
+    return at??startAbs;
+  }
+  function sync(ids,at=null){
+    const rows=[...new Set(ids)].map(id=>[id,read(id)]);
+    for(const [,k] of rows){
+      const n=absolute(k);
+      if(n!==null&&(at===null||n>at))at=n;
+    }
+    at??=startAbs;
+    const clock=parts(at);
+    for(const [id,k] of rows){
+      if(absolute(k)===at)continue;
+      GHSave.setItem(ADNDWhere.clockKey(id),JSON.stringify({...k,...clock}));
+    }
+    return at;
+  }
+  return Object.freeze({start,startAbs,absolute,parts,read,latest,sync,
   format(minutes) {
     if (!Number.isFinite(minutes)) return '—';
     const m = ((Math.floor(minutes) % 1440) + 1440) % 1440;
     return (Math.floor(m / 60) % 12 || 12) + ':' + String(m % 60).padStart(2,'0') + (m < 720 ? ' AM' : ' PM');
   }
 });
+})();

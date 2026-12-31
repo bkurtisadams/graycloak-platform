@@ -6,7 +6,7 @@ window.GCCSession=(()=>{
   const mode=()=>map||window.GCCLocalPilot?.outside?'world':SC==='road'?'road':'scene';
   const campaign=()=>ADNDWhere.camp();
   const scoped=name=>ADNDWhere.scoped(name,active());
-  const minute=()=>map?GHWild.currentClock()??ghAbsOf({year:569,monthIdx:15,day:11},state.timeOfDay||'morning'):
+  const minute=()=>map?GHWild.currentClock()??GHTime.startAbs:
     CUR?absMin(getClock(CUR)):null;
   function weather(){
     if(map)return {at:minute(),c:GHClimate.at(partySub()),gm:document.body.classList.contains('gh-gm')&&!window.GHKnowledge?.preview&&!window.GCCFog?.isPreview(),id:active()||'gm'};

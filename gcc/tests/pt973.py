@@ -76,7 +76,7 @@ with sync_playwright() as pw:
       }
       window.routeAt=min=>{
         GHMapHost.setParty(54,49,'-159,69');
-        GHSave.setItem(ADNDWhere.clockKey('b'),JSON.stringify({year:570,doy:346+Math.floor(min/1440),min:min%1440}));
+        for(const id of 'abcd')GHSave.setItem(ADNDWhere.clockKey(id),JSON.stringify({year:570,doy:346+Math.floor(min/1440),min:min%1440}));
         if(!openDestAt(0,0,false,{Q:-160,R:70}))throw Error('No route');
       };
       window.finishTrip=()=>{
@@ -151,5 +151,7 @@ with sync_playwright() as pw:
     }''')
     assert result==[False]*4,result
     print('PASS full-day scene rest for all four PCs')
+    page.wait_for_load_state('networkidle')
+    page.unroute_all(behavior='wait')
     assert not errors,errors
     browser.close()

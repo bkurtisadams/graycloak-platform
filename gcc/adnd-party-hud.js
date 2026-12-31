@@ -902,7 +902,7 @@ body.phud #phud-sheet.on { display:flex; }
     if (!campId){ H.toast("This character isn't on a campaign's roster. Add it on the campaign page, then try again."); H.badge(); return; }
     try {
       const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null');
-      const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : (570 * 364 + 347) * 1440 + 17 * 60;
+      const clockAbs = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : GHTime.startAbs;
       const here = H.partyHex();
       const pid = await P().form(campId, charId, { at: hereAt(), clockAbs, card: baseCard() });
       try { localStorage.removeItem(OFF_KEY); } catch (e) {}

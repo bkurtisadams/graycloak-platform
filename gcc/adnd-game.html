@@ -582,7 +582,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="gcc-time.js?v=1902"></script>
+<script src="gcc-time.js?v=pt981"></script>
 <script src="adnd-chat.js?v=197900"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=196100"></script>
@@ -590,7 +590,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-lifecycle.js?v=194400"></script>
 <script src="adnd-weapon-breakdown.js?v=1100201"></script>
 <script src="adnd-abilities.js?v=1100108"></script>
-<script src="adnd-session.js?v=1100201" data-host="scene"></script>
+<script src="adnd-session.js?v=pt981" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script src="adnd-transfers.js?v=pt82"></script>
 <script src="adnd-inventories.js?v=199917"></script>
@@ -1307,7 +1307,7 @@ function portHtml(c){return c.portrait?'<img src="'+ESC(c.portrait)+'" alt="">':
 
 // ── Greyhawk calendar (per-character clock, minutes) ──
 const MONTHS=[['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
-const START={year:570,doy:(364-28)+11-1,min:17*60};
+const START=GHTime.start;
 function getClock(c){const k=lj(clockKey(c));return k&&k.year?k:{...START};}
 function addMinutes(c,m,k=getClock(c)){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}if(c===CUR&&m>0&&window.burnLight)try{burnLight(Math.round(m));}catch(e){console.warn(e);}return k;}
 function dateText(k){let d=k.doy;for(const [n,len] of MONTHS){if(d<len)return n+' '+(d+1)+', '+k.year+' CY';d-=len;}return '';}
@@ -5694,7 +5694,9 @@ async function assemblePersonal(id){
   const samePlace=c=>sheets[0]&&(stranded(c)||place(c)===place(sheets[0]));
   if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)||!samePlace(c)))
     throw Error('A party member is unavailable. Review the party on the campaign overview.');
-  ADNDWhere.setCompany(uid,ids.filter((_,i)=>!stranded(sheets[i])));
+  const travelling=ids.filter((_,i)=>!stranded(sheets[i]));
+  GHTime.sync(travelling);
+  ADNDWhere.setCompany(uid,travelling);
   personalLeader=id;
   personalMembers=sheets.slice(1).map(raw=>{
     const c=ActorInventory.view(raw),st=c.personalHommlet||{};
@@ -5738,7 +5740,8 @@ function savePartyPositions(leaderPosition){
     if(leaderPosition.site)at.site=leaderPosition.site;
     ADNDWhere.setScene(member.id,SC,at);
     sj(posKey(member.ch,SC),at);
-    sj(clockKey(member.ch),getClock(CUR));
+    const clock=getClock(CUR),prior=lj(clockKey(member.ch));
+    if(!prior||absMin(prior)<=absMin(clock))sj(clockKey(member.ch),clock);
   }
 }
 function savePersonal(){
@@ -7668,6 +7671,7 @@ function roadComplete(id){
   }catch{return false}
 }
 async function enterWorld(id){
+  await GHSave.ready;
   if(window.GCCLocalPilot?.active||blockDeadEntry(id))return;
   if(CUR&&String(CUR._id)!==String(id)){ptyStop();stopCompany();clearTimeout(PCARD.timer)}
   const savedParty=PersonalParty.read(ADNDWhere.camp(),GCCAuth.getUser()?.uid);
@@ -7680,6 +7684,7 @@ async function enterWorld(id){
     try{c=await assemblePersonal(id)}catch(e){show('lobby');renderLobby();toast(e.message);return}
   }else{personalMembers=[];personalLeader=null;c=playable().find(x=>String(x._id)===String(id));}
   if(!c){renderLobby();return;}
+  if(!personalMode())try{GHTime.sync([c._id])}catch(e){toast(e.message);return}
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   const entry=String(id)===ADNDWhere.pc&&outdoors(c)&&!(ADNDRoad.pending(c._id)&&!roadComplete(c._id))&&
@@ -9453,7 +9458,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=pt84"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=pt83"></script>
-<script src="adnd-sheet-runtime.js?v=pt82"></script>
+<script src="adnd-sheet-runtime.js?v=pt981"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

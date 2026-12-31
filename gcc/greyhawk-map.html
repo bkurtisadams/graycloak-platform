@@ -976,7 +976,7 @@
       <div class="jd-date-row">
         <select id="jd-month"></select>
         <input type="number" id="jd-day" min="1" max="28" value="1" title="Day of month">
-        <input type="number" id="jd-year" value="569" title="Common Year">
+        <input type="number" id="jd-year" value="570" title="Common Year">
         <span style="font-size:9px;color:#8b6e45;">CY</span>
       </div>
       <div class="jd-date-row">
@@ -1050,7 +1050,7 @@
 
 
 <script src="adnd-locations.js"></script>
-<script src="gcc-time.js?v=1902"></script>
+<script src="gcc-time.js?v=pt981"></script>
 <script src="adnd-chat.js?v=197900"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script>
@@ -1071,7 +1071,7 @@ if(window.GCCMapOwner){
 <script src="adnd-lifecycle.js?v=194400"></script>
 <script src="adnd-weapon-breakdown.js?v=1100201"></script>
 <script src="adnd-abilities.js?v=1100108"></script>
-<script src="adnd-session.js?v=1100201" data-host="world"></script>
+<script src="adnd-session.js?v=pt981" data-host="world"></script>
 <script src="adnd-membership.js?v=195900"></script>
 <script>
 // Resolve stale map bookmarks before starting journey timers. Leave the save intact.
@@ -1129,9 +1129,9 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-weather.js?v=62f0aaa1"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
-<script src="gcc-camp.js?v=pt973"></script>
+<script src="gcc-camp.js?v=pt981"></script>
 <script src="gcc-climate.js?v=193800"></script>
-<script src="gcc-wilderness-travel.js?v=pt972"></script>
+<script src="gcc-wilderness-travel.js?v=pt981"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -2983,8 +2983,8 @@ function marchPlan(rt,o={},credit=null){
   const autoCamp=o.autoCamp??overnightStops();
   const abs=Number.isFinite(o.abs)?o.abs:o.date?null:
     (document.body.classList.contains('phud')?window.GHPartyHUD?.departureAbs():pcClockAbs());
-  const date=Number.isFinite(abs)?ghDateFromAbs(abs).date:o.date||{monthIdx:15,day:11,year:569};
-  let clock=Number.isFinite(abs)?abs:ghAbsOf(date,o.tod||state.timeOfDay||'morning');
+  const date=Number.isFinite(abs)?ghDateFromAbs(abs).date:o.date||ghDateFromAbs(GHTime.startAbs).date;
+  let clock=Number.isFinite(abs)?abs:o.date?ghAbsOf(date,o.tod||state.timeOfDay||'morning'):GHTime.startAbs;
   const departure=clock, initial=Math.floor(clock/1440);
   let i=0,first=null,paid=0;
   const edge=idx=>[rt.cells[idx].Q,rt.cells[idx].R,rt.cells[idx+1].Q,rt.cells[idx+1].R,rt.move,rt.T[idx+1]-rt.T[idx]].join(',');
@@ -3235,7 +3235,7 @@ function renderHexCard(card){
   card.querySelector('.rc-hex').onclick = () => { clearSubhexDest(); onHexClick(col, row); };
 }
 function flightDeparture(){
-  return window.GHPartyHUD?.departureAbs?.()??pcClockAbs()??ghAbsOf({monthIdx:15,day:11,year:569},'morning');
+  return window.GHPartyHUD?.departureAbs?.()??pcClockAbs()??GHTime.startAbs;
 }
 function flightPlan(sd,departure){
   const local=GHTravel.card()?.flight||[],rows=window.GHPartyHUD?.flightRows?.(local)||local;
@@ -3829,13 +3829,15 @@ function nearbySites(card,c){
 }
 function partySiteKey(){ return ADNDWhere.scoped('gh-party-site'); }
 // A character's own clock (the game's gcc-clock-<id>), in minutes; a march by a character in no party moves it on.
-function pcClockAbs(){ const id = activePcId(); if (!id) return null; try { const k = JSON.parse(GHSave.getItem(ADNDWhere.clockKey(id)) || 'null'); return k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null; } catch (e) { return null; } }
+function pcClockAbs(){
+  const id=activePcId();
+  return id?GHTime.latest([id,...ADNDWhere.company(id)]):null;
+}
 function pushPcClock(j){
-  const id = activePcId(); if (!id || document.body.classList.contains('phud') || !window.GHMapHost) return;
-  const out = GHMapHost.journey(j), mine = pcClockAbs(); if (!out || !Number.isFinite(out.abs) || (mine != null && out.abs <= mine)) return;
-  const y = Math.floor(out.abs / (364 * 1440)), m = out.abs - y * 364 * 1440, doy = Math.floor(m / 1440);
-  const clock=JSON.stringify({year:y,doy,min:m-doy*1440});
-  try { for(const member of [id,...ADNDWhere.company(id)])GHSave.setItem(ADNDWhere.clockKey(member),clock); } catch (e) {}
+  const id=activePcId();
+  if(!id||document.body.classList.contains('phud')||!window.GHMapHost)return;
+  const at=GHMapHost.journey(j)?.abs;
+  if(Number.isSafeInteger(at))GHTime.sync([id,...ADNDWhere.company(id)],at);
 }
 const MARCH_DAY_MIN = 720;
 // One wandering-monster check for each half day's march and one at night (OSRIC GMG 2.4.1.3; GM ruling, Dec 2026):
@@ -5745,15 +5747,12 @@ function openJourneyPlanner(col, row){
   monthSel.innerHTML = GH_CALENDAR.months.map((m, i) =>
     `<option value="${i}">${m.name}${m.festival ? ' (festival)' : ''}</option>`
   ).join('');
-  // Default start = current side-panel time-of-day + a sensible date.
-  // Phase 1 doesn't persist last-used dates; if the user wants pre-fill
-  // we add it later. Defaults: Sunsebb 11, 569 CY (matches the campaign
-  // memory). The GM can change anything before clicking Begin.
+  const initial=ghDateFromAbs(flightDeparture());
   jdSuppressRecompute = true;
-  monthSel.value = '15';                                 // Sunsebb
-  document.getElementById('jd-day').value = '11';
-  document.getElementById('jd-year').value = '569';
-  document.getElementById('jd-tod').value = state.timeOfDay || 'morning';
+  monthSel.value=String(initial.date.monthIdx);
+  document.getElementById('jd-day').value=String(initial.date.day);
+  document.getElementById('jd-year').value=String(initial.date.year);
+  document.getElementById('jd-tod').value=initial.tod;
   document.getElementById('jd-has-guide').checked = !!(state.lostPrefs && state.lostPrefs.hasGuide);
   document.getElementById('jd-has-map'  ).checked = !!(state.lostPrefs && state.lostPrefs.hasMap);
   document.getElementById('jd-following-feature').checked = !!(state.lostPrefs && state.lostPrefs.followingFeature);
@@ -5799,7 +5798,7 @@ function buildJourneyPlan(destCol, destRow){
     profile,
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight',           // 'straight' | 'manual'
-    startDate: { monthIdx: 15, day: 11, year: 569 },
+    startDate: ghDateFromAbs(flightDeparture()).date,
     startTimeOfDay: state.timeOfDay || 'morning',
     estDays: 0, estChecks: 0,
     impassable: false, impassableReason: null,
@@ -5922,7 +5921,7 @@ function recomputeJourneyPlan(){
   dayInput.max = String(maxDay);
   let day = parseInt(dayInput.value, 10) || 1;
   if (day < 1) day = 1; if (day > maxDay) { day = maxDay; dayInput.value = String(day); }
-  const year = parseInt(document.getElementById('jd-year').value, 10) || 569;
+  const year = parseInt(document.getElementById('jd-year').value, 10) || GHTime.start.year;
   j.startDate = { monthIdx, day, year };
   j.startTimeOfDay = document.getElementById('jd-tod').value || 'morning';
   // Duration + projected checks.
@@ -8835,7 +8834,7 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 <script src="adnd-campaign-dungeons.js?v=pt94"></script>
 <link rel="stylesheet" href="adnd-map-dungeons.css?v=pt93">
 <script src="adnd-map-dungeons.js?v=pt94"></script>
-<script src="adnd-party-hud.js?v=pt972"></script>
+<script src="adnd-party-hud.js?v=pt981"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8990,7 +8989,7 @@ window.GHMapHost = {
 };
 if(!window.GCCMapOwner)GHPartyHUD.init(GHMapHost);
 </script>
-<script src="gcc-discoveries.js?v=192801"></script>
+<script src="gcc-discoveries.js?v=pt981"></script>
 <script src="gcc-knowledge.js?v=194900"></script>
 <script>
 if(window.GCCMapOwner)window.GCCSync=GCCMapOwner.sync;
@@ -9004,7 +9003,7 @@ else document.write('<script src="gcc-sync.js?v=b9be81ca"><\/script>');
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-quests.js?v=199700"></script>
 <script src="gcc-travel-tools.js?v=partytravel1"></script>
-<script src="adnd-sheet-runtime.js?v=1102900"></script>
+<script src="adnd-sheet-runtime.js?v=pt981"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

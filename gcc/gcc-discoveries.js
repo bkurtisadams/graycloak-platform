@@ -14,7 +14,7 @@ window.GHDiscoveries=(()=>{
   const rank=x=>Math.max(x.mode==='always'?2:0,finds()[x.id]?.rank||0);
   const local=c=>defs(c).filter(x=>rank(x)>=2);
   const shared=()=>document.body.classList.contains('phud');
-  const now=()=> (shared()?window.GHPartyHUD?.departureAbs():null) ?? pcClockAbs() ?? ghAbsOf({year:569,monthIdx:15,day:11},'morning');
+  const now=()=> (shared()?window.GHPartyHUD?.departureAbs():null) ?? pcClockAbs() ?? GHTime.startAbs;
   const stamp=()=>ghDateLabel(ghDateFromAbs(now()).date);
   function entrance(Q,R){
     const x=local({Q,R}).find(x=>x.scene && ADNDLocations.scenes(ADNDWhere.camp())[x.scene]);
@@ -53,9 +53,8 @@ window.GHDiscoveries=(()=>{
     try{
       const start=now(), end=start+minutes(), hit=campChecks(start,end,'search'), until=hit?.abs??end;
       if(group)await h.searchUntil(until);
-      const k=ADNDWhere.clockKey(activePcId()), prev=JSON.parse(GHSave.getItem(k)||'{}')||{};
-      const day=Math.floor(until/1440);
-      GHSave.setItem(k,JSON.stringify({...prev,year:Math.floor(day/364),doy:day%364,min:until%1440}));
+      const id=activePcId();
+      GHTime.sync([id,...ADNDWhere.company(id)],until);
       if(hit){
         if(!GHMapHost.stageCamp(hit))showToast('Search interrupted by '+(hit.result.monster?.name||'an encounter'));
         return;

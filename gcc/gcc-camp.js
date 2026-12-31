@@ -187,12 +187,9 @@ window.GHCamp=(()=>{
       d.close();d.remove();
       if(shared)return GHPartyHUD.act('camp','confirmed');
       const hit=campChecks(from,until),end=hit?.abs??until;
-      const day=Math.floor(end/1440),store=globalThis.GHSave||localStorage;
       try{
-        for(const member of new Set([activePcId(),...ADNDWhere.company(activePcId())])){
-          const key=ADNDWhere.clockKey(member),k=JSON.parse(store.getItem(key)||'{}');
-          store.setItem(key,JSON.stringify({...k,year:Math.floor(day/364),doy:day%364,min:end%1440}));
-        }
+        const id=activePcId();
+        GHTime.sync([id,...ADNDWhere.company(id)],end);
       }catch{return showToast('Could not save camp time. Check browser storage.')}
       if(hit){hit.result.watch=interrupt(end,null,from);return GHMapHost.stageCamp(hit)}
       finish(from,end);
