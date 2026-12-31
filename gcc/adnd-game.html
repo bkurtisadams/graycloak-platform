@@ -582,7 +582,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="gcc-time.js?v=pt981"></script>
+<script src="gcc-time.js?v=pt982"></script>
 <script src="adnd-chat.js?v=197900"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=196100"></script>
@@ -600,17 +600,17 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-wilderness.js?v=pt1"></script>
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
-<script src="gcc-march.js?v=pt973"></script>
+<script src="gcc-march.js?v=pt982"></script>
 <script src="adnd-combat-save.js?v=pt11"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=pt83"></script>
 <script src="adnd-party-loot.js?v=pt84"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
-<script src="adnd-economy.js?v=rd2"></script>
-<script src="adnd-dungeon-rest.js?v=pt1"></script>
+<script src="adnd-economy.js?v=pt982"></script>
+<script src="adnd-dungeon-rest.js?v=pt982"></script>
 <script src="adnd-barghest.js?v=pt4"></script>
-<script src="adnd-road.js?v=pt4"></script>
+<script src="adnd-road.js?v=pt982"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -1309,7 +1309,11 @@ function portHtml(c){return c.portrait?'<img src="'+ESC(c.portrait)+'" alt="">':
 const MONTHS=[['Needfest',7],['Fireseek',28],['Readying',28],['Coldeven',28],['Growfest',7],['Planting',28],['Flocktime',28],['Wealsun',28],['Richfest',7],['Reaping',28],['Goodmonth',28],['Harvester',28],['Brewfest',7],['Patchwall',28],["Ready'reat",28],['Sunsebb',28]];
 const START=GHTime.start;
 function getClock(c){const k=lj(clockKey(c));return k&&k.year?k:{...START};}
-function addMinutes(c,m,k=getClock(c)){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}sj(clockKey(c),k);if(c===CUR)try{bleedOut(m);}catch(e){}if(c===CUR&&m>0&&window.burnLight)try{burnLight(Math.round(m));}catch(e){console.warn(e);}return k;}
+function saveClock(c,k){
+  sj(clockKey(c),k);
+  if(!SceneEconomy.current)GHTime.saved(c._id);
+}
+function addMinutes(c,m,k=getClock(c)){if(window.ROAD&&window.ROAD.spend&&c===CUR)window.ROAD.spend(Math.round(m));k.min+=Math.round(m);while(k.min>=1440){k.min-=1440;k.doy++;if(k.doy>=364){k.doy=0;k.year++;}}saveClock(c,k);if(c===CUR)try{bleedOut(m);}catch(e){}if(c===CUR&&m>0&&window.burnLight)try{burnLight(Math.round(m));}catch(e){console.warn(e);}return k;}
 function dateText(k){let d=k.doy;for(const [n,len] of MONTHS){if(d<len)return n+' '+(d+1)+', '+k.year+' CY';d-=len;}return '';}
 function partOfDay(min){const h=min/60;return h<5?'night':h<7?'dawn':h<12?'morning':h<17?'afternoon':h<19?'evening':h<21?'dusk':'night';}
 function timeText(k){return partOfDay(k.min)+', '+GHTime.format(k.min);}
@@ -2092,7 +2096,7 @@ function ptyWatch(pid){
 function ptyFollow(){
   const p=PTY.party;if(!p||!CUR)return;
   const t=p.clock&&+p.clock.abs;
-  if(Number.isFinite(t)&&t>absMin(getClock(CUR))){sj(clockKey(CUR),fromAbs(t));hud();}
+  if(Number.isFinite(t)&&t>absMin(getClock(CUR))){saveClock(CUR,fromAbs(t));hud();}
   const key='gcc-party-rested-'+PTY.pid+'-'+CUR._id,got=+p.rested||0;let had=null;try{had=localStorage.getItem(key);}catch(e){}
   try{localStorage.setItem(key,String(got));}catch(e){}
   if(had==null)return;const days=got-(+had);if(!(days>0))return;
@@ -7594,8 +7598,9 @@ function openWin(kind,focusQuest=null){
     const ca=isWarrior()?(conProf().fighterHitPointAdjustment??conProf().hitPointAdjustment):conProf().hitPointAdjustment;
     const rows='<div class="kv"><span>Hit points</span><b>'+hp+' / '+mx+'</b><span>Days of rest so far</span><b>'+st+'</b>'+
       (rec?'<span>Recovering until</span><b>'+ESC(dateText(fromAbs(recoveryEnd()))+' · '+GHTime.format(fromAbs(recoveryEnd()).min))+'</b>':'')+'</div>';
+    const march=GHMarch.status([String(CUR._id),...ADNDWhere.company(CUR._id)]);
     winShell('Rest',pl&&pl.kind==='inn'?(+c.innNights>0?'A bed at the inn · '+c.innNights+' free night'+(+c.innNights===1?'':'s')+' in a private room, then 1 sp a night':'A bed at the inn · 1 sp a night (dormitory)'):'Resting where you are · free',
-      rows+recoveryRows()+DungeonRest.panel()+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Sleep for at least 4 hours to refresh spells. Rememorization takes 15 minutes per spell level.<br>Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
+      rows+(march?'<div data-march-status>'+ESC(march)+'</div>':'')+recoveryRows()+DungeonRest.panel()+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Sleep for at least 4 hours to refresh spells. Rememorization takes 15 minutes per spell level.<br>Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
       (needsHealing()?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit ('+recoverDays()+' d)</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
@@ -9458,7 +9463,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=pt84"></script>
 <script src="adnd-items.js?v=1100102"></script>
 <script src="adnd-traps.js?v=pt83"></script>
-<script src="adnd-sheet-runtime.js?v=pt981"></script>
+<script src="adnd-sheet-runtime.js?v=pt982"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

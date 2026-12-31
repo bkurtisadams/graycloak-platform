@@ -325,7 +325,7 @@
         P.dist = { roll, close, yd: roll * 10, squares: roll * 10 * 3 / 5 };
       }
       P.started = true;
-      if(Number.isFinite(P.atAbs)&&P.atAbs>absMin(getClock(c)))sj(clockKey(c),fromAbs(P.atAbs));
+      if(Number.isFinite(P.atAbs)&&P.atAbs>absMin(getClock(c)))saveClock(c,fromAbs(P.atAbs));
       P.startAbs = absMin(getClock(c));
       ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'].forEach(k => localStorage.removeItem(k + c._id));
       if(!store(P))throw Error('Could not save the encounter start.');

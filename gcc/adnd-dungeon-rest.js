@@ -248,7 +248,14 @@ window.DungeonRest=(()=>{
     }
     const short=b.food<units||b.water<units;
     if(units)for(const k of ['food','water'])b[k]=Math.max(0,(+b[k]||0)-units);
-    try{GHSave.setItem(key(),JSON.stringify(b));}catch{toast('Cannot save camp supplies.');return false;}
+    // An interruption can advance the clock past midnight after b was read.
+    // Merge only supply changes into the freshly settled field book.
+    try{
+      const latest=read();
+      latest.food=b.food;latest.water=b.water;
+      if(interrupted)latest.campMinutes=b.campMinutes;
+      GHSave.setItem(key(),JSON.stringify(latest));
+    }catch{toast('Cannot save camp supplies.');return false;}
     if(units)logl((short?'Short supplies. ':'')+b.food+' food / '+b.water+' water left.');
     return true;
   }

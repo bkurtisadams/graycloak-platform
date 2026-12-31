@@ -1050,7 +1050,7 @@
 
 
 <script src="adnd-locations.js"></script>
-<script src="gcc-time.js?v=pt981"></script>
+<script src="gcc-time.js?v=pt982"></script>
 <script src="adnd-chat.js?v=197900"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script>
@@ -1103,7 +1103,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-travel-storage.js?v=194200"></script>
 <script src="gcc-flight.js?v=192600"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
-<script src="gcc-march.js?v=pt973"></script>
+<script src="gcc-march.js?v=pt982"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -7134,6 +7134,7 @@ async function applyRoadResult(){
       if(j.campResumeAt===j.cursor)j.campResumeAt+=spent;
       GHClock.delay(j,spent);
       j.sub.accounted=j.cursor;
+      GHMarch.close(j.cursor,j.sub.marchGroup,j);
       const s=j.sub;
       j.currentDay=Math.floor(j.cursor/1440)-Math.floor(s.departure/1440);
       j.currentDate=ghDateFromAbs(j.cursor).date;
@@ -8529,6 +8530,8 @@ function init(){
     }
     GHTravelStorage.prepare();
     const restored = loadActiveJourney();
+    const clockOwner=activePcId();
+    if(clockOwner)GHTime.saved(clockOwner);
     if(window.GCCMapOwner&&!GCCMapOwner.resuming&&restored)return GCCMapOwner.fail();
     if(!window.GCCMapOwner)GHTravelBackup.start();
     if (restored){
@@ -8834,7 +8837,7 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 <script src="adnd-campaign-dungeons.js?v=pt94"></script>
 <link rel="stylesheet" href="adnd-map-dungeons.css?v=pt93">
 <script src="adnd-map-dungeons.js?v=pt94"></script>
-<script src="adnd-party-hud.js?v=pt981"></script>
+<script src="adnd-party-hud.js?v=pt982"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -9003,7 +9006,7 @@ else document.write('<script src="gcc-sync.js?v=b9be81ca"><\/script>');
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-quests.js?v=199700"></script>
 <script src="gcc-travel-tools.js?v=partytravel1"></script>
-<script src="adnd-sheet-runtime.js?v=pt981"></script>
+<script src="adnd-sheet-runtime.js?v=pt982"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

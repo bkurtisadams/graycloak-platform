@@ -6,7 +6,7 @@ window.GHMarch=(()=>{
   // Character field books are already scoped to the campaign and character.
   // Keep the result with each traveller, including when the leader changes.
   function ids(){
-    const id=typeof activePcId==='function'?activePcId():ADNDWhere.pc;
+    const id=typeof activePcId==='function'?activePcId():(window.GCCSession?.active?.()||ADNDWhere.pc);
     return id?[...new Set([id,...ADNDWhere.company(id)].map(String))]:[];
   }
   const key=id=>ADNDWhere.scoped('gh-field-book',id);
@@ -68,6 +68,7 @@ window.GHMarch=(()=>{
   // forced movement, then compare with the day's peak only when the day closes.
   const day=t=>Math.floor(t/1440);
   function close(at,group=ids(),j=null){
+    if(!Number.isFinite(at))return [];
     const reports=new Set();
     for(const id of group){
       const row=read(id).today;
@@ -75,10 +76,13 @@ window.GHMarch=(()=>{
       if(!row.roll){update(id,m=>{delete m.today});continue}
       const {roll,chance,exhausted}=osric(row.peak,row.roll);
       const report='Forced march · d100 '+roll+' vs '+chance+'% · '+(exhausted?'Exhausted · rest 24 hours':'No exhaustion');
-      for(const member of row.group){
-        if(read(member).today?.day!==row.day)continue;
+      // A returning PC may now travel under another leader. Resolve only
+      // members still carrying this group's original roll and peak.
+      for(const member of new Set([id,...(row.group||[])])){
+        const other=read(member).today;
+        if(other?.day!==row.day||other.roll!==roll||other.peak!==row.peak)continue;
         update(member,m=>{
-          m.last={...row,exhausted,report};
+          m.last={...other,exhausted,report,resolvedAt:(row.day+1)*1440};
           delete m.today;
           if(exhausted)m.exhausted=true;
         });
@@ -88,12 +92,16 @@ window.GHMarch=(()=>{
     for(const message of reports){
       if(j)j.log.push({type:'road-encounter',day:j.currentDay,date:{...j.currentDate},message});
       if(typeof showToast==='function')showToast(message);
+      else if(typeof logl==='function'&&typeof CUR!=='undefined'&&CUR&&group.includes(String(CUR._id)))
+        logl('Midnight · '+message);
     }
     return [...reports];
   }
   function record(j,to){
     const s=j.sub;
-    if(!s||s.flight||!Number.isFinite(to))return;
+    if(!s||!Number.isFinite(to))return;
+    // A flight can cross midnight after a ground march. It adds no exertion.
+    if(s.flight){close(to,undefined,j);return}
     let from=s.accounted??s.departure;
     if(!(to>from))return;
     const group=s.marchGroup??=ids();
@@ -102,12 +110,18 @@ window.GHMarch=(()=>{
       const date=day(from),end=Math.min(to,(date+1)*1440);
       close(from,group,j);
       const elapsed=minutes(s.spans,from,end);
-      if(elapsed>0&&group.length){
-        const previous=group.map(read).map(m=>m.today).find(r=>r?.day===date);
+      // A saved route can lag behind its field book after an interrupted save.
+      // Never open a new check for a date already resolved.
+      const due=elapsed>0?group.filter(id=>{
+        const m=read(id);
+        return !(m.last?.day>=date||m.today?.day>date);
+      }):[];
+      if(due.length){
+        const previous=due.map(read).map(m=>m.today).find(r=>r?.day===date);
         const peak=Math.max(valid(s.pace),previous?.peak||1);
         const roll=previous?.roll??(peak>1?1+Math.floor(Math.random()*100):null);
         const signature=[s.departure,from,end].join('/');
-        for(const id of group)update(id,m=>{
+        for(const id of due)update(id,m=>{
           const old=m.today?.day===date?m.today:null;
           if(old?.signature===signature)return;
           m.today={day:date,peak,roll,signature,group,minutes:(old?.minutes||0)+elapsed};
@@ -140,12 +154,13 @@ window.GHMarch=(()=>{
       }
     });
   }
-  function status(){
-    const all=company(),t=all.find(m=>m.today)?.today;
+  function status(group=ids()){
+    const all=group.map(read),t=all.find(m=>m.today)?.today;
     const parts=[];
-    if(t)parts.push('Today · '+spanText(t.minutes)+' underway'+(t.peak>1?' · '+extra(t.peak)+'% exhaustion risk at midnight':''));
+    const duration=n=>[Math.floor(n/60)?Math.floor(n/60)+'h':'',n%60?n%60+'m':''].filter(Boolean).join(' ')||'0m';
+    if(t)parts.push('Today · '+duration(t.minutes)+' underway'+(t.peak>1?' · '+extra(t.peak)+'% exhaustion risk at midnight':''));
     const last=all.find(m=>m.last?.roll)?.last;
-    if(last)parts.push('Last forced march · d100 '+last.roll+' vs '+extra(last.peak)+'%');
+    if(last)parts.push('Last forced march · d100 '+last.roll+' vs '+extra(last.peak)+'%'+(last.exhausted?'':' · No exhaustion'));
     if(all.some(m=>m.exhausted))parts.push('Exhausted · rest a full day or consult the GM');
     else if(last?.exhausted)parts.push('Recovered');
     if(all.some(m=>m.pending))parts.push('Pushed on · GM resolution pending');

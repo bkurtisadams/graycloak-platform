@@ -30,6 +30,14 @@ globalThis.GHTime = (()=>{
     }
     return at??startAbs;
   }
+  // Check only committed clocks. Payment actions may stage a clock and roll it back.
+  function settled(ids,at){
+    if(!Number.isSafeInteger(at)||!ids.length)return;
+    globalThis.GHMarch?.close(at,ids);
+  }
+  function saved(id){
+    settled([String(id)],absolute(read(id)));
+  }
   function sync(ids,at=null){
     const rows=[...new Set(ids)].map(id=>[id,read(id)]);
     for(const [,k] of rows){
@@ -42,9 +50,11 @@ globalThis.GHTime = (()=>{
       if(absolute(k)===at)continue;
       GHSave.setItem(ADNDWhere.clockKey(id),JSON.stringify({...k,...clock}));
     }
+    // Also reconcile a pre-PT9.8.2 save whose clock passed midnight already.
+    settled(rows.map(([id])=>String(id)),at);
     return at;
   }
-  return Object.freeze({start,startAbs,absolute,parts,read,latest,sync,
+  return Object.freeze({start,startAbs,absolute,parts,read,latest,sync,saved,
   format(minutes) {
     if (!Number.isFinite(minutes)) return '—';
     const m = ((Math.floor(minutes) % 1440) + 1440) % 1440;

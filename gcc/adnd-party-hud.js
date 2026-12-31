@@ -803,7 +803,7 @@ body.phud #phud-sheet.on { display:flex; }
         if (hit){
           await P().move(campId, partyId, { clockAbs: hit.abs, checks:checks() });
           await say('The party made camp, and the camp was disturbed' + (hit.slot === 'night' ? ' in the night.' : '.'), 'note');
-          try { const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } (globalThis.GHSave||localStorage).setItem(ADNDWhere.clockKey(charId), JSON.stringify(k)); } } catch (e) {}
+          GHTime.sync([charId],hit.abs);
           hit.result.watch=GHCamp.interrupt(hit.abs,null,a0);
           if (H.stageCamp && H.stageCamp(hit)) return;
         } else {
@@ -857,9 +857,7 @@ body.phud #phud-sheet.on { display:flex; }
     if (t != null && t !== lastAbs){
       lastAbs = t;
       try {
-        const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null');
-        const mine = k && k.year ? (k.year * 364 + k.doy) * 1440 + k.min : null;
-        if (mine == null || t > mine) (globalThis.GHSave||localStorage).setItem(ADNDWhere.clockKey(charId), JSON.stringify(P().fromAbs(t)));
+        if(t>0)GHTime.sync([charId],t);
       } catch (e) {}
     }
     healFromRest();

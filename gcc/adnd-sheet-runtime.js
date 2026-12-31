@@ -335,6 +335,7 @@ function addMinutes(c, m, k = getClock(c)) {
     }
   }
   sj(clockKey(c), k);
+  GHTime.saved(c._id);
   if (c === CUR) try {
     bleedOut(m);
   } catch (e) {

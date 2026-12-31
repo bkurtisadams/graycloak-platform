@@ -76,6 +76,7 @@ window.SceneEconomy=(()=>{
       for(const k of [CHARS_KEY,...work.pending.keys()])if(!k.startsWith('gcc-expedition:rd2:')&&typeof GCCSync!=="undefined")GCCSync.notifySync?.(k);
       if(work.pending.has(j.ret))henchSoon();
     }catch(e){console.warn(e);toast('Saved locally. Check sync status.');}
+    if(work.pending.has(j.clock))GHTime.saved(id);
     for(const message of work.messages)say(...message);
     return result;
   }
