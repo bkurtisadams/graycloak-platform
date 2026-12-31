@@ -605,7 +605,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=pt83"></script>
-<script src="adnd-party-loot.js?v=pt84"></script>
+<script src="adnd-party-loot.js?v=pt983"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
 <script src="adnd-economy.js?v=pt982"></script>
 <script src="adnd-dungeon-rest.js?v=pt982"></script>
@@ -6484,24 +6484,23 @@ function shareXP(xp){
   saveRet();return {mine,res:awardXP(mine),notes,T};
 }
 function owedGp(){return party().reduce((s,m)=>s+(+m.owedSp||0),0)/10;}
-function payMember(m,sp){       // pay what you can from your purse; the rest stays owed
-  const gp=sp/10,pu=purse(CUR),have=ADNDPurse.toGP(pu),pay=Math.min(gp,have);
-  if(pay>0)setPurse(CUR,ADNDPurse.deductGP(pu,pay).purse);
+function payMember(m,sp,credit=0){       // pay what you can from your purse; the rest stays owed
+  const gp=sp/10,pu=purse(CUR),have=ADNDPurse.toGP(pu),debit=Math.min(Math.max(0,Math.round((gp-credit)*100)/100),have),pay=credit+debit;
+  if(debit>0)setPurse(CUR,ADNDPurse.deductGP(pu,debit).purse);
   const left=Math.round((gp-pay)*10);m.owedSp=(+m.owedSp||0)+Math.max(0,left);
   if(m.kind==='henchman'&&pay>0){m.ch.wealthGP=(+(m.ch.wealthGP||0))+Math.floor(pay);}
   return pay;
 }
 // back in Hommlet: dungeon pay and shares are settled, and soldiers' monthly wages fall due
-function homeComing(v){
+function homeComing({v,T,members,credits}){
   const now=nowAbs(),days=RET.departAbs!=null?Math.max(1,Math.ceil((now-RET.departAbs)/1440)):0,rows=[];let paid=0;
   RET.departAbs=null;
-  const T=shareTotal();
-  party().forEach(m=>{let sp=0,why=[];
+  members.forEach(m=>{let sp=0,why=[];
     if(days){if(m.kind==='torchbearer'||m.kind==='porter'){sp+=3*R9.STANDARD[m.kind].daily*days;why.push(days+' day'+(days>1?'s':'')+' at 3 sp');}
       else if(m.kind==='soldier'){const x=Math.ceil(2*R9.wageOf(m)/30*days);sp+=x;why.push('dungeon pay '+x+' sp');}}
-    const share=v>0?Math.floor(v*memberShares(m)/T):0;if(share){sp+=share*10;why.push((m.personalPC?'full':memberShares(m)===2?'half':'quarter')+' share '+share+' gp');}
+    const share=v>0?Math.floor(v*memberShares(m)/T):0;if(share&&!m.personalPC){sp+=share*10;why.push((m.personalPC?'full':memberShares(m)===2?'half':'quarter')+' share '+share+' gp');}
     if(m.kind==='henchman'&&share>0){const was=canTrain(m.ch);awardXPTo(m.ch,share);if(!was&&canTrain(m.ch))rows.push(ESC(m.name)+' is ready to train.');}
-    if(sp>0){const p=payMember(m,sp);paid+=p;rows.push(ESC(m.name)+': '+why.join(', ')+' — paid '+(Math.round(p*10)/10)+' gp'+(+m.owedSp?' <b class="foe">('+(m.owedSp/10)+' gp still owed)</b>':''));}
+    if(sp>0){const p=payMember(m,sp,credits.get(m));paid+=p;rows.push(ESC(m.name)+': '+why.join(', ')+' — paid '+(Math.round(p*10)/10)+' gp'+(+m.owedSp?' <b class="foe">('+(m.owedSp/10)+' gp still owed)</b>':''));}
   });
   payDue();saveRet();saveChar(CUR);
   if(rows.length)card('<div><b>Settling up with your company</b></div>'+rows.map(r=>'<div class="d">'+r+'</div>').join(''));
@@ -6678,12 +6677,11 @@ function bankPending(coins,items,pile,carrier=CUR){
 }
 function pendingValue(){return PartyLoot.value();}
 function bankTreasure(){
-  if(pendingValue()>0||RET?.departAbs!=null||personalMembers.length)return SceneEconomy.run(settleTreasure);
-  return settleTreasure();
+  return PartyLoot.settle();
 }
-function settleTreasure(){
-  const v=PartyLoot.pool();
-  const T=RET?homeComing(v):4,mine=Math.floor(v*4/T);      // your company's shares are paid out of it in coin (4/2/1)
+function settleTreasure(plan){
+  const {v,T}=plan,mine=Math.floor(v*4/T);
+  if(RET)homeComing(plan);
   if(v<=0){saveChar(CUR);return;}
   awardXP(mine);
   card('<div><b class="hit">Treasure brought home</b></div><div class="d">'+v.toLocaleString()+' gp in coin, gems and jewellery'+(T>4?' · your four shares of '+T+' = <b>'+mine.toLocaleString()+' XP</b>':' = <b>'+v.toLocaleString()+' XP</b>')+' · total '+xpTotal(CUR).toLocaleString()+'</div>');
@@ -7746,7 +7744,10 @@ async function enterWorld(id){
   $('leave-btn').textContent=exitLabel();
   resize();hud();renderFeed();
   if(!pos&&SCENES[sc]&&SCENES[sc].miles)shortTermStayBehind();
-  if(!pos&&sc==='hommlet'){bankTreasure();if(RET){processArrivals();RET.awaySince=null;saveRet();}}
+  if(sc==='hommlet'){
+    if(!pos||PartyLoot.returning().some(c=>Object.values(c.pendingCoins||{}).some(Number)||(c.items||[]).some(r=>r.pendingXP&&!awayOf(c,r))))bankTreasure();
+    if(!pos&&RET){processArrivals();RET.awaySince=null;saveRet();}
+  }
   PTY.char=null;ptyCheck();henchLoad();
   ensurePcBook(CUR);if(window.ADNDQuests)ADNDQuests.tick();
   window.GCCSidebar?.resume();

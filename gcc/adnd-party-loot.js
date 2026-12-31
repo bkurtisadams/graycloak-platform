@@ -36,21 +36,84 @@ const PartyLoot=(()=>{
     }
     return Math.floor(cp/rates.gp);
   }
-  function pool(){
-    // Only recovered coins enter the leader's existing payment routine.
-    // Items remain with their carriers. Round once for the whole expedition.
-    const sheets=returning(),v=value(sheets),pool=purse(CUR);
-    for(const c of sheets){
-      if(c!==CUR){
-        const p=purse(c);
-        for(const k of COIN_K){const n=tracked(c,k,p);p[k]-=n;pool[k]+=n;}
-        setPurse(c,p);
+  function plan(){
+    const sheets=returning(),v=value(sheets),coins=ADNDPurse.empty();
+    const members=party().filter(m=>!m.personalPC||sheets.includes(m.ch));
+    const T=4+members.reduce((n,m)=>n+memberShares(m),0);
+    const inputs=sheets.map(c=>{
+      const p=purse(c),taken={};
+      for(const k of COIN_K){
+        taken[k]=tracked(c,k,p);
+        coins[k]+=taken[k];
       }
-      c.pendingCoins=Object.fromEntries(COIN_K.map(k=>[k,0]));
-      for(const r of c.items||[])if(r.pendingXP&&!awayOf(c,r))r.pendingXP=0;
+      return {id:c._id,taken};
+    });
+    // Reserve the existing NPC share payments before dividing the net coins.
+    // Only actual NPC payments can make change. Personal purses stay separate.
+    const credits=new Map();
+    if(sheets.length>1)for(const m of members){
+      if(m.personalPC)continue;
+      const due=Math.floor(v*memberShares(m)/T);
+      const paid=Math.min(due,ADNDPurse.toGP(coins));
+      if(!paid)continue;
+      Object.assign(coins,ADNDPurse.deductGP(coins,paid).purse);
+      credits.set(m,paid);
     }
-    setPurse(CUR,pool);
-    return v;
+    const each={},extras=[];
+    for(const k of COIN_K){
+      each[k]=Math.floor(coins[k]/sheets.length);
+      for(let i=0;i<coins[k]%sheets.length;i++)extras.push(k);
+    }
+    const key=JSON.stringify([inputs,v,T,coins,members.map(m=>m.id)]);
+    return {sheets,members,v,T,inputs,credits,each,extras,key};
+  }
+  function distribute(p,choices){
+    const {sheets,inputs,each,extras}=p;
+    if(choices.length!==extras.length||choices.some(i=>!Number.isInteger(i)||!sheets[i]))
+      throw Error('Choose a recipient for each remaining coin.');
+    const rows=[];
+    sheets.forEach((c,i)=>{
+      const wallet=purse(c),share={...each};
+      extras.forEach((k,j)=>{if(choices[j]===i)share[k]++;});
+      for(const k of COIN_K)wallet[k]+=share[k]-inputs[i].taken[k];
+      setPurse(c,wallet);
+      c.pendingCoins=ADNDPurse.empty();
+      for(const r of c.items||[])if(r.pendingXP&&!awayOf(c,r))r.pendingXP=0;
+      if(ADNDPurse.totalCoins(share))rows.push(ESC(name(c))+' · '+describe(share)+' · '+weight(ADNDPurse.totalCoins(share)));
+    });
+    if(rows.length&&sheets.length>1)card('<b>Coins divided in Hommlet</b>'+rows.map(r=>'<div class="d">'+r+'</div>').join(''));
+  }
+  const describe=p=>COIN_K.filter(k=>p[k]).map(k=>p[k].toLocaleString()+' '+k).join(', ');
+  function settle(){
+    if(document.getElementById('loot-remainder'))return false;
+    const p=plan();
+    const commit=choices=>SceneEconomy.run(()=>{
+      const fresh=plan();
+      if(fresh.key!==p.key)throw Error('Treasure or party changed. Reload to settle.');
+      distribute(fresh,choices);
+      settleTreasure(fresh);
+      return true;
+    });
+    if(!p.extras.length)return commit([]);
+    const dialog=document.createElement('dialog');
+    dialog.id='loot-remainder';
+    dialog.style.cssText='width:min(28rem,85vw);max-height:80vh;overflow:auto;background:var(--panel,#292014);color:var(--tx);border:1px solid var(--gold,#b99251);border-radius:8px;font:inherit';
+    const options=p.sheets.map((c,i)=>'<option value="'+i+'">'+ESC(name(c))+'</option>').join('');
+    dialog.innerHTML='<form><h3 style="margin-top:0">Divide the coins in Hommlet</h3>'+
+      '<p>'+(describe(p.each)?'Each returning PC receives '+describe(p.each)+'.':'There are too few coins for an equal split.')+' Choose who carries each remaining coin.</p>'+
+      p.extras.map((k,i)=>'<label style="display:flex;align-items:center;gap:1em;margin:.5em 0">1 '+k+' <select required style="flex:1;min-width:0;font:inherit"><option value="">Choose a PC</option>'+options+'</select></label>').join('')+
+      '<p role="status"></p><button type="submit">Confirm division</button></form>';
+    dialog.oncancel=e=>e.preventDefault();
+    dialog.querySelector('form').onsubmit=e=>{
+      e.preventDefault();
+      if(!commit(Array.from(dialog.querySelectorAll('select'),s=>Number(s.value)))){
+        dialog.querySelector('[role=status]').textContent='Could not save. Retry or reload to check the party.';
+        return;
+      }
+      dialog.close();dialog.remove();hud();
+    };
+    document.body.append(dialog);dialog.showModal();
+    return false;
   }
   function movable(c){
     return (c.items||[]).filter(r=>!r.worn&&!isWorn(c,r)&&!r._nocarry&&!r.st?.lit&&!offLoad(c,r)&&!isMagicCont(r)&&
@@ -188,5 +251,5 @@ const PartyLoot=(()=>{
     if(targets.length)$('loot-take').onclick=()=>commit(false);
     if(from){$('loot-drop').onclick=()=>commit(true);$('loot-rescue').onclick=Rescue.open;}
   }
-  return {edit,manage,pace,blocked,value,pool,load};
+  return {edit,manage,pace,blocked,value,settle,load,returning};
 })();
