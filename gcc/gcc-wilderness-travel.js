@@ -103,13 +103,18 @@ window.GHWild = (() => {
   }
   function navigate(j){
     const b=read();
-    if(!b.navigation || j.currentSlotIdx>2) return false;
-    const day=dayKey(j.currentDate);
+    const nightTravel=j.sub.autoCamp===false;
+    if(!b.navigation || (!nightTravel&&j.currentSlotIdx>2)) return false;
+    const at=j.cursor??j.sub.departure;
+    const day=dayKey(nightTravel?ghDateFromAbs(at).date:j.currentDate);
     if(b.checked===day) return false;
     const sub=j.sub, start=sub.i||0;
     // Look ahead only to the end of this day's march, before fog is lifted.
     for(let i=start+1;i<sub.cells.length;i++){
-      if(sub.times && sub.times[i]>=ghAbsOf(j.currentDate,'morning')+960) break;
+      if(nightTravel){
+        // A crossing that starts today may finish after midnight.
+        if((sub.times||sub.arrivals)[i-1]>=(Math.floor(at/1440)+1)*1440)break;
+      }else if(sub.times && sub.times[i]>=ghAbsOf(j.currentDate,'morning')+960)break;
       const c=sub.cells[i];
       if(c.road || b.visited?.[id(c)] || window.GCCFog?.isSubhexRevealed(c.Q,c.R)) continue;
       const roll=GCCLost.checkAndRoll({...j.lostPrefs,terrain:c.t,followingPath:!!j.lostPrefs?.followingFeature});

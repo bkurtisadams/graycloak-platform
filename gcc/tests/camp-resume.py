@@ -24,7 +24,7 @@ async def check(p,legacy):
         r=await frame.evaluate("""()=>{
           scheduleTick=()=>{};GCCEncounters.check=()=>({occurred:false});
           GHMapHost.setParty(54,49,'-160,70');
-          startSubJourney(-159,70,{abs:pcClockAbs(),move:12,continuous:true});
+          startSubJourney(-159,70,{abs:pcClockAbs(),move:12,continuous:true,autoCamp:true});
           const j=state.journey;
           for(let n=0;n<30&&j.status==='active';n++)tickJourney();
           return [j.status,j.clockError,j.log.filter(x=>x.message?.includes('spells restored')).length];

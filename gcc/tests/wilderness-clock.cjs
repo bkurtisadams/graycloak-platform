@@ -60,3 +60,25 @@ const journey={cursor:525,sub:{times:[480,630],cells:[{},{}],spans:[null,leg.spa
 GHClock.delay(journey,60);
 assert.equal(journey.sub.endAbs,645);
 console.log('Malformed histories, foot and mounted weather, interrupted travel passed');
+
+// PT9.7.1. Compare the same crossing before and after a road encounter.
+for(const start of [0,419,480,1110,1111,1122,1180,1200,1439]){
+  assert.deepEqual(GHClock.leg(start,90,false),{start,limit:start+360});
+  assert.equal(GHClock.camping({autoCamp:false},start),false);
+}
+assert.equal(GHClock.leg(1180,15,true).start,1180);
+assert.equal(GHClock.leg(1122,90,true).start,1920);
+assert.equal(GHClock.camping({},1380),true); // saved before PT9.7.1
+for(const autoCamp of [false,true]){
+  const s={autoCamp,arrivals:[1080,1170],T:[0,90/720],cells:[{},{}],
+    spans:[null,[{start:1080,end:1170,rate:1}]],endAbs:1170};
+  const trip={cursor:1090,sub:s};
+  GHClock.delay(trip,60);
+  assert.equal(trip.cursor,1150);
+  assert.equal(s.endAbs,autoCamp?2000:1230);
+  assert.equal(s.spans[1][0].start,autoCamp?1920:1150);
+}
+const fallback={cursor:1390,sub:{autoCamp:false,times:[1350,1440],T:[0,90/720]}};
+GHClock.delay(fallback,60);
+assert.equal(fallback.sub.endAbs,1500);
+console.log('PT9.7.1 night departures, opt-in stops and delays passed');

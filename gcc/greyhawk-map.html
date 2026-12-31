@@ -300,6 +300,7 @@
   #reach-card b { font-size:14px; font-weight:600; color:#f1e6c8; padding-right:18px; }
   #reach-card button { height:36px; border:1px solid #6b5230; border-radius:4px; background:transparent; color:#f1e6c8; font:600 12px Inter,system-ui,sans-serif; cursor:pointer; margin-top:4px; }
   #reach-card button:hover { border-color:#e0b454; }
+  #reach-card [data-route-camp],#reach-card .rc-go { flex-shrink:0; }
   #reach-card .rc-go { height:44px; border:0; background:#e0b454; color:#241c12; font-size:13px; }
   #reach-card .rc-go:hover { background:#edc674; }
   #reach-card .rc-x { position:absolute; top:4px; right:4px; width:28px; height:28px; margin:0; border:0; font-size:16px; color:#d6caa9; }
@@ -1101,7 +1102,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-travel-storage.js?v=194200"></script>
 <script src="gcc-flight.js?v=192600"></script>
-<script src="gcc-wilderness-clock.js?v=192801"></script>
+<script src="gcc-wilderness-clock.js?v=pt971"></script>
 <script src="gcc-encounter-panel.js?v=fa317397"></script>
 <script src="gcc-combat.js?v=9f804df7"></script>
 <script src="gcc-landmarks.js?v=82053b24"></script>
@@ -1129,7 +1130,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-camp.js?v=196501"></script>
 <script src="gcc-climate.js?v=193800"></script>
-<script src="gcc-wilderness-travel.js?v=192801"></script>
+<script src="gcc-wilderness-travel.js?v=pt971"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -2969,12 +2970,16 @@ function groundTiming(rt,plan,runs,unknown){
   }else rows.push('Terrain details hidden in unexplored country.');
   rows.push('Travel including crossings · '+spanText(active));
   if(plan.weatherDelay)rows.push('Weather · +'+spanText(plan.weatherDelay));
-  if(plan.waiting)rows.push('Waiting for daylight · +'+spanText(plan.waiting));
+  if(plan.waiting)rows.push('Scheduled stop · +'+spanText(plan.waiting));
   rows.push(GHTime.format(plan.departure)+' → '+plan.eta+' · '+spanText(total));
   return '<details data-ground-time><summary style="color:#f3cb7a;cursor:pointer">How long will it take?</summary>'+
     rows.map(t=>'<div>'+rcEsc(t)+'</div>').join('')+'</details>';
 }
+function overnightStops(){
+  try{return localStorage.getItem(ADNDWhere.scoped('gh-auto-camp'))==='1'}catch{return false}
+}
 function marchPlan(rt,o={},credit=null){
+  const autoCamp=o.autoCamp??overnightStops();
   const abs=Number.isFinite(o.abs)?o.abs:o.date?null:
     (document.body.classList.contains('phud')?window.GHPartyHUD?.departureAbs():pcClockAbs());
   const date=Number.isFinite(abs)?ghDateFromAbs(abs).date:o.date||{monthIdx:15,day:11,year:569};
@@ -2987,14 +2992,12 @@ function marchPlan(rt,o={},credit=null){
   const riding=o.riding??!!window.GHTravel?.current()?.name;
   let weatherDelay=0,waiting=0;
   while(i<rt.cells.length-1){
-    const min=clock%1440;
     const cost=Math.max(1,Math.round((rt.T[i+1]-rt.T[i]-paid)*MARCH_DAY_MIN));
-    const beforeWait=clock;
-    if(min>=1180 || min+Math.min(360,cost)>1200){
-      camps.push(i);clock+=1440-min+480;
-    }else if(min<480)clock+=480-min;
-    waiting+=clock-beforeWait;
-    const start=clock,used=paid,limit=Math.min(clock+360,clock-clock%1440+1200);
+    const {start,limit}=GHClock.leg(clock,cost,autoCamp);
+    if(start>clock)camps.push(i);
+    waiting+=start-clock;
+    clock=start;
+    const used=paid;
     while(i+1<rt.cells.length && clock<limit){
       const work=Math.max(1,Math.round((rt.T[i+1]-rt.T[i]-paid)*MARCH_DAY_MIN));
       const step=GHWild.walk(rt.cells[i],clock,limit,work,riding);
@@ -3010,7 +3013,7 @@ function marchPlan(rt,o={},credit=null){
   }
   const stamp=a=>[Math.floor(a/1440)>initial?'Day '+(Math.floor(a/1440)-initial+1):'Today',
     GHTime.format(a)].join(' ');
-  return {...first,date,camps,times,spans,waiting,weatherDelay:Math.round(weatherDelay),departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
+  return {...first,date,autoCamp,camps,times,spans,waiting,weatherDelay:Math.round(weatherDelay),departure,arrival:clock,eta:stamp(clock),halt:stamp(first?.endAbs??clock)};
 }
 
 function daysText(d){ const n = Math.max(1, Math.ceil(d - 1e-6)); return `about ${n} day${n === 1 ? '' : 's'}`; }
@@ -3042,7 +3045,7 @@ function shareWalk(sd){
   const forecast=marchPlan(rt);
   sd.share({to:o.col+','+o.row,toName:subDestName(Q,R,rt.cells.at(-1).t),
     miles:rt.miles, days:forecast.camps.length+1, byRoad:rt.cells.every(c=>c.road),
-    walk:{Q,R,via,preferRoads,continuous},
+    walk:{Q,R,via,preferRoads,continuous,autoCamp:forecast.autoCamp},
     line:rt.cells.map(c=>c.Q+','+c.R).join(' ')});
 }
 // A drawn name can extend across several cells and sit beneath the hex grid.
@@ -3344,17 +3347,28 @@ function drawSubhexDest(){
     ${groundTiming(rt,plan,runs,unknown)}
     <label><input type="checkbox" data-follow-roads ${preferRoads?'checked':''}> Follow roads${unknown?'':' · '+roadMiles+' of '+rt.miles+' mi'}</label>`
     + (canLead && activePcId()? `<label><input type="checkbox" data-dmg-clock ${clockConfig().mode==='dmg'?'checked':''}> DMG terrain checks · otherwise OSRIC</label>`:'')
+    + (canLead && activePcId()? `<label><input type="checkbox" data-auto-camp ${plan.autoCamp?'checked':''}> Camp overnight · travel 8 AM–8 PM</label>`:'')
+    + (!plan.autoCamp && (plan.departure%1440<480 || plan.arrival>plan.departure-plan.departure%1440+1200)
+        ? '<div class="rc-warn">Night travel · encounter checks continue. No sleep while marching.</div>':'')
     + GHWild.preview(plan)
     + (more ? `<label><input type="checkbox" data-continuous ${continuous?'checked':''}> Continue to destination</label>` : '')
     + (nights ? `<div>${plan.camps[0]===0?'Camp before departure · ':''}${nights} night${nights===1?'':'s'} in camp</div>` : '')
     + (more && !continuous ? `<div>First halt · ${plan.halt} · ${plan.i ? plan.i*T.SUB_MILES+' mi' : 'crossing in progress'}</div>` : '')
     + (risks.length ? `<div class="rc-warn">◆ ${risks.length} unbridged crossing${risks.length===1?'':'s'} · ${risks.every(x=>x.how==='floats')?'6h each for floats':'swimming required'}</div>` : '')
     + `<div class="rc-sub">${stops ? stops+' stop'+(stops===1?'':'s')+' · ' : ''}Shift-click to add a stop.</div>`
+    + (canLead && activePcId() ? '<button type="button" data-route-camp>Make Camp</button>' : '')
     + (stops ? '<button type="button" class="rc-back">Back one stop</button>' : '')
     + `<button type="button" class="rc-go" ${canLead?'':'disabled'}>${canLead?(facts?'Travel Here':'Begin Journey'):'Waiting for party leader'}</button><button type="button" class="rc-hex">Hex details</button>`;
   card.querySelector('.rc-x').onclick = () => clearSubhexDest();
   nearbySites(card,subhexDest);
   if(canLead)window.GHTravel?.controls(card,plan.departure);
+  const overnight=card.querySelector('[data-auto-camp]');
+  if(overnight)overnight.onchange=()=>{
+    saveTravelPref('gh-auto-camp',overnight.checked);
+    drawSubhexDest();shareWalk(subhexDest);
+  };
+  const campNow=card.querySelector('[data-route-camp]');
+  if(campNow)campNow.onclick=()=>{clearSubhexDest();campHere();};
   const rules=card.querySelector('[data-dmg-clock]');
   if(rules)rules.onchange=()=>localStorage.setItem(clockConfig().key+'-rules',rules.checked?'dmg':'osric');
   card.querySelector('[data-follow-roads]').onchange=e=>{
@@ -6166,8 +6180,8 @@ function movePartyDuringJourney(col, row, sub){
 
 // ── SUBHEX JOURNEYS (v1.21.0) ────────────────────────────────────────────────
 // A march to a chosen 3-mile subhex runs on the same journey engine (clock, encounter checks, log, the party view's
-// mirror), with the way and its times from gcc-subhex-travel.js kept on j.sub. A day's march fills the three daylight
-// slots (morning, noon, evening); the party camps through the three night slots. Setting out at night waits for morning.
+// mirror). Ground travel uses absolute minutes. The optional overnight schedule
+// belongs to the journey so a reload or encounter cannot change the plan.
 function ghDateFromAbs(abs){
   const y = Math.floor(abs / (364 * 1440)); let d = Math.floor((abs - y * 364 * 1440) / 1440), mi = 0;
   while (mi < GH_CALENDAR.months.length - 1 && d >= GH_CALENDAR.months[mi].days){ d -= GH_CALENDAR.months[mi].days; mi++; }
@@ -6178,6 +6192,10 @@ function subStartSlot(j){ const s = TIME_SLOTS.indexOf(j.startTimeOfDay || 'morn
 function subOvernight(j){ return TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning') >= 3; }
 // March time (days of marching since setting out) → the engine's clock (day + slot / 6), and back.
 function subCal(j, t){
+  if(j.sub.autoCamp===false){
+    const at=t===null?j.sub.endAbs:j.sub.startAbs+Math.round(t*720);
+    return (at-j.sub.departure)/1440;
+  }
   if(Number.isFinite(j.sub.endAbs)){
     const at=t===null?j.sub.endAbs:j.sub.startAbs+Math.round(t*720);
     const min=at%1440, day=subOvernight(j)?1:0;
@@ -6204,6 +6222,7 @@ function subMarchAt(j, offset){
 const WALK_MARKS=[480,840,1020,1200,1439,1680];
 function walkOffset(sub,index){
   const at=sub.times[index], m=at%1440;
+  if(sub.autoCamp===false)return (at-sub.departure)/1440;
   const day=Math.floor(at/1440)-Math.floor(sub.departure/1440);
   const s=m<840?0:m<1020?1:2;
   return day+(s+(m-WALK_MARKS[s])/(WALK_MARKS[s+1]-WALK_MARKS[s]))/6;
@@ -6356,7 +6375,7 @@ function startSubJourney(Q, R, o){
     profile: Object.assign({}, state.travelProfile || DEFAULT_TRAVEL_PROFILE, { mode: 'foot', partyMove: move }),
     lostPrefs: { ...(state.lostPrefs || { hasGuide: false, hasMap: false, followingFeature: false }) },
     planMode: 'straight', startDate: date, startTimeOfDay: tod, estDays: rt.days, estChecks: 0, impassable: false, impassableReason: null,
-    sub: { riding:ride?.name||null, from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
+    sub: { autoCamp:plan.autoCamp, riding:ride?.name||null, from: { Q: p.Q, R: p.R }, to: { Q, R }, toName, miles: rt.miles, move, goal, startAbs, endAbs, preferRoads,
       spans:plan.spans.slice(0,i+1),departure:plan.departure, ...(full ? {times:plan.times,camps:plan.camps,via} : {arrivals:plan.times.slice(0,i+1)}),
       periodKey: full ? null : marchDate.year + '-' + marchDate.monthIdx + '-' + marchDate.day + '-' + half,
       cells: rt.cells.map(c => ({ Q: c.Q, R: c.R, t: c.t, road: !!c.road })), T: rt.T.slice(), crossings: rt.crossings.map(x => ({ i: x.i, how: x.how })) },
@@ -6383,7 +6402,9 @@ function startJourneyExecution(){
   j.currentDate = { ...j.startDate };
   // Map start time-of-day to a slot index so the very first tick rolls
   // for the GM's chosen starting slot rather than always 'morning'.
-  const startIdx = TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning');
+  const startIdx = j.sub?.autoCamp===false
+    ? WALK_MARKS.findIndex(mark=>mark>=j.sub.departure%1440)
+    : TIME_SLOTS.indexOf(j.startTimeOfDay || 'morning');
   j.currentSlotIdx = startIdx >= 0 ? startIdx : 0;
   j.currentTimeOfDay = TIME_SLOTS[j.currentSlotIdx];
   j.pendingEncounter = null;
@@ -6490,7 +6511,7 @@ function renderTrek(){
   action.disabled=j.pauseReason==='sheet';
   if(j.sub){
   const sub=j.sub, paused=j.status==='paused', encounter=j.pauseReason==='encounter';
-  const camp=sub.times ? j.currentSlotIdx>=3 : subOvernight(j) && !j.currentDay;
+  const camp=GHClock.camping(sub,j.cursor??sub.departure);
   const status=j.pauseReason==='bearings'?'Lost bearings':encounter?'Encounter':paused?'Paused':sub.flight?(GHFlight.airborne(sub,j.cursor??sub.departure)?'Flying':'Resting on land'):camp?'In camp':sub.riding?'Riding '+sub.riding:'On foot';
   const name=sub.goal?.name || sub.toName;
   const miles=(sub.i||0)*GCCSubhexTravel.SUB_MILES;
@@ -6498,7 +6519,7 @@ function renderTrek(){
   const meter=bar.querySelector('progress');
   meter.max=sub.miles||1; meter.value=miles;
   const end=sub.endAbs%1440;
-  const daysLeft=(sub.times||sub.arrivals) ? Math.floor(sub.endAbs/1440)-Math.floor(sub.departure/1440)-j.currentDay : Number(camp);
+  const daysLeft=(sub.times||sub.arrivals) ? Math.floor(sub.endAbs/1440)-Math.floor((j.cursor??sub.departure)/1440) : Number(camp);
   const when=daysLeft>1?'in '+daysLeft+' days ':daysLeft===1?'tomorrow ':'';
   const time=Number.isFinite(end)?' · '+(sub.goal?'Halt ':'Arrive ')+when+GHTime.format(end):'';
   bar.querySelector('small').textContent=(sub.miles?Math.max(0,sub.miles-miles)+' mi left':'Crossing in progress')+time+(sub.flight?'':trekLimit());
@@ -6575,13 +6596,13 @@ function tickWalk(j){
     const entry=moveSubDuringJourney(j,journeyElapsed(j),false,ev.abs);
     j.clockStage='Encounter at '+GHTime.format(ev.abs);
     const d=ghDateFromAbs(ev.abs).date;
-    const camp=ev.abs%1440<480||ev.abs%1440>=1200;
-    if(ev.slot==='night')GHWild.camp(d,j);
+    const camp=GHClock.camping(s,ev.abs);
+    if(camp&&ev.slot==='night')GHWild.camp(d,j);
     const result=groundCheck(config,ev,{...entry.hex,cell:entry.cell},s.flight&&GHFlight.airborne(s,ev.abs)?'flight':camp?'camp':'march');
     j.cursor=ev.abs;
     if(!result)continue;
     const fight=result.occurred&&result.mmStats;
-    if(fight){j.status='paused';j.pauseReason='encounter';j.pendingEncounter=result;saveActiveJourney();}
+    if(fight){j.status='paused';j.pauseReason='encounter';j.pendingEncounter=result;}
     const roll=result.occurs && typeof result.occurs==='object'?result.occurs:result;
     const log={day:j.currentDay,date:d,slotIdx:j.currentSlotIdx,slot:ev.slot,abs:ev.abs,hex:entry.hex,terrain:entry.terrain,
       occurred:!!result.occurred,rolled:true,check:roll.die?{die:roll.die,roll:roll.roll,target:roll.successOn}:null,encounter:result.occurred?result:null};
@@ -6595,12 +6616,13 @@ function tickWalk(j){
       j.brokenDawn=Math.floor((ev.abs+960)/1440)*1440+480;
       result.watch=GHCamp.interrupt(ev.abs,j);
     }
+    saveActiveJourney();
     pushPcClock(j);
     return openJourneyEncounter(j);
   }
   j.clockStage='Rest and movement';
   const dawn=Math.floor((end-480)/1440)*1440+480;
-  if(start<dawn&&dawn<=end&&j.brokenDawn!==dawn&&s.departure<=dawn-240)
+  if(GHClock.camping(s,dawn-1)&&start<dawn&&dawn<=end&&j.brokenDawn!==dawn&&s.departure<=dawn-240)
     GHCamp.finish(Math.max(s.departure,dawn-720),dawn,j);
   j.cursor=Math.max(start,end);
   if(s.flight){
@@ -6707,7 +6729,7 @@ function tickJourney(){
   let result;
   const tactical={play:!!activePcId(),onRoad:subAt ? !!subAt.cell.road : !!window.GCCPaths?.roadsAt(entry.hex.col,entry.hex.row).length};
   const slotKey = TIME_SLOTS[j.currentSlotIdx];
-  if(j.sub && slotKey==='night') GHWild.camp(j.currentDate,j);
+  if(j.sub && j.sub.autoCamp!==false && slotKey==='night') GHWild.camp(j.currentDate,j);
   if (j.profile.mode === 'flying'){
     // DMG p.49 airborne random encounters: "use the appropriate
     // OUTDOOR RANDOM MONSTER ENCOUNTERS table. Check at every
@@ -7131,7 +7153,7 @@ function turnBackJourney(){
     }
     abortJourney();
     if (here && here.Q === from.Q && here.R === from.R){ showToast('You are back where you set out.'); return; }
-    if (startSubJourney(from.Q, from.R, { date: dt, tod, move: pm })) showToast('You turn back the way you came.');
+    if (startSubJourney(from.Q, from.R, { abs:j.cursor, date:dt, tod, move:pm, autoCamp:j.sub.autoCamp })) showToast('You turn back the way you came.');
     return;
   }
   abortJourney();
@@ -7171,7 +7193,13 @@ function arriveJourney(){
     const h = j.timeline[j.timeline.length - 1].hex;
     if (h.col !== state.partyCol || h.row !== state.partyRow) movePartyDuringJourney(h.col, h.row);
   }
-  if(j.sub && Number.isFinite(j.sub.endAbs))setPartyGoal(j.sub.goal);
+  if(j.sub && Number.isFinite(j.sub.endAbs)){
+    setPartyGoal(j.sub.goal);
+    if(j.sub.autoCamp===false){
+      j.currentDate=ghDateFromAbs(j.sub.endAbs).date;
+      j.currentDay=Math.floor(j.sub.endAbs/1440)-Math.floor(j.sub.departure/1440);
+    }
+  }
   j.status = 'arrived';
   j.endedAt = { date: { ...j.currentDate }, hex: { col: state.partyCol, row: state.partyRow } };
   archiveJourney(j);
@@ -8879,7 +8907,7 @@ window.GHMapHost = {
     return true;
   },
   // v1.21.0: set off for a 3-mile subhex ("Q,R") on the party's clock at the slowest member's rate.
-  setOffSub: (Q, R, abs, move, walk) => startSubJourney(Q, R, { abs, move, via:walk?.via, flight:walk?.flight, preferRoads:walk?.preferRoads, continuous:walk?.continuous }),
+  setOffSub: (Q, R, abs, move, walk) => startSubJourney(Q, R, { abs, move, via:walk?.via, flight:walk?.flight, preferRoads:walk?.preferRoads, continuous:walk?.continuous, autoCamp:walk?.autoCamp }),
   halt: () => { if (state.journey && state.journey.status !== 'planning'){ abortJourney(); refreshJourneyOverlay(); } },
   refreshTrek: renderTrek,
   refreshPartyCard: () => { if (partyCardOn) drawSubhexDest(); },

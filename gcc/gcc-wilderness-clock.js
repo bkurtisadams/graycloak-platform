@@ -50,6 +50,22 @@
       number:result.numberRolled||null,numberSource:result.numberSource||null,numberFormula:result.numberFormula||null,
       mm:Object.fromEntries(['name','armorClass','hitDice','attacks','damage','move','size','intelligence','lairProbability','numberAppearing'].map(k=>[k,mm[k]]))};
   }
+  // A six-hour leg is a planning unit. Only the optional overnight
+  // schedule defers a crossing until morning. Old saved trips used it.
+  function leg(at,work,autoCamp){
+    let start=at;
+    if(autoCamp){
+      const min=at%1440;
+      if(min<480)start+=480-min;
+      else if(min+Math.min(360,work)>1200)start+=1440-min+480;
+    }
+    return {start,limit:autoCamp?Math.min(start+360,start-start%1440+1200):start+360};
+  }
+  function camping(sub,at){
+    // Flight has separate landing and rest rules.
+    if(!sub.flight&&sub.autoCamp===false)return false;
+    return at%1440<480||at%1440>=1200;
+  }
   // Rebuild the remaining arrival times, leaving completed cells untouched.
   function delay(j,spent){
     if(j.sub.flight)return GHFlight.delay(j,spent);
@@ -60,10 +76,8 @@
         let work=s.spans[i].reduce((n,x)=>n+Math.max(0,x.end-Math.max(j.cursor,x.start))*x.rate,0);
         const rows=[];
         while(work>0){
-          const min=at%1440;
-          if(min<480){at+=480-min;continue;}
-          if(min>=1180||min+Math.min(360,work)>1200){at+=1440-min+480;continue;}
-          const part=GHWild.walk(s.cells[i-1],at,Math.min(at+360,at-min+1200),work,!!s.riding);
+          const {start,limit}=leg(at,work,s.autoCamp!==false);
+          const part=GHWild.walk(s.cells[i-1],start,limit,work,!!s.riding);
           rows.push(...part.spans);at=part.at;work=part.left;
         }
         s.spans[i]=rows;times[i]=at;
@@ -75,16 +89,14 @@
       const cost=Math.max(1,Math.round((s.T[i]-s.T[i-1])*720));
       let duration=Math.min(cost,left);
       while(duration>0){
-        const min=at%1440;
-        if(min<480){at+=480-min;continue;}
-        if(min>=1180||min+Math.min(360,duration)>1200){at+=1440-min+480;continue;}
-        const step=Math.min(duration,360);
-        at+=step;duration-=step;
+        const {start,limit}=leg(at,duration,s.autoCamp!==false);
+        at=Math.min(limit,start+duration);
+        duration-=at-start;
       }
       times[i]=at;
     }
     s.endAbs=times.length>1?at:s.endAbs+spent;
     j.cursor+=spent;
   }
-  window.GHClock={between,check,read,merge,payload,delay};
+  window.GHClock={between,check,read,merge,payload,leg,camping,delay};
 })();
