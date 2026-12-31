@@ -1128,9 +1128,9 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-weather.js?v=62f0aaa1"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
-<script src="gcc-camp.js?v=196501"></script>
+<script src="gcc-camp.js?v=pt972"></script>
 <script src="gcc-climate.js?v=193800"></script>
-<script src="gcc-wilderness-travel.js?v=pt971"></script>
+<script src="gcc-wilderness-travel.js?v=pt972"></script>
 <style>
 #gh-field{width:min(345px,82vw);max-height:78dvh;overflow:auto;background:#201d19;color:#efe5cc;border:1px solid #937347;border-radius:8px;padding:18px;font:14px/1.4 Inter,sans-serif}
 #gh-field::backdrop{background:#100b0666}
@@ -6597,7 +6597,7 @@ function tickWalk(j){
     j.clockStage='Encounter at '+GHTime.format(ev.abs);
     const d=ghDateFromAbs(ev.abs).date;
     const camp=GHClock.camping(s,ev.abs);
-    if(camp&&ev.slot==='night')GHWild.camp(d,j);
+    if(camp&&ev.slot==='night')GHWild.camp(d,j,ev.abs);
     const result=groundCheck(config,ev,{...entry.hex,cell:entry.cell},s.flight&&GHFlight.airborne(s,ev.abs)?'flight':camp?'camp':'march');
     j.cursor=ev.abs;
     if(!result)continue;
@@ -6614,7 +6614,9 @@ function tickWalk(j){
     if(!result.mmStats){showToast('You pass '+(result.monster?.name||result.monster||'travellers')+'.');continue;}
     if(camp){
       j.brokenDawn=Math.floor((ev.abs+960)/1440)*1440+480;
-      result.watch=GHCamp.interrupt(ev.abs,j);
+      const from=Math.max(s.departure,j.brokenDawn-720,j.campResumeAt??0);
+      result.watch=GHCamp.interrupt(ev.abs,j,from);
+      j.campResumeAt=ev.abs;
     }
     saveActiveJourney();
     pushPcClock(j);
@@ -6622,8 +6624,10 @@ function tickWalk(j){
   }
   j.clockStage='Rest and movement';
   const dawn=Math.floor((end-480)/1440)*1440+480;
-  if(GHClock.camping(s,dawn-1)&&start<dawn&&dawn<=end&&j.brokenDawn!==dawn&&s.departure<=dawn-240)
-    GHCamp.finish(Math.max(s.departure,dawn-720),dawn,j);
+  if(GHClock.camping(s,dawn-1)&&start<dawn&&dawn<=end){
+    if(j.brokenDawn===dawn)GHCamp.resumeRest(j,dawn);
+    else GHCamp.finish(Math.max(s.departure,dawn-720),dawn,j);
+  }
   j.cursor=Math.max(start,end);
   if(s.flight){
     const stop=s.stops.find(x=>x.start===end&&start<end);
@@ -6979,7 +6983,7 @@ function campChecks(absFrom,absTo,activity='camp'){
   const g=partyGround(),config=clockConfig();
   for(const ev of GHClock.between(absFrom,absTo,config.mode)){
     const d=ghDateFromAbs(ev.abs).date;
-    if(ev.slot==='night') GHWild.camp(d);
+    if(ev.slot==='night') GHWild.camp(d,null,ev.abs);
     const r=groundCheck(config,ev,g,activity);
     if(r?.occurred && r.monster && r.mmStats){
       GHWild.site(g.cell,d,r.monster.name||String(r.monster));
@@ -7094,6 +7098,7 @@ async function applyRoadResult(){
     // Resume at the exact minute. Keep the part of the current crossing already walked.
     const spent=Math.max(0,Math.round(+r.minutes||0));
     if(j.cursor!=null && spent){
+      if(j.campResumeAt===j.cursor)j.campResumeAt+=spent;
       GHClock.delay(j,spent);
       const s=j.sub;
       j.currentDay=Math.floor(j.cursor/1440)-Math.floor(s.departure/1440);
@@ -8795,7 +8800,7 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 <script src="adnd-campaign-dungeons.js?v=pt94"></script>
 <link rel="stylesheet" href="adnd-map-dungeons.css?v=pt93">
 <script src="adnd-map-dungeons.js?v=pt94"></script>
-<script src="adnd-party-hud.js?v=194400"></script>
+<script src="adnd-party-hud.js?v=pt972"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8981,7 +8986,7 @@ else document.write('<script src="gcc-sync.js?v=b9be81ca"><\/script>');
 <link rel="stylesheet" href="adnd-ships.css?v=0b60b99e">
 <script src="adnd-ships.js?v=12287bcf"></script>
 <script src="gcc-voyage-journal.js?v=4cb1a2f4"></script>
-<script src="adnd-travel-panel.js?v=f5c75dd5"></script>
+<script src="adnd-travel-panel.js?v=pt972"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');

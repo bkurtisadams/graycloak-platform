@@ -804,7 +804,7 @@ body.phud #phud-sheet.on { display:flex; }
           await P().move(campId, partyId, { clockAbs: hit.abs, checks:checks() });
           await say('The party made camp, and the camp was disturbed' + (hit.slot === 'night' ? ' in the night.' : '.'), 'note');
           try { const k = JSON.parse((globalThis.GHSave||localStorage).getItem(ADNDWhere.clockKey(charId)) || 'null'); if (k && k.year){ const t = Math.max(0, hit.abs - ((k.year * 364 + k.doy) * 1440 + k.min)); k.min += t; while (k.min >= 1440){ k.min -= 1440; k.doy++; if (k.doy >= 364){ k.doy -= 364; k.year++; } } (globalThis.GHSave||localStorage).setItem(ADNDWhere.clockKey(charId), JSON.stringify(k)); } } catch (e) {}
-          hit.result.watch=GHCamp.interrupt(hit.abs);
+          hit.result.watch=GHCamp.interrupt(hit.abs,null,a0);
           if (H.stageCamp && H.stageCamp(hit)) return;
         } else {
           await P().move(campId, partyId, { clockAbs: a0 + 1440, checks:checks(), rested: (Number(party.rested) || 0) + 1 });

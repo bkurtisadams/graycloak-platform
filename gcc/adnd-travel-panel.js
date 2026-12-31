@@ -673,9 +673,10 @@
     if(Number.isFinite(data.chatTop)&&chatList.clientHeight)chatList.scrollTop=data.chatTop;
   }
   function campUpdate(changes){
-    const s=sessions.get(active());
-    if(s)for(const r of changes){
-      const c=r.who==='pc'?s.c:s.ret?.members?.find(m=>String(m.id)===r.who)?.ch;
+    for(const r of changes){
+      const s=sessions.get(r.pcId||active());
+      if(!s)continue;
+      const c=r.pcId||r.who==='pc'?s.c:s.ret?.members?.find(m=>String(m.id)===r.who)?.ch;
       if(c)Object.assign(c,{spells:r.c.spells,canPrepare:true,_memBase:r.c._memBase,_saved:r.c._saved});
     }
     for(const [key,f] of frames)if(key.startsWith(active()+'/')&&!key.endsWith('/@ground'))f.refresh?.();

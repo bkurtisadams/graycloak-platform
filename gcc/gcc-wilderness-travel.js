@@ -130,11 +130,11 @@ window.GHWild = (() => {
     }
     return false;
   }
-  function camp(d,j){
+  function camp(d,j,at){
     const b=read(), day=dayKey(d);
     if(b.camped===day) return;
     b.camped=day;
-    const watches=(b.watches||[]).filter(Boolean);
+    const watches=(window.GHCamp?.watches?.(at??currentClock())||b.watches||[]).filter(Boolean);
     let text='Camp · '+(watches.length?'Watches in order — '+watches.join(', '):'No watch assigned');
     if(b.track){
       const short=b.food<1||b.water<1;

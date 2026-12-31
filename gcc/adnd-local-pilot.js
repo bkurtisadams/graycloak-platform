@@ -209,8 +209,8 @@ window.GCCLocalPilot=(()=>{
           if(!valid())return;
           // The scene retains these live actors across Local travel, even with
           // no sheet open. A later scene save must retain the night's recovery.
-          for(const {who,c} of changes){
-            const live=who==='pc'?t.pc:RET?.members?.find(m=>String(m.id)===who)?.ch;
+          for(const {who,c,pcId} of changes){
+            const live=who==='pc'?t.pc:pcId?personalMembers.find(m=>m.id===pcId)?.ch:RET?.members?.find(m=>String(m.id)===who)?.ch;
             if(live)Object.assign(live,structuredClone({
               spells:c.spells,canPrepare:c.canPrepare,_memBase:c._memBase,_saved:c._saved
             }));
