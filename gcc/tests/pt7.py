@@ -74,6 +74,7 @@ with sync_playwright() as pw:
     }""")
     assert 'no usable' in page.inner_text('#dg-light')
     print('PASS four-PC departure warning, companion equipment, empty and fueled lamps, spare oil and torch stacks')
+    page.click('#road-local summary')
     page.fill('#dg-seed','grey-912')
     page.select_option('#dg-size','crypt')
     page.fill('#dg-rooms','15')

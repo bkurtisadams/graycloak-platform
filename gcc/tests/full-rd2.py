@@ -76,13 +76,9 @@ with sync_playwright() as pw:
         return leaveTown(p);
       };
     }''')
-    page.fill('#dg-seed','keep1')
-    page.select_option('#dg-size','crypt')
-    page.fill('#dg-rooms','15')
-    page.fill('#dg-depth','2')
-    page.fill('input[placeholder="The Old Burial Mounds"]','Crypt of Ash')
-    page.locator('button.buy').filter(has_text='Create').last.click()
-    page.locator('#campaign-dungeons button').filter(has_text='Enter').click()
+    assert page.locator('#campaign-dungeons').count()==0
+    site=page.evaluate("CampaignDungeons.create('Crypt of Ash','keep1','crypt',15,2)")
+    assert page.evaluate("id=>{closeWin();return ADNDDungeon.enterSite(id)}",site)
     page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
     print(page.evaluate("[SC,LV,FOES.length,LOOT.length,party().length,ADNDWhere.get('b'),ADNDWhere.get('a')]"))
     assert page.evaluate("['a','b','c','d'].every(k=>ADNDWhere.get(k).site===ADNDDungeon.on.site)")
@@ -98,7 +94,7 @@ with sync_playwright() as pw:
     }""")
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active")
     page.evaluate("leaveTown(PLACES.find(p=>p.kind==='exit'))")
-    page.locator('#campaign-dungeons button').filter(has_text='Enter').click()
+    assert page.evaluate("id=>{closeWin();return ADNDDungeon.enterSite(id)}",site)
     page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
     assert page.evaluate("FOES.find(f=>f.gid===deadId).dead")
     # Clear all but one group. Keep the survivor wounded. Empty one original hoard.
@@ -118,7 +114,7 @@ with sync_playwright() as pw:
           addMinutes(CUR,m);
           leaveTown(PLACES.find(p=>p.kind==='exit'));
         }""",minutes)
-        page.locator('#campaign-dungeons button').filter(has_text='Enter').click()
+        assert page.evaluate("id=>{closeWin();return ADNDDungeon.enterSite(id)}",site)
         page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
     revisit(5*1440)
     assert page.evaluate("!FOES.some(f=>f.gid.includes('-v'))")

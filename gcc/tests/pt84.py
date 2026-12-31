@@ -57,6 +57,7 @@ with sync_playwright() as pw:
     ev=page.evaluate
     click=page.click
     ev("localStorage.setItem(GM_KEY,'1');leaveTown()")
+    page.click('#road-local summary')
     page.fill('#dg-seed','grey-912')
     page.select_option('#dg-size','crypt')
     page.fill('#dg-rooms','15')

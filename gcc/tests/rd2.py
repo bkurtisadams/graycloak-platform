@@ -25,7 +25,7 @@ with sync_playwright() as pw:
    page.add_script_tag(path=f+'.js')
   s=Path('adnd-game.html').read_text()
   page.add_script_tag(content="""ADNDParty.useDb(db,uid); var SC='hommlet',LV='L1',CUR={_id:'test'},SCENES={},RAW={},GCCLifecycle={status:{running:true}},torchLit=true,stairHold=false,follow=false,tok={},ADNDTreasure={gem:()=>1,jewel:()=>1,magicFind:()=>[]};
-  const party=()=>[],$=id=>document.getElementById(id),isGM=()=>uid==='gm', partyRecovering=()=>false,inSettlement=()=>false, ESC=String,
+  const party=()=>[],confirmDeparture=()=>true,$=id=>document.getElementById(id),isGM=()=>uid==='gm', partyRecovering=()=>false,inSettlement=()=>false, ESC=String,
   ci=x=>Math.floor(x*1.5+1e-9),cc=i=>(i+.5)/1.5,
   winShell=(a,b,h)=>document.body.innerHTML=h, travelTo=async (sc,at)=>{SC=sc;LV=at.level;loadLoot();return true},loadScene=async(sc,l)=>{LV=l;loadLoot();return true},
   toast=console.log,nar=console.log,bindClose=()=>{},closeWin=()=>{},hud=()=>{},draw=()=>{},sj=ADNDDungeon.write,lj=ADNDDungeon.readRecord,buildSegs=()=>{},savePos=()=>{},placeParty=()=>{},logl=()=>{},addMinutes=()=>{};
@@ -33,14 +33,8 @@ with sync_playwright() as pw:
   return page
  gm=client('gm')
  gm.evaluate("""async()=>{const c=db.doc('campaigns/camp');await c.set({ownerUid:'gm',worldTick:0});await c.collection('players').doc('player').set({charId:'pc'})}""")
- gm.evaluate('leaveTown()')
- gm.fill('#dg-seed','Barrow')
- gm.select_option('#dg-size','crypt')
- gm.fill('#dg-rooms','10')
- gm.fill('#dg-depth','2')
- gm.fill('input[placeholder="The Old Burial Mounds"]','Old Barrow',timeout=8000)
- gm.get_by_text('Create',exact=True).click()
- gm.get_by_text('Enter',exact=True).click(timeout=8000)
+ site=gm.evaluate("CampaignDungeons.create('Old Barrow','Barrow','crypt',10,2)")
+ assert gm.evaluate("id=>ADNDDungeon.enterSite(id)",site)
  gm.wait_for_function("SC==='dungeon'",timeout=8000)
  assert gm.evaluate("SCENES.dungeon.name")=='Old Barrow'
  gm.evaluate("""()=>{
@@ -74,8 +68,7 @@ with sync_playwright() as pw:
  ADNDWhere.setScene('test','dungeon',{level:LV,site:ADNDDungeon.on.site,fx:0.2,fy:0.3});
  await CampaignDungeons.close();
  }""")
- player.evaluate("leaveTown()")
- player.get_by_text('Enter',exact=True).click(timeout=5000)
+ assert player.evaluate("id=>ADNDDungeon.enterSite(id)",site)
  player.wait_for_function("SC==='dungeon'",timeout=5000)
  assert player.evaluate('CampaignDungeons.active.renewal.L1.factions')==faction_state
  assert player.evaluate("""()=>{

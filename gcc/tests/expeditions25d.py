@@ -25,6 +25,7 @@ async def main():
    await q.evaluate(switch,'different25')
    v=await q.evaluate(check); print('B',v);assert not any(v)
    await q.evaluate("async()=>{await loadScene('hommlet');localStorage.setItem(GM_KEY,'1');leaveTown()}")
+   await q.click('#road-local summary')
    await q.select_option('#dg-saved','audit25',timeout=4000)
    assert await q.is_disabled('#dg-start')
    await q.click('#go-dg')

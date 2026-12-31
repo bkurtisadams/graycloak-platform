@@ -161,6 +161,26 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 /* windows */
 .win{position:absolute;background:linear-gradient(180deg,#2b2117,#1d1711);border:1px solid #8a6a3a;border-radius:4px;box-shadow:0 14px 40px rgba(0,0,0,.7);display:none;flex-direction:column;z-index:5;max-height:calc(100% - 40px)}
 .win.on{display:flex}
+#win:has(#road-east){z-index:15;max-width:calc(100% - 52px)}
+#road-east{line-height:1.4;overflow-wrap:anywhere}
+#road-east p{margin:10px 0}
+#road-east b,#road-east strong{color:#f4ead2}
+#road-east .road-route{border:1px solid #705432;background:linear-gradient(115deg,#44301a,#2b2117);padding:14px;border-radius:5px}
+#road-east strong{font:700 17px Cinzel,serif}
+#road-east .road-route p{margin:5px 0 12px}
+#road-east button{width:100%;padding:9px;font-size:15px}
+#road-east #dg-light,#road-local p{color:var(--tx2);font-size:14px}
+#road-local{border-top:1px solid var(--brd2);margin-top:14px}
+#road-local summary{cursor:pointer;color:var(--gold);padding:12px 0 4px;font-weight:bold}
+#road-local small{float:right;color:var(--gm,#c9a0e8)}
+#road-local label{display:block;min-width:0;font-size:14px;margin-top:6px}
+#road-local .road-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:10px}
+#road-local [hidden]{display:none}
+#road-local :is(input,select){display:block;box-sizing:border-box;width:100%;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:6px;font:inherit}
+@media(max-width:540px){
+  #win:has(#road-east){left:8px!important;max-width:calc(100% - 18px)}
+  #road-local .road-fields{grid-template-columns:1fr}
+}
 .win-h{padding:14px 16px 10px;border-bottom:1px solid var(--brd2);display:flex;align-items:flex-start;gap:10px;cursor:move}
 .win-h b{font-family:Cinzel,serif;font-weight:800;font-size:18px;color:#f4ead2;display:block}
 .win-h i{font-size:14px;color:var(--tx2)}
@@ -602,7 +622,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-dungeon-population.js?v=pt1"></script>
 <script src="adnd-dungeon-command.js?v=rd51"></script>
 <script src="adnd-dungeon-missions.js?v=rd81"></script>
-<script src="adnd-campaign-dungeons.js?v=pt94"></script>
+<script src="adnd-campaign-dungeons.js?v=pt95"></script>
 <script src="adnd-dungeon-entrances.js?v=pt93"></script>
 <script src="adnd-dungeon.js?v=pt94"></script>
 <script src="adnd-henchmen.js?v=192300"></script>
@@ -1454,7 +1474,7 @@ const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':ADNDDungeon.recordKey('gcc-
 const foundKey=()=>ADNDDungeon.recordKey('gcc-found-'+SC+'-'+CUR._id);
 async function loadScene(sc,lv,beforeSwitch){
   if(sc==='dungeon' && ADNDDungeon.on?.site && CampaignDungeons.active?.cfg!==ADNDDungeon.on){
-    toast('Enter this dungeon from the road east.');return false;
+    toast('Travel to this dungeon’s entrance on the 3-mile map.');return false;
   }
   if(sc!=='dungeon' && CampaignDungeons.active){
     try{await CampaignDungeons.prepareDeparture();}catch(e){toast('Dungeon save failed. Retry before leaving.');return false;}
@@ -2758,31 +2778,50 @@ function leaveTown(p){
       .finally(()=>{exitingDungeon=false;if($('leave-btn'))$('leave-btn').disabled=false;});
   }
   if(SC==='abbey'){toWorldMap('abbey','You leave the abbey for the forest paths.');return;}
-  if(!(isGM()&&window.ADNDDungeon)&&!(ADNDWhere.camp()&&ADNDParty.me())){toWorldMap(null,'You take the road out of Hommlet.');return;}
-  winShell('The road east','Where are you headed?',
-    (window.ADNDDungeon?'<div id="dg-light" role="status" style="padding:8px 0;line-height:1.4">'+ESC(ADNDDungeon.lightNotice())+'</div>':'')+
-    '<div id="campaign-dungeons"></div>'+
-    (isGM()&&window.ADNDDungeon?'<div class="row"><span class="nm"><b>Random dungeon setup</b> <span style="font-size:12px;color:var(--gm,#c9a0e8)">GM</span><br><span style="font-size:13px;color:var(--tx3)">OSRIC GMG 2.7, seeded'+(ADNDDungeon.cfgOf(CUR)?' — yours is seed '+ESC(ADNDDungeon.cfgOf(CUR).seed):'')+'.</span><br><label style="font-size:13px;color:var(--tx3)">Seed <input id="dg-seed" value="'+ESC((ADNDDungeon.cfgOf(CUR)||{}).seed||Math.random().toString(36).slice(2,8))+'" style="width:90px;background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;padding:2px 5px;font:inherit"></label> <label style="font-size:13px;color:var(--tx3)">Start <select id="dg-start" style="background:var(--chip);color:var(--tx);border:1px solid var(--brd);border-radius:3px;font:inherit"><option value="random">D-1 roll</option><option value="1">Area I</option><option value="2">Area II</option><option value="3">Area III</option><option value="4">Area IV</option><option value="5">Area V</option><option value="6">Area VI</option><option value="room">D-2 room</option></select></label></span><button class="buy" id="go-dg">Go</button></div>':'')+
-    '<div class="row"><span class="nm"><b>The world map</b><br><span style="font-size:13px;color:var(--tx3)">The moathouse lies about two miles north-east; the old abbey some 60 miles east in the Gnarley.</span></span><button class="buy" id="go-map">Open</button></div>',
-    '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',420);bindClose();
-  if($('go-dg')){
-    const seed=$('dg-seed'), start=$('dg-start'), saved=ADNDDungeon.saved(CUR);
-    const picker=document.createElement('select');
-    picker.id='dg-saved';picker.setAttribute('aria-label','Saved expeditions');
-    picker.style.cssText=start.style.cssText+';display:block;max-width:100%;margin:6px 0';
+  const local=isGM()&&window.ADNDDungeon;
+  const setup=local?`
+    <details id="road-local">
+      <summary>Local expeditions <small>GM only</small></summary>
+      <p>Test a dungeon on this device. These saves are separate from the campaign map.</p>
+      <label id="dg-history" hidden>Expedition<select id="dg-saved"></select></label>
+      <div class="road-fields">
+        <label>Seed<input id="dg-seed" autocomplete="off" spellcheck="false"></label>
+        <label>Size<select id="dg-size"></select></label>
+      </div>
+      <label hidden>Start<select id="dg-start">
+        <option value="random">D-1 roll</option>
+        <option value="1">Area I</option><option value="2">Area II</option>
+        <option value="3">Area III</option><option value="4">Area IV</option>
+        <option value="5">Area V</option><option value="6">Area VI</option>
+        <option value="room">D-2 room</option></select></label>
+      <div class="road-fields" id="dg-targets">
+        <label>Rooms per level<input type="number" id="dg-rooms"></label>
+        <label>Levels<input type="number" id="dg-depth"></label>
+      </div>
+      <p id="dg-summary" aria-live="polite"></p>
+      <button class="btn" id="go-dg">Start local expedition</button>
+    </details>`:'';
+  winShell('The road east','Leaving Hommlet',`
+    <div id="road-east">
+      <div class="road-route">
+        <strong>Beyond the village</strong>
+        <p>The moathouse is about two miles northeast. The old abbey lies some 60 miles east in the Gnarley.</p>
+        <button class="buy" id="go-map">Open world map <span aria-hidden="true">→</span></button>
+      </div>
+      <p><b>Campaign dungeons</b><br>On the 3-mile map, select an entrance and plan your route. Once you arrive, choose <b>Enter dungeon</b>.</p>
+      ${window.ADNDDungeon?'<p id="dg-light" role="status">'+ESC(ADNDDungeon.lightNotice())+'</p>':''}
+      ${setup}
+    </div>`,
+    '<div class="win-f"><button class="btn" style="margin-left:auto" data-close>Stay in Hommlet</button></div>','',440);
+  bindClose();
+  if(local){
+    const seed=$('dg-seed'),start=$('dg-start'),saved=ADNDDungeon.saved(CUR);
+    seed.value=ADNDDungeon.cfgOf(CUR)?.seed||Math.random().toString(36).slice(2,8);
+    const picker=$('dg-saved');
     picker.add(new Option('New expedition',''));
     for(const x of saved)picker.add(new Option(x.seed+' · through level '+x.maxLevel,x.seed));
-    if(saved.length)seed.parentNode.before(picker);
-    const controls=document.createElement('div');
-    controls.style.cssText='font-size:13px;margin-top:8px;line-height:2';
-    controls.innerHTML='<label>Size <select id="dg-size"></select></label>'+
-      '<div id="dg-targets"><label>Rooms per level <input type="number" id="dg-rooms"></label> '+
-      '<label>Levels <input type="number" id="dg-depth"></label></div>'+
-      '<div id="dg-summary" aria-live="polite" style="line-height:1.4;color:var(--tx3)"></div>';
-    start.parentNode.after(controls);
-    const size=$('dg-size'), rooms=$('dg-rooms'), depth=$('dg-depth');
-    size.style.cssText=start.style.cssText;
-    for(const field of [rooms,depth])field.style.cssText=seed.style.cssText+';width:65px';
+    $('dg-history').hidden=!saved.length;
+    const size=$('dg-size'),rooms=$('dg-rooms'),depth=$('dg-depth');
     for(const [id,p] of Object.entries(OSRICDungeon.sizes))size.add(new Option(p.name,id));
     size.add(new Option('Classic OSRIC crawl','classic'));
     function preview(){
@@ -2811,7 +2850,7 @@ function leaveTown(p){
     function match(){
       const x=saved.find(x=>x.seed===seed.value.trim());
       picker.value=x?.seed||'';
-      $('go-dg').textContent=x?'Return':'Go';
+      $('go-dg').textContent=x?'Resume local expedition':'Start local expedition';
       if(x || size.disabled || !size.dataset.ready){
         start.value=x?.start||'random';
         configure(x?(x.plan?.size||'classic'):'caves',x);
@@ -2830,7 +2869,6 @@ function leaveTown(p){
       closeWin();ADNDDungeon.begin(cfg).catch(e=>{console.warn(e);toast('Dungeon entry failed. Check the saved expedition and try again.');});
     };
   }
-  CampaignDungeons.menu($('campaign-dungeons'));
   $('go-map').onclick=()=>{closeWin();toWorldMap(null,'You take the road out of Hommlet.');};
 }
 // Out onto the world map: from Hommlet onto its subhex, from the moathouse or the abbey onto that place's own.

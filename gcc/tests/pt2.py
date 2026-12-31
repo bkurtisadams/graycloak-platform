@@ -65,13 +65,9 @@ with sync_playwright() as pw:
       ADNDParty.useDb(db,'u');await db.doc('campaigns/town').set({ownerUid:'u'});
       localStorage.setItem(GM_KEY,'1');leaveTown(PLACES.find(p=>p.kind==='exit'));
     }""")
-    page.fill('#dg-seed','birch-728')
-    page.select_option('#dg-size','crypt')
-    page.fill('#dg-rooms','15')
-    page.fill('#dg-depth','2')
-    page.fill('input[placeholder="The Old Burial Mounds"]','The Hollow Barrow')
-    page.locator('button.buy').filter(has_text='Create').last.click()
-    page.locator('#campaign-dungeons button').filter(has_text='Enter').click()
+    assert page.locator('#campaign-dungeons').count()==0
+    site=page.evaluate("CampaignDungeons.create('The Hollow Barrow','birch-728','crypt',15,2)")
+    assert page.evaluate("id=>{closeWin();return ADNDDungeon.enterSite(id)}",site)
     page.wait_for_function("SC==='dungeon' && !win.classList.contains('on')")
     # Local GM mode alone does not turn on a shared house rule.
     page.evaluate("gmWin('powers')")
