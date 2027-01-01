@@ -40,12 +40,17 @@ globalThis.GHTime = (()=>{
   }
   function sync(ids,at=null){
     const rows=[...new Set(ids)].map(id=>[id,read(id)]);
+    const requested=at;
+    let departure=null;
     for(const [,k] of rows){
       const n=absolute(k);
+      if(n!==null&&(departure===null||n>departure))departure=n;
       if(n!==null&&(at===null||n>at))at=n;
     }
     at??=startAbs;
     const clock=parts(at);
+    // Only explicit map advances spend fuel. Aligning older party clocks is free.
+    if(requested!==null)globalThis.GHTravelLights?.advance(rows.map(([id])=>id),departure,requested);
     for(const [id,k] of rows){
       if(absolute(k)===at)continue;
       GHSave.setItem(ADNDWhere.clockKey(id),JSON.stringify({...k,...clock}));

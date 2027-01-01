@@ -1050,7 +1050,8 @@
 
 
 <script src="adnd-locations.js"></script>
-<script src="gcc-time.js?v=pt982"></script>
+<script src="gcc-time.js?v=pt992"></script>
+<script src="gcc-travel-lights.js?v=pt992"></script>
 <script src="adnd-chat.js?v=197900"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script>
@@ -3833,6 +3834,14 @@ function pcClockAbs(){
   const id=activePcId();
   return id?GHTime.latest([id,...ADNDWhere.company(id)]):null;
 }
+// A journey can pause or reload between committed character clocks. Debit
+// only minutes already traversed. The final clock sync covers any balance.
+function travelLightCheckpoint(at){
+  const id=activePcId();
+  if(!id||!Number.isSafeInteger(at)||document.body.classList.contains('phud'))return;
+  const ids=[id,...ADNDWhere.company(id)];
+  GHTravelLights.advance(ids,GHTime.latest(ids),at);
+}
 function pushPcClock(j){
   const id=activePcId();
   if(!id||document.body.classList.contains('phud')||!window.GHMapHost)return;
@@ -6167,7 +6176,7 @@ function archiveJourney(j){
     try{GHSave.setItem(journeyKey('gh-flying-time'),JSON.stringify(GHFlight.usage(j.sub,j.cursor??j.sub.departure)))}catch{showToast('Could not save flight time.')}
   }
   GHTravelStorage.archive(journeyKey('gh-journey-last'),j).catch(e=>console.warn('Journey archive',e));
-  try { pushPcClock(j); } catch (e) {}
+  try { pushPcClock(j); } catch (e) { console.warn('Travel clock save failed',e);showToast(e.message); }
   setTimeout(journeyChanged, 0);
 }
 
@@ -6661,6 +6670,7 @@ function tickWalk(j){
     else GHCamp.finish(Math.max(s.departure,dawn-720),dawn,j);
   }
   j.cursor=Math.max(start,end);
+  travelLightCheckpoint(j.cursor);
   if(s.flight){
     const stop=s.stops.find(x=>x.start===end&&start<end);
     if(stop)j.log.push({type:'mount-rest',day:j.currentDay,date:{...j.currentDate},message:'Landed for '+(stop.overnight?'the night':'mount rest')+' until '+GHTime.format(stop.end)+'.'});
@@ -6702,6 +6712,14 @@ function tickJourney(){
         return;
       }
       renderTrek();return;
+    }
+  }
+  // The 30-mile planner advances in campaign time slots.
+  if(!j.sub&&activePcId()){
+    try{travelLightCheckpoint(GHMapHost.journey(j)?.abs)}
+    catch(e){
+      j.status='paused';j.pauseReason='clock';j.clockError=e.message;
+      saveActiveJourney();renderTrek();return;
     }
   }
   // Arrived?
@@ -9023,7 +9041,7 @@ else document.write('<script src="gcc-sync.js?v=b9be81ca"><\/script>');
 <link rel="stylesheet" href="adnd-ships.css?v=0b60b99e">
 <script src="adnd-ships.js?v=12287bcf"></script>
 <script src="gcc-voyage-journal.js?v=4cb1a2f4"></script>
-<script src="adnd-travel-panel.js?v=pt972"></script>
+<script src="adnd-travel-panel.js?v=pt992"></script>
 <script>
 {
   const dock=document.getElementById('travel-panel');

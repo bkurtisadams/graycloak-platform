@@ -672,6 +672,13 @@
     });
     if(Number.isFinite(data.chatTop)&&chatList.clientHeight)chatList.scrollTop=data.chatTop;
   }
+  function fuelUpdate(changes){
+    for(const {id,...gear} of changes){
+      const session=sessions.get(id);
+      if(session)Object.assign(session.c,gear);
+      window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id,source:null}}));
+    }
+  }
   function campUpdate(changes){
     for(const r of changes){
       const s=sessions.get(r.pcId||active());
@@ -685,7 +692,7 @@
   for(const event of ['gcc-ride','gcc-mount-change','gcc-hench-change','gcc-sync-ready']){
     window.addEventListener(event,()=>actorIndex());
   }
-  window.GCCSidebar={toggle,tracker,readActorDrop:directory.readDrop,actorIndex,gearLocked:()=>!map&&(!!CB||!!window.GCCLocalPilot?.moving),select,handoff,resume,campUpdate};
+  window.GCCSidebar={toggle,tracker,readActorDrop:directory.readDrop,actorIndex,gearLocked:()=>!map&&(!!CB||!!window.GCCLocalPilot?.moving),select,handoff,resume,campUpdate,fuelUpdate};
   if(map){
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',resume,{once:true});
     else resume();

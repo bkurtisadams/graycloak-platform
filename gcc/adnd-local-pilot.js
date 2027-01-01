@@ -205,6 +205,18 @@ window.GCCLocalPilot=(()=>{
       changed:()=>{if(valid())window.dispatchEvent(new Event('gcc-ride'))},
       sidebar:{
         select:tab=>valid()&&GCCSidebar.select(tab),
+        fuelUpdate(changes){
+          if(!valid())return;
+          // The embedded map keeps the scene alive. Do not let its next save
+          // put a spent torch or a used flask back in the party's inventory.
+          const copy=structuredClone(changes);
+          for(const {id,...gear} of copy){
+            const live=id===t.id?t.pc:personalMembers.find(m=>m.id===id)?.ch;
+            if(live)Object.assign(live,gear);
+          }
+          torchLit=!!litRow(t.pc);visCache=null;
+          window.GCCSidebar?.fuelUpdate?.(copy);
+        },
         campUpdate(changes){
           if(!valid())return;
           // The scene retains these live actors across Local travel, even with
