@@ -115,6 +115,9 @@ with sync_playwright() as pw:
           fxToggle(ME0,'pfe');
           return [p.hit,p.damage,nowAbs()];
         }""")
+        f.evaluate("""()=>{CUR.items.push({_id:'torches',name:'Torch',qty:2,weight:25});saveChar(CUR)}""")
+        h.evaluate("""()=>{CUR.items.push({_id:'lamp',name:'Lantern',qty:1,st:{fuel:1}},
+          {_id:'pint',name:'Oil (lamp)',qty:1});saveChar(CUR)}""")
         pid = f.evaluate("A.form('demo','Fenn',{card:ptyCard()})")
         print("formed", pid)
         for p in [f, h]:
@@ -162,6 +165,18 @@ with sync_playwright() as pw:
             )
             settle(p)
 
+        def toggle(p):
+            panel=p.locator('#d2 details').filter(has_text="Equipment and aid")
+            panel.locator('summary').click()
+            panel.locator('[data-d2=utility]').filter(has_text="Light ").first.click()
+            settle(p)
+            p.wait_for_function("!!litRow(CUR)")
+        toggle(f)
+        toggle(h)
+        assert f.evaluate("litRow(CUR).st.burn===60&&CUR.items.find(r=>r._id==='torches').qty===1")
+        assert h.evaluate("litRow(CUR).st.fuel===1")
+        print('PASS EF14 shared torch stack and lantern ignition')
+
         checks = h.evaluate("""async()=>{
    const ref=db.doc('campaigns/demo/parties/'+pid+'/delves/moathouse'),data=(await ref.get()).data(),r=[];
    for(const go of [()=>ref.set({...data,revision:data.revision+1,updatedAt:firebase.firestore.FieldValue.serverTimestamp()}),()=>ref.collection('orders').doc('Fenn').set({revision:data.revision,uid:'bob',payload:'{}',token:'test'}),()=>ref.collection('orders').doc('Bryn').set({revision:data.revision-1,uid:'bob',payload:'{}',token:'test'})]){
@@ -190,11 +205,24 @@ with sync_playwright() as pw:
         if not state()["battle"]:
             move(h, 16.5, 33.5)
         print("battle", state()["battle"], status(f))
+        snapshot=state()
+        minute=snapshot['modifierBase']+snapshot['rounds']
+        elapsed=minute-base[2]
+        assert 0<elapsed<60
+        assert f.evaluate("litRow(CUR).st.burn")==60-elapsed
+        assert h.evaluate("litRow(CUR).st.fuel")==241-elapsed
+        assert not h.evaluate("CUR.items.some(r=>r._id==='pint')")
+        assert f.evaluate("nowAbs()")==minute==h.evaluate("nowAbs()")
+        lamp=h.evaluate('litRow(CUR).st.lightFx.id')
+        print('PASS EF14 same clock, torch consumption and automatic refill',elapsed)
         assert state()["battle"]
         load(h, "bob", "Bryn", "Cleric", False)
         h.evaluate("ptyCheck()")
         h.wait_for_selector("#d2 .d2view")
         print("restored", status(h))
+        assert h.evaluate('litRow(CUR).st.lightFx.id')==lamp
+        assert h.evaluate('litRow(CUR).st.fuel')==241-elapsed
+        print('PASS EF14 same ignition and fuel on reconnect')
 
         def view(p):
             return p.evaluate(
@@ -314,7 +342,9 @@ with sync_playwright() as pw:
         assert not state()["battle"] and not any(x["active"] for x in state()["heroes"])
         click(h, "close")
         click(f, "close")
-        print("PASS returned to solo")
+        assert f.evaluate("litRow(CUR).st.burn===60-(nowAbs()-"+str(base[2])+")")
+        assert h.evaluate("litRow(CUR).st.fuel===241-(nowAbs()-"+str(base[2])+")")
+        print("PASS returned to solo with remaining fuel")
     except Exception:
         for p in [f, h]:
             try:

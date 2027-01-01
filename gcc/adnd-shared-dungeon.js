@@ -3,6 +3,7 @@
 // revision and its order together, including the monster turn and rewards.
 (function(root){
 'use strict';
+const lightsAPI=root.GHSharedLighting;
 const sites=['moathouse','abbey'];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const dice=n=>1+Math.floor(Math.random()*n);
@@ -203,8 +204,8 @@ function visibleTo(s,map,lines,p,f,lights){
  if(!p.hp||!clear(lines,p,f))return false;
  if(distance(p,f)<=(dark?6:12))return true;
  if(!dark)return false;
- lights??=[...lightSources(s,map),...s.heroes.filter(x=>x.active&&x.lit).map(x=>({...x,r:x.lamp}))];
- return lights.some(l=>distance(l,f)<=l.r&&clear(lines,l,f));
+ lights??=allLights(s,map);
+ return lights.some(l=>illuminates(l,f,lines));
 }
 function openingReason(s,map,lines,h,f){
  if(!f||!visibleTo(s,map,lines,h,f))return 'No clear view from your character';
@@ -223,10 +224,12 @@ function eligibleCompany(){
 function companionsForJoin(bench){
  return eligibleCompany().filter(m=>!bench?.has(String(m.id))).map(m=>{
   const a=aStat(m),w=a.melee,r=a.ranged,{base,timed}=projection(m);
+  const sheet=fxHolder(m),lit=m.ch&&litRow(m.ch),magic=lightsAPI.magic(sheet,nowAbs());
+  const lighting=lit?lightsAPI.project(m.ch,nowAbs()):magic?{at:nowAbs(),rows:[],magic}:null;
   const melee=m.melee||R9.SOLDIERS[m.type]?.melee;
   const speed=melee?eqWeapon(melee.id)?.speedFactor:ADNDEquipment.findWeapon?.(w.name)?.speedFactor;
   return {key:String(m.id),name:m.name,kind:m.kind,hp:aHp(m),max:aMax(m),ac:a.ac,move:a.move,th:a.thac0,
-   timed,speed:speed??null,hit:(base.hitAdjustment||0)+(w.magic||0),bonus:(base.damageAdjustment||0)+(w.magic||0),weapon:w.name,dmg:w.dmg,large:w.dmgL,save:a.save,
+   lighting,timed,speed:speed??null,hit:(base.hitAdjustment||0)+(w.magic||0),bonus:(base.damageAdjustment||0)+(w.magic||0),weapon:w.name,dmg:w.dmg,large:w.dmgL,save:a.save,
    order:m.order==='guard'?'guard':m.order==='melee'?'attack':m.order==='shoot'&&r?'shoot':'follow',
    shot:r?{name:r.name,dmg:r.dmg,large:r.dmgL,hit:a.missAdj+(r.magic||0),bonus:r.magic||0,
     inc:rangeInc(r.range),rof:r.rof||1,ammo:r.ammo||'stock',count:aAmmo(m)}:null};
@@ -248,6 +251,7 @@ function enlistCompany(s,map,h,rows,bounded){
    dmg:bounded(r.dmg),large:bounded(r.large||r.dmg),kit,ammoSpent:{},ammoType:String(r.shot?.ammo||'stock'),
    order:own(commands,r.order)&&r.order!=='hold'?r.order:'follow',target:r.order==='guard'?h.id:null};
   check(!allyById(s,a.id),'Duplicate combatant.');
+  if(r.lighting)lightsAPI.adopt(a,r.lighting,lightMinute(s));
   list.push(a);
   note(s,a.name+' joined with '+h.name+'.');
  }
@@ -330,15 +334,22 @@ function actCompany(s,map){
 }
 // Absolute HP/ammo values plus the local receipt make reconnects idempotent.
 function companyReceipt(h){
- return (h.company||[]).map(a=>({id:a.key,hp:a.hp,count:a.kit.shot?.count??null,type:a.ammoType,recovery:!!a.recovery}));
+ return (h.company||[]).map(a=>({id:a.key,hp:a.hp,light:a.lighting?.revision,count:a.kit.shot?.count??null,type:a.ammoType,recovery:!!a.recovery}));
 }
-function reflectCompany(rows,old){
+function reflectCompany(rows,old,units=[]){
  if(!rows.length)return;
  let dirty=false;
  for(const r of rows){
   const m=party().find(x=>String(x.id)===r.id);
   if(!m||m.dead)continue;
   const prev=old.find(x=>x.id===r.id);
+  if(r.light&&r.light!==prev?.light&&m.ch){
+   const book=units.find(a=>a.key===r.id)?.lighting;
+   if(book?.stock.length){
+    lightsAPI.apply(m.ch,book);dirty=true;
+    if(m.personalPC)GHLighting.publish(m.ch,book.at,book.spent);
+   }
+  }
   if(prev?.hp!==r.hp&&aHp(m)!==r.hp){setAHp(m,r.hp);dirty=true}
   if(r.recovery&&!prev?.recovery){m.recoverUntil=nowAbs()+7*1440;dirty=true}
   if(r.count==null||prev?.count===r.count||!prev&&r.count===aAmmo(m))continue;
@@ -606,8 +617,7 @@ function profile(bench){
   base.bags.push([r._id||'',kind,units]);
  }
  const carried=r=>r&&!r._nocarry&&!awayOf(CUR,r)&&(r.qty??1)>0;
- const lamp=lanternItem();
- base.lamp=carried(lamp)?bullseye()?16:6:rows.some(r=>/torch/i.test(r.name)&&carried(r))?8:0;
+ base.lighting=lightsAPI.project(CUR,nowAbs());
  base.bare=CUR.acShieldless===''||CUR.acShieldless==null?base.ac:Number(CUR.acShieldless);
  base.arms=[];
  try{
@@ -627,7 +637,7 @@ function profile(bench){
  }finally{if(old===undefined)delete CUR.wieldIdx;else CUR.wieldIdx=old}
  return base;
 }
-function supplies(h,p,old,bounded){
+function supplies(h,p,old,bounded,s={}){
  if(!h.kit||!Array.isArray(p.arms)||!p.arms.length)return;
  h.arms=p.arms.map(([index,name,ac,speed,hit,bonus,dmg,large,rate,parry,set,length,rangeOnly,two,frost,r])=>{
   const shot=r?{name,hit:r[0],bonus:r[1],inc:r[2],rof:r[3],ammo:r[4],count:r[5],returns:r[6],hurled:r[7],dmg,large}:null;
@@ -637,9 +647,10 @@ function supplies(h,p,old,bounded){
  });
  h.truncated=!!p.truncated;
  h.bags=(p.bags||[]).map(([id,k,n])=>({id:String(id),k:k==='extra'?k:'healing',n:clamp(n,0,9999)}));
- h.lamp=[6,8,16].includes(p.lamp)?p.lamp:0;h.lit=false;h.bare=clamp(p.bare,-20,10);
+ h.lighting=null;h.lamp=0;h.lit=false;h.bare=clamp(p.bare,-20,10);
  h.drinks=old?.drinks||[];h.castAway=[];h.bound=false;h.bleed=0;
  h.chargeUntil=old?.chargeUntil||0;h.reloadUntil=old?.reloadUntil||0;
+ if(p.lighting)lightsAPI.adopt(h,p.lighting,lightMinute(s));
  equip(h,0);
 }
 function equip(h,i){
@@ -663,11 +674,86 @@ function settleThrows(h,win){
  }
  h.castAway=[];h.thrown=0;
 }
+function lightMinute(s){return (s.modifierBase||0)+(s.rounds||0)}
+// Simultaneous exploration: only increases in the longest accumulated
+// walking time cost the party minutes. Keep the fractional minute across legs.
+function walkStep(s,h){
+ const prior=s.walkMax||0;
+ h.walkMinutes=(h.walkMinutes||0)+5*(h.sneak?2:1)/Math.max(1,h.move);
+ if(h.walkMinutes<=prior)return;
+ s.walkMax=h.walkMinutes;
+ const elapsed=(s.walkFraction||0)+h.walkMinutes-prior;
+ const whole=Math.floor(elapsed+1e-9);
+ s.walkFraction=Math.max(0,elapsed-whole);
+ if(whole){
+  s.modifierBase=(s.modifierBase||0)+whole;
+  advanceLights(s);
+ }
+}
+function resetWalk(s){
+ s.walkMax=0;
+ for(const h of s.heroes)h.walkMinutes=0;
+}
+function bearers(s){return s.heroes.filter(h=>h.active).concat(company(s))}
+function advanceLights(s){
+ for(const h of bearers(s)){
+  if(!h.active||!h.lighting)continue;
+  const was=h.lit;
+  lightsAPI.advance(h,lightMinute(s),text=>note(s,text));
+  if(h.arms&&was!==h.lit)equip(h,h.hand);
+ }
+}
+function lightLabel(h){
+ if(!h.lighting)return '';
+ const b=h.lighting,r=b.items.find(GHLighting.lit),fx=r?.st.lightFx;
+ const minutes=e=>Math.ceil(e.expiresAt/10-b.at)+' min';
+ return (fx?' · '+r.name+' '+minutes(fx):'')+(b.magic?' · Light '+minutes(b.magic):'');
+}
+function allLights(s,map){
+ const result=lightSources(s,map);
+ for(const h of bearers(s)){
+  if(h.lit){
+   const fx=h.lighting?.items.find(GHLighting.lit)?.st.lightFx;
+   if(fx)result.push({...pos(h),r:fx.data.radiusFt/5,beam:fx.data.beam,angle:h.aim||0});
+  }
+  const magic=h.lighting?.magic;
+  if(magic)result.push({...pos(h),r:magic.data.radiusFt/5});
+ }
+ return result;
+}
+function lightStyle(l,map){
+ const xy='left:'+100*l.x/map.cols+'%;top:'+100*l.y/map.rows+'%;';
+ if(!l.beam)return xy+'width:'+200*l.r/map.cols+'%';
+ return xy+'width:'+100*l.r/map.cols+'%;height:'+200/map.rows+'%;aspect-ratio:auto;border-radius:0;transform-origin:left center;transform:translateY(-50%) rotate('+l.angle+'rad);background:linear-gradient(90deg,#ffcf5955,transparent)';
+}
+function illuminates(l,t,lines){
+ const d=distance(l,t);
+ if(d>l.r||!clear(lines,l,t))return false;
+ if(!l.beam||d<=1)return true;
+ const x=t.x-l.x,y=t.y-l.y,c=Math.cos(l.angle),a=Math.sin(l.angle);
+ return x*c+y*a>0&&Math.abs(y*c-x*a)<=1;
+}
+// Map fixtures use the EF9 fixed-light type and retain their identity when
+// suppressed. Only the reducer creates records, never a viewer or preview.
+function fixedLights(s,map){
+ if(!lightsAPI)return;
+ const saved=s.fixedLights??={};
+ for(const [i,l] of (level(map,s).lights||[]).entries()){
+  const key=s.floor+'/'+i;
+  if(!saved[key]){
+   const fx=GHEffects.instance(s.floor,{type:'scene_light',sourceId:key,
+    data:{x:l.x,y:l.y,r:clamp(l.r,1,100),fire:l.fire??['hearth','torch','fire','magical-fire','wall-of-fire'].includes(l.kind)}},
+    GHEffects.tick(lightMinute(s)));
+   if(s.out?.includes(key))fx.status='suppressed';
+   saved[key]=fx;
+  }
+ }
+}
 function lightSources(s,map){
  return (level(map,s).lights||[]).map((l,i)=>({...l,r:clamp(l.r,1,100),key:s.floor+'/'+i,
-  flame:l.fire??['hearth','torch','fire','magical-fire','wall-of-fire'].includes(l.kind)})).filter(l=>!s.out?.includes(l.key));
+  flame:l.fire??['hearth','torch','fire','magical-fire','wall-of-fire'].includes(l.kind)})).filter(l=>s.fixedLights?.[l.key]?s.fixedLights[l.key].status==='active':!s.out?.includes(l.key));
 }
-const fires=(s,map,h,lines)=>[...lightSources(s,map).filter(l=>l.flame),...s.heroes.filter(x=>x.active&&x.lit)].filter(l=>reaches(lines,h,l));
+const fires=(s,map,h,lines)=>[...lightSources(s,map).filter(l=>l.flame),...bearers(s).filter(x=>x.lit)].filter(l=>reaches(lines,h,l));
 function options9(s,map,h,key,lines=barriers(map,s)){
  const out=[];
  if(key==='equip')h.arms?.forEach((a,i)=>{
@@ -681,7 +767,7 @@ function options9(s,map,h,key,lines=barriers(map,s)){
    out.push([i+'third','One third · 1d8 · '+r.n+' thirds left']);
   }else out.push([i+'full','Healing · 2d4+2 · '+r.n+' left']);
  });
- if(key==='light'&&h.lamp&&!h.arms[h.hand].two)out.push(['toggle',(h.lit?'Extinguish ':'Light ')+(h.lamp===8?'torch':'lantern')]);
+ if(key==='light'&&h.lighting&&!h.arms[h.hand].two)out.push(...lightsAPI.options(h));
  if(key==='frost'&&h.arms?.[h.hand].frost&&fires(s,map,h,lines).length)out.push(['frost','Extinguish nearby flames · 50%']);
  if(key==='door')for(const d of level(map,s).doors)if(!(s.watch?Moathouse.locked(s,d):d.locked)&&d.kind!=='window'&&(!d.secret||s.found[doorKey(s,d)])&&reaches(lines,h,middle(d)))out.push([String(d.id),(closed(s,d)?'Open':'Close')+' door '+d.id]);
  return out;
@@ -706,13 +792,17 @@ function utilityAction(s,map,h,key,value){
   const d=level(map,s).doors.find(x=>String(x.id)===value);
   s.doors[doorKey(s,d)]=!closed(s,d);
  }
- if(key==='light'){h.lit=!h.lit;equip(h,h.hand)}
+ if(key==='light'){lightsAPI.toggle(h,value);equip(h,h.hand)}
  if(key==='frost'){
   const roll=dice(100);
   note(s,'Frost Brand · '+roll+(roll<=50?' · flames go out':' · failed'));
   if(roll<=50)for(const x of fires(s,map,h,lines)){
-   if(x.lit){x.lit=false;equip(x,x.hand)}
-   else (s.out??=[]).push(x.key);
+   if(x.lit){lightsAPI.toggle(x,'toggle');if(x.arms)equip(x,x.hand)}
+   else {
+    (s.out??=[]).push(x.key);
+    const fx=s.fixedLights?.[x.key];
+    if(fx){fx.status='suppressed';fx.data.changedAt=GHEffects.tick(lightMinute(s));fx.data.changedBy=h.id}
+   }
   }
  }
  if(key==='drink'){
@@ -737,12 +827,18 @@ function drinkReceipt(c,h,old){
  }
 }
 
+// Store the AC with the light out. equip() uses bare AC while carrying
+// a flame, including when the owner already had it lit before joining.
+function unlitAC(){
+ const saved=torchLit;
+ try{torchLit=false;return pcAC({})}finally{torchLit=saved}
+}
 function singleProfile(base){
  const w=curWeapon(),p=attackProfile(ME0,w,null,null,w.ranged,w.hurl,base);
  const fists=attackProfile(ME0,{name:'Fists',ranged:false,magic:0},null,null,false,false,base);
  return {kit:combatKit(w,base),speed:sfOf(ME0),reaction:dexProf().reactionAdjustment||0,scout:famWithYou()&&famIs('brownie'),
   lightfoot:['elf','halfling'].includes(ADNDChargen.ancestry(CUR))&&/^(?:$|none|unarmoured|unarmored|padded|leather|studded leather)(?:\b|$)/i.test(String(CUR.armorWorn||'').trim()),
-  ...spellDefence(CUR),name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
+  ...spellDefence(CUR),name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:unlitAC(),th:classThac0(),
   move:moveRate(),fistHit:fists.hit,fistDmg:fists.damage,hit:p.hit,bonus:p.damage,weapon:w.name,dmg:w.dmg,large:w.dmgL,ranged:w.ranged,
   dex:CUR.acDexAdj||0,spells:memList(CUR).map(e=>({key:nkey(e.name),count:left(e),cls:spellInfo(CUR,e).cls,level:spellInfo(CUR,e).L}))};
 }
@@ -773,8 +869,9 @@ function enlist(s,id,p,map,uid){
  }
  const minute=typeof nowAbs==='function'?nowAbs():root.GHTime?.startAbs||0;
  s.modifierBase=Math.max(s.modifierBase||0,minute-(s.rounds||0));
+ h.walkMinutes=s.walkMax||0;
  h.timed=readTimed(p.timed);
- supplies(h,p,old,bounded);
+ supplies(h,p,old,bounded,s);
  h.sneak=false;
  h.stealth={quiet:clamp(p.stealth?.quiet??45,0,95),hide:clamp(p.stealth?.hide,0,95),metal:p.stealth?.metal===true};
  h.escort=typeof p.escort==='string'?p.escort.slice(0,48):'';h.trail=null;
@@ -1321,7 +1418,7 @@ function declarations(s,map){
   t.bleed=(t.bleed||0)+1;
   note(s,t.name+(t.bleed===10?' needs recovery at the entrance.':' bleeding · '+t.bleed+'/10'));
  }
- b.round++;s.rounds++;b.seg=0;b.phase='declare';b.moved=false;
+ b.round++;s.rounds++;advanceLights(s);b.seg=0;b.phase='declare';b.moved=false;
  b.pc=b.enemy=0;b.skip=[];b.surprise=0;
  b.plans=[];b.reacted=[];b.braced=[];b.rushing=[];b.turned??=[];b.up=living(s).map(h=>h.id);
  for(const x of living(s))delete x.guard;
@@ -1404,7 +1501,7 @@ function segmentNext(s,map,enc){
  if(!(opening(b)?nextOpening(s,map):seekSegment(s,map)))declarations(s,map);
 }
 function round(s,map,first=false){
- const b=s.battle;b.round++;s.rounds++;expire(s);
+ const b=s.battle;b.round++;s.rounds++;advanceLights(s);expire(s);
  let pc=dice(6),enemy=dice(6);
  while(pc===enemy){pc=dice(6);enemy=dice(6)}
  b.first=enemy<pc;
@@ -1445,7 +1542,7 @@ function engage(s,map,enc,actor,noise=0){
    if(seen.has(f.group))continue;
    seen.add(f.group);
    const g=enc.groups.find(x=>x.id===f.group);if(!g)continue;
-   const dark=floor.dark&&![...lightSources(s,map),...living(s).filter(p=>p.lit).map(p=>({...p,r:p.lamp}))].some(l=>distance(l,h)<=l.r&&clear(lines,l,h));
+   const dark=floor.dark&&!allLights(s,map).some(l=>illuminates(l,h,lines));
    const result=awareness.detect(list,f,h,g.aggro*5,distance(h,f)*5,dark,noise,dice);
    if(!result)continue;
    note(s,h.name+' · '+(living(s).some(p=>visibleTo(s,map,lines,p,f))?f.name+' · ':'')+result.text);
@@ -1470,8 +1567,14 @@ function targetReason(lines,b,h,t,kind){
 }
 const moveLimit=(b,h,plan)=>opening(b)?segmentSquares(h.move*10):plan?fullMove(h):b?Math.max(1,Math.floor(h.move/2)):h.sneak?6:12;
 function act(s,map,enc,id,uid,o,leader){
- const battle=s.battle;
+ const battle=s.battle,walker=member(s,id),before=walker&&pos(walker);
+ advanceLights(s);
+ if(o.kind!=='join')fixedLights(s,map);
  const result=reduceOrder(s,map,enc,id,uid,o,leader);
+ if(o.kind==='join'||o.kind==='stairs'||o.kind==='addWatch')fixedLights(s,map);
+ if(battle!==s.battle||o.kind==='stairs'||!living(s).length)resetWalk(s);
+ if(before&&battle&&o.kind==='move'&&distance(before,walker))walker.aim=Math.atan2(walker.y-before.y,walker.x-before.x);
+ advanceLights(s);
  for(const h of s.heroes)for(const a of h.company||[]){
   if(battle&&!s.battle){
    delete a.guard;
@@ -1615,8 +1718,9 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
     if(h.escort&&!h.company?.length)h.trail=pos(h);
    }
    const from=pos(h);
+   h.aim=Math.atan2(t.y-from.y,t.x-from.x);
    Object.assign(h,t);
-   if(!b)followCompany(s,map,h,from);
+   if(!b){walkStep(s,h);followCompany(s,map,h,from)}
    if(!b)for(const p of living(s))if(p.escort&&!p.company?.length&&!p.trail)placeEscort(s,map,p);
    if(!b&&(engage(s,map,enc,h)||!h.active))break;
   }
@@ -1704,11 +1808,14 @@ function reflect(ctx,s,rev){
  const old=CUR._delves?.[key]||{};
  if(old.rev>=rev)return;
  const receipt={company:companyReceipt(h),hp:h.hp,drank:h.drinks?.length||0,ammoSpent:h.ammoSpent||{},lostThrows:h.lostThrows||{},spent:h.spent,xp:h.xp,coins:h.coins,kills:h.kills,items:h.items.length,defeats:h.defeats,active:h.active};
+ if(h.lighting)receipt.light=h.lighting.revision;
  const sig=JSON.stringify(receipt);
  if(old.sig===sig)return;
  const saved=allChars().find(c=>c._id===CUR._id);
  check(saved&&saved._payment===CUR._payment&&saved._delves?.[key]?.rev===old.rev,'Character changed in another tab. Reload before continuing.');
  const c=structuredClone(CUR);
+ const updateLight=h.lighting&&receipt.light!==old.light;
+ if(updateLight)lightsAPI.apply(c,h.lighting);
  drinkReceipt(c,h,old);
  ammoReceipt(c,h,old);
  if(h.active||old.active||h.defeats>(old.defeats||0))c.hpCurrent=h.hp;
@@ -1735,7 +1842,7 @@ function reflect(ctx,s,rev){
  const before=structuredClone(CUR);
  try{
  // saveRet compares the current payment stamp to disk. Keep it valid until the roster is saved.
- if(h.active||old.active||h.defeats>(old.defeats||0))reflectCompany(receipt.company,old.company||[]);
+ if(h.active||old.active||h.defeats>(old.defeats||0))reflectCompany(receipt.company,old.company||[],h.company);
  Object.assign(CUR,c);
  const records=saveChar(CUR,true);
  if(records){if(GCC.save)GCC.save(CHARS_KEY,records);else sj(CHARS_KEY,records)}
@@ -1745,6 +1852,12 @@ function reflect(ctx,s,rev){
  }catch(e){
   for(const k of Object.keys(CUR))if(!own(before,k))delete CUR[k];
   Object.assign(CUR,before);throw e;
+ }
+ if(updateLight){
+  const at=h.lighting.at;
+  if(at>nowAbs())saveClock(CUR,{...getClock(CUR),...fromAbs(at)});
+  torchLit=!!litRow(CUR);visCache=null;
+  GHLighting.publish(CUR,nowAbs(),h.lighting.spent);
  }
  if(h.active||old.active){ADNDQuests.tick();partyCardSoon();hud()}
 }
@@ -1763,6 +1876,10 @@ function fail(c,e){
 const stamp=()=>firebase.firestore.FieldValue.serverTimestamp();
 function unpack(c,v){
  const state=JSON.parse(v.payload);
+ for(const h of [...state.heroes,...company(state)]){
+  if(h.lighting)lightsAPI.sync(h);
+  else if(h.lit){h.lit=false;h.lamp=0;if(h.arms?.length)equip(h,h.hand)}
+ }
  root.GHPartyEffects?.normalize(state,c.ref.path+'@'+v.revision,PTY.party?.clock?.abs);
  return state;
 }
@@ -1790,6 +1907,8 @@ async function processOrder(c,ref){
     if(!s.battle&&Number.isSafeInteger(p.clock?.abs))
      s.modifierBase=Math.max(s.modifierBase||0,p.clock.abs-s.rounds);
     act(s,pinned.map,pinned.enc,ref.id,o.uid,JSON.parse(o.payload),p.leader);
+    const minute=lightMinute(s);
+    if(minute>(p.clock?.abs||0))tx.update(c.party,{'clock.abs':minute,updatedAt:stamp()});
     s.reply={id:ref.id,token:o.token};
    }catch(e){
     s=unpack(c,v);s.reply={id:ref.id,token:o.token,error:e.message.slice(0,160)};
@@ -1815,6 +1934,10 @@ async function send(c,order){
  try{
   if(order.kind==='join'){
    check(!recovering()&&curHp()>0,'Recover before rejoining.');
+   if(lightsAPI.identify(CUR))saveChar(CUR);
+   let changed=false;
+   for(const m of eligibleCompany())if(m.ch&&litRow(m.ch)&&lightsAPI.identify(m.ch))changed=true;
+   if(changed)saveRet();
    order.profile=profile(c.bench);
    check(new TextEncoder().encode(JSON.stringify(order)).length<=6000,'Expedition profile too large. Leave a companion behind, stow spare items or prepare fewer spells.');
   }
@@ -2027,7 +2150,7 @@ function render(c){
  if(c.paused){d.innerHTML=html+'<p>Your character stays in the expedition. Play continues for everyone. Resume to act or leave.</p>';return}
  if(!s){d.innerHTML=html+'<p>'+ESC(c.message||'Waiting for the leader…')+'</p>';return}
  const lines=barriers(c.map,s),pcs=s.heroes.filter(p=>p.active),floor=level(c.map,s);
- const lights=[...lightSources(s,c.map),...pcs.filter(p=>p.lit).map(p=>({...p,r:p.lamp}))];
+ const lights=allLights(s,c.map);
  const visible=f=>pcs.some(p=>visibleTo(s,c.map,lines,p,f,lights));
  const story=s.watch&&!b?Moathouse.points.filter(p=>p.level===s.floor&&!s.watch[p.id]&&visible(p)):[];
  const tools=(key)=>options9(s,c.map,h,key,lines).map(([v,label])=>action('utility',label,JSON.stringify([key,v]),!mine)).join('');
@@ -2093,7 +2216,7 @@ function render(c){
  '<span>'+ESC(surprise?'Surprise · segment '+b.seg+' of '+b.ambush.max:b?'Round '+b.round+' · '+(declare?'Declare':b.phase?'Segment '+b.seg:mine?'Your turn · '+turn.name:turn?.name+' to act'):'Explore · 5 ft per square')+'</span></div>'+
  '<div class="d2view"><div class="d2map" style="width:'+Math.round(c.map.cols*25*c.zoom)+'px;aspect-ratio:'+c.map.cols+'/'+c.map.rows+';background-image:url('+floor.image+');--cell:'+100/c.map.cols+'% '+100/c.map.rows+'%">'+
  '<div class="d2grid" data-d2="floor"></div>'+
- lights.filter(l=>pcs.some(p=>p.hp&&clear(lines,p,l))).map(l=>'<span class="d9light" style="left:'+100*l.x/c.map.cols+'%;top:'+100*l.y/c.map.rows+'%;width:'+200*l.r/c.map.cols+'%"></span>').join('')+
+ lights.filter(l=>pcs.some(p=>p.hp&&clear(lines,p,l))).map(l=>'<span class="d9light" style="'+lightStyle(l,c.map)+'"></span>').join('')+
  floor.doors.filter(o=>o.kind!=='window'&&(!o.secret||s.found[doorKey(s,o)])&&visible(middle(o))).map(o=>token({...middle(o),id:o.id,name:'Door'},'door',closed(s,o)?'▣':'□')).join('')+
  story.map(p=>token(p,'watch','!')).join('')+
  stairs(c.map,s).map(t=>token({...t,name:t.name,id:''},'stairs','⇅')).join('')+
@@ -2132,7 +2255,7 @@ function render(c){
  }
  if(active&&!b){
   html+=action('sneak',h.sneak?'Sneaking · resume walk':'Sneak · half speed','',!mine);
-  if(h.sneak)html+='<small>'+ESC(awareness.odds(h.stealth,h.escort,h.lit,floor.dark&&!lights.some(l=>distance(l,h)<=l.r&&clear(lines,l,h))).text)+' · Doors and searches make noise.</small>';
+  if(h.sneak)html+='<small>'+ESC(awareness.odds(h.stealth,h.escort,h.lit,floor.dark&&!lights.some(l=>illuminates(l,h,lines))).text)+' · Doors and searches make noise.</small>';
   if(h.escort&&!h.company?.length)html+='<small>Legacy escort · leave and rejoin to bring your fighting companions.</small>';
   if(target){
    const why=openingReason(s,c.map,lines,h,target),r=h.kit?.shot,melee=reason(target,'attack');
@@ -2322,7 +2445,7 @@ function render(c){
  html+='<h4>Party · '+pcs.length+' joined</h4>';
  for(const p of [...pcs,...company(s)]){
   const status=p.owner?(p.hp?(held(s,p)?'Held':commands[p.order]):'Down'):caught(b,p)?'Surprised':b?.partyCasts?.some(x=>x.id===p.id&&!x.done&&!x.broken)?'Casting':!p.hp?'Down':held(s,p)?'Held':!b?'':p===turn?'Acting':b.queue.includes(p.id)?'Waiting':'Acted';
-  html+='<div class="d2row"><span>'+ESC(p.name+(p.owner?' · '+member(s,p.owner).name:'')+((p===h?' (you)':'')+(p.lit?' · lit':'')+(!p.hp&&p.arms?p.bound?' · stable':p.bleed>=10?' · needs recovery':' · bleeding '+p.bleed+'/10':''))+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
+  html+='<div class="d2row"><span>'+ESC(p.name+(p.owner?' · '+member(s,p.owner).name:'')+((p===h?' (you)':'') +lightLabel(p)+(!p.hp&&p.arms?p.bound?' · stable':p.bleed>=10?' · needs recovery':' · bleeding '+p.bleed+'/10':''))+(status?' · '+status:'')+badges(p))+'</span><b>'+p.hp+'/'+p.max+' HP</b></div>';
   if(p.hp)html+=castButtons(['protection from evil'],p);
   if(active&&canCast&&p.hp<p.max)for(const [k,z] of Object.entries(h.slots))if(spells[k]&&z.n){
    const why=reason(p,'heal');
@@ -2335,6 +2458,11 @@ function render(c){
   if(ready.length)html+='<p><b>Shared spells</b><br>'+ESC(ready.join(' · '))+'</p>';
   html+='<p>'+ESC(h.kit?.shot?h.kit.shot.name+' · '+h.kit.shot.count+' available':h.weapon)+(h.speed!=null?' · speed '+h.speed:'')+' · '+(has(s,h,'shield')?'melee AC '+Math.min(h.ac,4+(h.dex||0)):'AC '+h.ac)+' · '+h.xp+' expedition XP</p>';
   if(h.lit)html+='<small>Light in off hand · shield slung</small>';
+  if(!h.lighting)html+='<small>Leave and rejoin after combat to load your light supplies.</small>';
+  else if(h.lighting.stock.some(([,k])=>k==='b'||k==='l')){
+   const n=lightsAPI.oil(h.lighting);
+   html+='<small> · '+n+' spare pint'+(n===1?'':'s')+(!h.lit&&!lightsAPI.options(h).length?' · Lantern dry':'')+'</small>';
+  }
   if(h.truncated)html+='<p>Some reserve weapons exceed the party order limit. Ready them on your sheet before rejoining.</p>';
   if(!b&&mine){
    const other=Object.keys(utility).filter(k=>k!=='door').map(tools).join('');

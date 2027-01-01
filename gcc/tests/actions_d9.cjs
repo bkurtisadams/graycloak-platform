@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-const ctx = vm.createContext({structuredClone});
+const ctx = vm.createContext({structuredClone,crypto:require('node:crypto').webcrypto});
 ctx.window = ctx;
-for (const name of ['adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
+for (const name of ['gcc-effects.js','gcc-lighting.js','gcc-area-effects.js','gcc-shared-lighting.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
 // Inspect private functions in this test context only.
 vm.runInContext(read('adnd-shared-dungeon.js').replace('root.SharedDungeon={',
   'root.SharedDungeon={create,act,declarations,readKit,supplies,applyDoses,drinkReceipt,utilityAction,options9,thrownEnd,spentShot,seekSegment,available,barriers,'),ctx);
@@ -36,7 +36,7 @@ const arm=(name,two=false,ammo=null)=>[0,name,5,3,2,2,'1d6','1d6',1,1,false,3,tw
 function setup(){
  const s=structuredClone(base),[a,b]=s.heroes;
  a.kit=readKit({fighter:5},x=>x);
- supplies(a,{arms:[arm('Frost Brand'),arm('Bow',true,[2,0,60,2,'arrow',5,false]),arm('Dagger',false,[2,2,10,1,'',1,false])],lamp:8,bare:7,bags:[['p','extra',3]]},null,x=>x);
+ supplies(a,{arms:[arm('Frost Brand'),arm('Bow',true,[2,0,60,2,'arrow',5,false]),arm('Dagger',false,[2,2,10,1,'',1,false])],lighting:{at:0,rows:[['t','t',1,60,false,false]]},bare:7,bags:[['p','extra',3]]},null,x=>x);
  const go=(kind,o={})=>act(s,map,enc,'A','A',{kind,...o},'A');
  const use=(choice,value)=>go('utility',{choice,value});
  return {a,b,s,go,use};
