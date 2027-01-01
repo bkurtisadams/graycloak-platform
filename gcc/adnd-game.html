@@ -592,7 +592,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef2"></script>
-<script src="gcc-effects.js?v=ef2"></script>
+<script src="gcc-effects.js?v=ef3"></script>
+<script src="gcc-lighting.js?v=ef3"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=ef2"></script>
@@ -617,7 +618,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-treasure-traps.js?v=pt83"></script>
 <script src="adnd-party-loot.js?v=pt997"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
-<script src="adnd-economy.js?v=pt982"></script>
+<script src="adnd-economy.js?v=ef3"></script>
 <script src="adnd-dungeon-rest.js?v=pt995"></script>
 <script src="adnd-barghest.js?v=pt4"></script>
 <script src="adnd-road.js?v=pt982"></script>
@@ -1204,6 +1205,7 @@ function saveChar(c,prepare=false){
   if(i>=0)list[i]=record;else list.push(record);
   if(prepare===true)return list;
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
+  if(c===CUR&&c.items)GHLighting.publish(c,nowAbs());
   if(c===CUR&&win?.querySelector('[data-cwtab=inv].on,#iw-save'))window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(c._id),source:win}}));
 }
 const posKey=(c,sc)=>ADNDDungeon.recordKey('gcc-scenepos-'+(sc||SC)+'-'+c._id,c,sc||SC);
@@ -1877,7 +1879,7 @@ function draw(){
   dctx.fillStyle='rgba(6,5,3,'+(0.9*(1-base)).toFixed(3)+')';dctx.fillRect(0,0,W,H);
   dctx.globalCompositeOperation='destination-out';
   const lights=lightVis.slice();
-  spellLights().forEach(L=>lights.push({L,poly:visPoly(L.x,L.y,L.r+1)}));
+  spellLights().forEach(L=>lights.push({L,poly:visPoly(L.x,L.y,L.r+1),beam:L.beam?beamPoly(L,L.r):null}));
   if(torchLit){const ls=lightSrc(),R=lightR();lights.push({L:{x:ls.x,y:ls.y,r:R},poly:visPoly(ls.x,ls.y,R+1),beam:bullseye()?beamPoly(ls,R):null});}
   lights.push({L:{x:tok.x,y:tok.y,r:1.6},poly:visCache});
   const infra=infraViews();infra.forEach(v=>lights.push({L:{x:v.x,y:v.y,r:v.r*1.25},poly:v.poly}));
@@ -2628,7 +2630,7 @@ function shieldUp(){return !!CUR&&offHand().k==='shield';}
 function acNow(){if(CUR._combatArmor||CUR.items?.some(r=>r.itemRules?.until||isProtRow(r)))protAC(CUR);const c=CUR,f=c.ac!==''&&c.ac!=null?+c.ac:10,s=c.acShieldless!==''&&c.acShieldless!=null?+c.acShieldless:f;return shieldUp()?f:s;}
 function bullseye(){const l=lanternItem();return !!(l&&/bull'?s?-?eye/i.test(l.name));}
 function lightName(){return lanternItem()?'lantern':'torch';}
-function lightR(){return lanternItem()?(bullseye()?16:6):8;}
+function lightR(){const r=litRow(CUR);return r?.st.lightFx?.data.radiusFt/5||(lanternItem()?(bullseye()?16:6):8);}
 let aimAng=0,aimFrom=null;
 function lightAim(){
   const t=CB&&CB.target&&fighting(CB.target)?CB.target:null,ls=lightSrc();
@@ -2651,7 +2653,7 @@ function beamPoly(ls,R){const a=lightAim(),c=Math.cos(a),s=Math.sin(a),w=1;retur
 // Infravision cannot be used within the ambit of any light source (PG 1.5.4.2).
 function inLightSource(x,y){
   if(inMyLight(x,y))return true;
-  if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r&&clearSight(L,x,y)))return true;
+  if(spellLights().some(L=>Math.hypot(L.x-x,L.y-y)<=L.r&&clearSight(L,x,y)&&(!L.beam||pip(x,y,beamPoly(L,L.r)))))return true;
   // A fixed light counts only where it actually falls: not through a wall (v0.32.1).
   if(segCache&&!lightVis.length&&(S.lights||[]).length)lightVis=activeLights().map(L=>({L,poly:visPoly(L.x,L.y,L.r+1)}));
   if(lightVis.length)return lightVis.some(({L,poly})=>Math.hypot(L.x-x,L.y-y)<=L.r&&poly.length>2&&pip(x,y,poly));
@@ -7755,6 +7757,19 @@ async function enterWorld(id){
   buildSegs();stairHold=true;
   // Account for legacy weapon and armour rows before projecting a rescue load.
   for(const m of personalMembers)gearSetup(m.ch);
+  // Adopt the remaining time from legacy saves once, including companions.
+  for(const w of [ME0,...party()]){
+    const h=fxHolder(w);
+    if(!h)continue;
+    const before=JSON.stringify([h.fx,h.items]);
+    if(w===ME0||w.personalPC){
+      GHLighting.burn(h,nowAbs(),nowAbs(),[],[]);
+      GHLighting.publish(h,nowAbs());
+    }
+    if(h.fx?.some(e=>e.k==='light'))syncLightSpell(w);
+    if(before!==JSON.stringify([h.fx,h.items])){if(w===ME0)saveChar(h);else saveRet()}
+  }
+  torchLit=!!litRow(CUR);
   if(RET&&!lj('gcc-fight-'+c._id))for(const m of companyRoster()){
     if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen=fallenLocation();
   }
@@ -7974,9 +7989,14 @@ function setMem(c,cls,lv,name,d){
 
 // ── effects on people (bless, protection from evil, shield, light): fx on the character, ending at a clock time ──
 function fxHolder(t){return t===ME0?CUR:t.kind==='henchman'?t.ch:t;}
-function fxOn(t,k){const h=fxHolder(t);if(!h||!h.fx)return null;const n=nowAbs();return h.fx.find(e=>e.k===k&&e.until>n&&!e.off)||null;}
+function fxOn(t,k){const h=fxHolder(t);if(!h||!h.fx)return null;const n=nowAbs();return h.fx.find(e=>e.k===k&&!e.off&&(e.lightFx?e.lightFx.status==='active'&&e.lightFx.expiresAt>n*10:e.until>n))||null;}
 function addFx(t,k,mins,src,x){const h=fxHolder(t),n=nowAbs();h.fx=(h.fx||[]).filter(e=>e.k!==k&&e.until>n);h.fx.push(Object.assign({k,until:n+Math.max(1,mins),src:src||''},x||{}));fxSave(t);}
-function fxSave(t){if(t===ME0)saveChar(CUR);else saveRet();}
+function syncLightSpell(t){
+  const h=fxHolder(t),owner=String(t===ME0||!t.personalPC?CUR._id:h._id);
+  const target=String(h._id||t.id||owner);
+  GHLighting.magic(h,owner,target,nowAbs());
+}
+function fxSave(t){syncLightSpell(t);if(t===ME0)saveChar(CUR);else saveRet();}
 function fxSrc(w){return w===ME0?firstName():aFirst(w);}
 // ── effects: one list of what is acting on a character (the Effects tab, adnd-charwin.js). A spell effect is a record on its
 // holder — {k, until, src, off}; conditions, light and load are read from where the game already keeps them. ──
@@ -7995,9 +8015,10 @@ function effectsOf(t){
   const hp=me?curHp():aHp(t);
   if(hp<=0&&hp>-10){const bound=me?!!CUR.bound:!!t.bound;R.push({grp:'temp',id:'c:out',name:'Unconscious',does:'helpless; cannot act',src:'wounds',dur:'until healed'});
     R.push(bound?{grp:'temp',id:'c:bound',name:'Wounds bound',does:'the bleeding is stopped',src:'wounds',dur:'—'}:{grp:'temp',id:'c:bleed',name:'Bleeding',does:'losing blood until the wounds are bound',src:'wounds',dur:'until bound'});}
-  if(me){const r=litRow(CUR);if(r){const lan=isLanternRow(r),left=lan?+r.st.fuel||0:+r.st.burn||0;
-      R.push({grp:'temp',id:'c:lit',name:lan?'Lantern':'Torch',does:'light '+(/bullseye/i.test(r.name||'')?'in an 80 ft beam':lan?'30 ft':'40 ft'),src:firstName(),dur:fuelText(left)+(lan?' of oil':'')});}
-    let L=null;try{L=loadInfo();}catch(e){}
+  {const r=litRow(h);if(r){const lan=isLanternRow(r),left=lan?+r.st.fuel||0:+r.st.burn||0;
+      R.push({grp:'temp',id:r.st.lightFx?.id||'c:lit',name:lan?'Lantern':'Torch',does:'light '+(r.st.lightFx?.data.beam||/bull'?s?-?eye/i.test(r.name||'')?'in an 80 ft beam':lan?'30 ft':'40 ft'),src:me?firstName():aFirst(t),dur:fuelText(left)+(lan?' of oil':'')});}
+  }
+  if(me){let L=null;try{L=loadInfo();}catch(e){}
     if(L&&L.cat&&L.cat!=='normal')R.push({grp:'passive',id:'c:load',name:LOAD_WORD[L.cat]||'Loaded',does:L.cat==='overloaded'?'cannot move':'movement '+L.move+'″',src:'what you carry',dur:'—'});}
   return R;
 }
@@ -8016,7 +8037,15 @@ function spellLights(){const L=[];if(!CUR)return L;
   if(frostGlow()){
     for(const w of [ME0,...party()])if(frostWielder(w))L.push({x:w.x,y:w.y,r:sq5(2),frost:true});
   }
-  if(fxOn(ME0,'light'))L.push({x:tok.x,y:tok.y,r:4});party().forEach(m=>{if(okPos(m)&&fxOn(m,'light'))L.push({x:m.x,y:m.y,r:4});});return L;}
+  for(const w of [ME0,...party()]){
+    if(w.personalPC&&okPos(w)){
+      const light=litRow(w.ch)?.st.lightFx;
+      if(light)L.push({x:w.x,y:w.y,r:light.data.radiusFt/5,beam:light.data.beam});
+    }
+    const p=w===ME0?tok:w,e=fxOn(w,'light');
+    if(e&&(w===ME0||okPos(w)))L.push({x:p.x,y:p.y,r:(e.lightFx?.data.radiusFt||20)/5});
+  }
+  return L;}
 function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>e.until>n).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light',rfire:'resisting fire',haste:'hasted',str:'strengthened',invis:'invisible',mirror:'mirror images'}[e.k]||e.k)+(e.open?'':' '+Math.ceil(e.until-n)+' min'));}
 
 // ── monsters and spells ──
@@ -9495,10 +9524,10 @@ async function boot(){
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=rd8"></script>
-<script src="adnd-charwin.js?v=pt84"></script>
-<script src="adnd-items.js?v=1100102"></script>
+<script src="adnd-charwin.js?v=ef3"></script>
+<script src="adnd-items.js?v=ef3"></script>
 <script src="adnd-traps.js?v=pt83"></script>
-<script src="adnd-sheet-runtime.js?v=pt994"></script>
+<script src="adnd-sheet-runtime.js?v=ef3"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>
@@ -9530,7 +9559,7 @@ async function boot(){
 <script src="gcc-campaign-ships.js?v=9503e646"></script>
 <script src="adnd-ships.js?v=12287bcf"></script>
 <script src="gcc-voyage-journal.js?v=4cb1a2f4"></script>
-<script src="adnd-travel-panel.js?v=pt995"></script>
+<script src="adnd-travel-panel.js?v=ef3"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>

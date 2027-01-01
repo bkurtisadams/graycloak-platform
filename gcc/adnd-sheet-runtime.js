@@ -211,6 +211,7 @@ function saveChar(c) {
   else list.push(record);
   if (GCC.save) GCC.save(CHARS_KEY, list);
   else sj(CHARS_KEY, list);
+  if(c===CUR&&c.items)GHLighting.publish(c,nowAbs());
   if (c === CUR && win?.querySelector("[data-cwtab=inv].on,#iw-save")) window.dispatchEvent(new CustomEvent("gcc-gear-change", { detail: { id: String(c._id), source: win } }));
 }
 function inCampaign(c) {
@@ -511,7 +512,8 @@ function lightName() {
   return lanternItem() ? "lantern" : "torch";
 }
 function lightR() {
-  return lanternItem() ? bullseye() ? 16 : 6 : 8;
+  const r = litRow(CUR);
+  return r?.st.lightFx?.data.radiusFt / 5 || (lanternItem() ? bullseye() ? 16 : 6 : 8);
 }
 var aimAng = 0;
 var aimFrom = null;
@@ -2471,7 +2473,7 @@ function fxOn(t, k) {
   const h = fxHolder(t);
   if (!h || !h.fx) return null;
   const n = nowAbs();
-  return h.fx.find((e) => e.k === k && e.until > n && !e.off) || null;
+  return h.fx.find((e) => e.k === k && !e.off && (e.lightFx ? e.lightFx.status === "active" && e.lightFx.expiresAt > n * 10 : e.until > n)) || null;
 }
 function addFx(t, k, mins, src, x) {
   const h = fxHolder(t), n = nowAbs();
@@ -2479,7 +2481,13 @@ function addFx(t, k, mins, src, x) {
   h.fx.push(Object.assign({ k, until: n + Math.max(1, mins), src: src || "" }, x || {}));
   fxSave(t);
 }
+function syncLightSpell(t) {
+  const h = fxHolder(t), owner = String(t === ME0 || !t.personalPC ? CUR._id : h._id);
+  const target = String(h._id || t.id || owner);
+  GHLighting.magic(h, owner, target, nowAbs());
+}
 function fxSave(t) {
+  syncLightSpell(t);
   if (t === ME0) saveChar(CUR);
   else saveRet();
 }
@@ -2518,12 +2526,14 @@ function effectsOf(t) {
     R.push({ grp: "temp", id: "c:out", name: "Unconscious", does: "helpless; cannot act", src: "wounds", dur: "until healed" });
     R.push(bound ? { grp: "temp", id: "c:bound", name: "Wounds bound", does: "the bleeding is stopped", src: "wounds", dur: "\u2014" } : { grp: "temp", id: "c:bleed", name: "Bleeding", does: "losing blood until the wounds are bound", src: "wounds", dur: "until bound" });
   }
-  if (me) {
-    const r = litRow(CUR);
+  {
+    const r = litRow(h);
     if (r) {
       const lan = isLanternRow(r), left2 = lan ? +r.st.fuel || 0 : +r.st.burn || 0;
-      R.push({ grp: "temp", id: "c:lit", name: lan ? "Lantern" : "Torch", does: "light " + (/bullseye/i.test(r.name || "") ? "in an 80 ft beam" : lan ? "30 ft" : "40 ft"), src: firstName(), dur: fuelText(left2) + (lan ? " of oil" : "") });
+      R.push({ grp: "temp", id: r.st.lightFx?.id || "c:lit", name: lan ? "Lantern" : "Torch", does: "light " + (r.st.lightFx?.data.beam || /bull'?s?-?eye/i.test(r.name || "") ? "in an 80 ft beam" : lan ? "30 ft" : "40 ft"), src: me ? firstName() : aFirst(t), dur: fuelText(left2) + (lan ? " of oil" : "") });
     }
+  }
+  if (me) {
     let L = null;
     try {
       L = loadInfo();
@@ -5033,7 +5043,7 @@ function gearDuplicate(r){
   if(index<0)return toast('Reopen Gear before duplicating.');
   const snapshot=JSON.stringify(CUR),c=JSON.parse(snapshot),n=JSON.parse(JSON.stringify(r));
   n._id=newGid();delete n.no;delete n.worn;delete n.gearTop;
-  if(n.st)n.st.lit=false;
+  if(n.st){n.st.lit=false;delete n.st.lightFx;delete n.st.travelThrough;}
   c.items.splice(index+1,0,n);
   if(commitPCGear(c,snapshot))logl('GM: duplicated '+ESC(gName(r))+'.');
 }
@@ -5053,6 +5063,7 @@ function gearDelete(rows){
     }
   }
   if(!commitPCGear(c,snapshot))return;
+  if(rows.some(r=>r.st?.lit))GHLighting.publish(CUR,nowAbs());
   rows.forEach(r=>{GEAR.tick.delete(r._id);if(r.st?.lit){torchLit=false;visCache=null;}});
   logl('GM: deleted '+rows.map(r=>ESC(gName(r))).join(', ')+'.');hud();draw();renderWield();
 }
@@ -5814,7 +5825,7 @@ function isOilRow(r) {
 }
 function litRow(c) {
   c = c || CUR;
-  return (c && c.items || []).find((r) => r.st && r.st.lit) || null;
+  return (c && c.items || []).find((r) => GHLighting.lit(r) && GHLighting.carried(c.items,r)) || null;
 }
 function rowRef(r) {
   const d2 = gDef(r);
@@ -5922,6 +5933,7 @@ function torchToLight(c) {
 function lightOn(c, r) {
   r.in = null;
   r.st = Object.assign(r.st || {}, { lit: true });
+  GHLighting.ignite(c, r, nowAbs());
   torchLit = true;
 }
 function lightOut(quiet) {
@@ -5931,6 +5943,7 @@ function lightOut(quiet) {
   const r = litRow(c);
   if (!r) return null;
   r.st.lit = false;
+  delete r.st.lightFx;
   if (isTorchRow(r)) {
     const t = stowSpot(c, r);
     if (t) r.in = t._id;
@@ -5942,44 +5955,32 @@ function lightOut(quiet) {
   return r;
 }
 function burnLight(m) {
-  const c = CUR;
-  if (!c || !(m > 0)) return;
-  const r = litRow(c);
-  if (!r) {
-    if (torchLit) torchLit = false;
-    return;
+  if (!CUR || !(m > 0)) return;
+  const to = nowAbs(), notes = [], spent = [];
+  let dirty = false, others = false;
+  for (const c of [CUR, ...party().filter((a) => a.personalPC).map((a) => a.ch)]) {
+    const done = [];
+    if (!GHLighting.burn(c, to - m, to, notes, done)) continue;
+    if (c === CUR) dirty = true;
+    else others = true;
+    spent.push({ c, done });
   }
-  if (isLanternRow(r)) {
-    r.st.fuel = (+r.st.fuel || 0) - m;
-    let refills = 0;
-    while (r.st.fuel <= 0 && useOil(c)) {
-      r.st.fuel += OIL_MIN;
-      refills++;
-    }
-    if (refills) logl("Lantern refilled with " + refills + (refills === 1 ? " pint" : " pints") + " of oil.");
-    if (r.st.fuel <= 0) {
-      r.st.fuel = 0;
-      lightOut(true);
-      nar("Your lantern burns dry and goes out.");
-      toast("Your lantern is out of oil.");
-      visCache = null;
-    }
-  } else {
-    r.st.burn = (+r.st.burn || 0) - m;
-    if (r.st.burn <= 0) {
-      c.items = c.items.filter((x) => x !== r);
-      torchLit = false;
-      visCache = null;
-      const more = (c.items || []).some(isTorchRow);
-      nar("Your torch burns out.");
-      toast(more ? "Your torch burns out. Light another (5)." : "Your torch burns out, and you have no more.");
-    }
+  if (!spent.length) return;
+  torchLit = !!litRow(CUR);
+  visCache = null;
+  if (others) saveRet();
+  if (dirty) saveChar(CUR);
+  if (typeof SceneEconomy !== "undefined" && SceneEconomy.current) {
+    (SceneEconomy.current.lights ??= []).push(...spent);
+  } else for (const { c, done } of spent) GHLighting.publish(c, to, done);
+  for (const { text, at } of notes.sort((a, b) => a.at - b.at)) {
+    logl(ESC(text), at);
+    toast(text);
   }
-  saveChar(c);
   hud();
   try {
     draw();
-  } catch (e) {
+  } catch {
   }
 }
 function itemNote(r) {
@@ -6018,8 +6019,8 @@ function henchSoon() {
 function toast(t) {
   host.toast(t);
 }
-function logl(t) {
-  host.log(t);
+function logl(t,at) {
+  host.log(t,at);
 }
 function closeWin() {
   host.close();

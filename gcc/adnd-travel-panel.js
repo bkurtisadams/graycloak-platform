@@ -450,7 +450,7 @@
             if(map&&id===active())host.refreshLoad();
             render();
           },
-          log(t){if(map)GCCChat.append(active(),t);else logl(t)},
+          log(t,at){if(map)GCCChat.append(active(),t,'log',at);else logl(t,at)},
           toast:t=>map?showToast(t):toast(t)
         });
         faces(w,()=>id);

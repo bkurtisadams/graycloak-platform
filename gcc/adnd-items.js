@@ -18,7 +18,7 @@ const TORCH_MIN = 60, OIL_MIN = 240;
 function isLanternRow(r) { return !!r && /lantern/i.test(r.name || '') && !r.treasure; }
 function isTorchRow(r) { return !!r && /^torch/i.test(r.name || '') && !r.treasure; }
 function isOilRow(r) { return !!r && /^oil \(lamp\)|^(flask of )?oil$/i.test(r.name || '') && +(r.qty || 1) > 0; }
-function litRow(c) { c = c || CUR; return (c && c.items || []).find(r => r.st && r.st.lit) || null; }
+function litRow(c) { c = c || CUR; return (c && c.items || []).find(r => GHLighting.lit(r) && GHLighting.carried(c.items,r)) || null; }
 function rowRef(r) { const d = gDef(r); return d ? d.id : null; }
 function sameStack(a, b) { return !a.st && !b.st && !a.worn && !b.worn; }
 
@@ -94,12 +94,12 @@ function torchToLight(c) {
   if (+(st.qty || 1) > 1) { st.qty = +st.qty - 1; const one = Object.assign({}, st, { qty: 1, _id: newGid(), in: null }); c.items.push(one); return one; }
   return st;
 }
-function lightOn(c, r) { r.in = null; r.st = Object.assign(r.st || {}, { lit: true }); torchLit = true; }
+function lightOn(c, r) { r.in = null; r.st = Object.assign(r.st || {}, { lit: true }); GHLighting.ignite(c,r,nowAbs()); torchLit = true; }
 // put the light out; a torch part-burned goes back in the pack if there is room
 function lightOut(quiet) {
   const c = CUR; torchLit = false; if (!c) return null;
   const r = litRow(c); if (!r) return null;
-  r.st.lit = false;
+  r.st.lit = false; delete r.st.lightFx;
   if (isTorchRow(r)) { const t = stowSpot(c, r); if (t) r.in = t._id; }
   else { const t = stowSpot(c, Object.assign({}, r, { st: null })); if (t) r.in = t._id; }
   if (!quiet) saveChar(c);
@@ -135,34 +135,28 @@ function toggleTorch() {
   visCache = null; hud(); draw();
   const g = noticedBy(); if (g) startCombat(g,null,true);
 }
-// time passing burns the light down
+// Stage fuel changes with the sheet. Publish the receipts only on commit.
 function burnLight(m) {
-  const c = CUR; if (!c || !(m > 0)) return;
-  const r = litRow(c); if (!r) { if (torchLit) torchLit = false; return; }
-  if (isLanternRow(r)) {
-    r.st.fuel = (+r.st.fuel || 0) - m;
-    let refills = 0;
-    while (r.st.fuel <= 0 && useOil(c)) {
-      r.st.fuel += OIL_MIN;
-      refills++;
-    }
-    if (refills) logl("Lantern refilled with " + refills + (refills === 1 ? " pint" : " pints") + " of oil.");
-    if (r.st.fuel <= 0) {
-      r.st.fuel = 0;
-      lightOut(true);
-      nar("Your lantern burns dry and goes out.");
-      toast("Your lantern is out of oil.");
-      visCache = null;
-    }
-  } else {
-    r.st.burn = (+r.st.burn || 0) - m;
-    if (r.st.burn <= 0) {
-      c.items = c.items.filter(x => x !== r); torchLit = false; visCache = null;
-      const more = (c.items || []).some(isTorchRow);
-      nar('Your torch burns out.'); toast(more ? 'Your torch burns out. Light another (5).' : 'Your torch burns out, and you have no more.');
-    }
+  if(!CUR||!(m>0))return;
+  const to=nowAbs(),notes=[],spent=[];
+  let dirty=false,others=false;
+  for(const c of [CUR,...party().filter(a=>a.personalPC).map(a=>a.ch)]){
+    const done=[];
+    if(!GHLighting.burn(c,to-m,to,notes,done))continue;
+    if(c===CUR)dirty=true;else others=true;
+    spent.push({c,done});
   }
-  saveChar(c); hud(); try { draw(); } catch (e) {}
+  if(!spent.length)return;
+  torchLit=!!litRow(CUR);visCache=null;
+  if(others)saveRet();
+  if(dirty)saveChar(CUR);
+  if(typeof SceneEconomy!=='undefined'&&SceneEconomy.current){
+    (SceneEconomy.current.lights??=[]).push(...spent);
+  }else for(const {c,done} of spent)GHLighting.publish(c,to,done);
+  for(const {text,at} of notes.sort((a,b)=>a.at-b.at)){
+    logl(ESC(text),at);toast(text);
+  }
+  hud();try{draw()}catch{}
 }
 // a word for the Gear tab: how much light is left
 function itemNote(r) {

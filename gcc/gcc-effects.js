@@ -87,8 +87,8 @@ globalThis.GHEffects=(()=>{
     try{
       for(const owner of new Set(ids)){
         const row=load(owner),b=row.book,due=[];
-        if(!b.records.some(active)||until<=b.through)continue;
-        b.through=until;
+        if(!b.records.some(active)||until<=b.through&&!b.records.some(e=>active(e)&&e.expiresAt!==null&&e.expiresAt<=until))continue;
+        b.through=Math.max(b.through,until);
         for(const e of b.records){
           if(!active(e)||e.expiresAt===null||e.expiresAt>until)continue;
           Object.assign(e,{status:'expired',endedAt:e.expiresAt,endReason:'expired'});
@@ -121,17 +121,29 @@ globalThis.GHEffects=(()=>{
     if(typeof SceneEconomy!=='undefined'&&SceneEconomy.current)
       throw Error('Apply effects after the transaction commits');
   }
-  function create(owner,spec){
-    writable();
+  function newId(){
+    if(crypto.randomUUID)return crypto.randomUUID();
+    // Offline HTTP fixtures and LAN sessions lack the secure-context helper.
+    const b=crypto.getRandomValues(new Uint8Array(16));
+    b[6]=(b[6]&15)|64;
+    b[8]=(b[8]&63)|128;
+    return Array.from(b,(v,i)=>([4,6,8,10].includes(i)?'-':'')+v.toString(16).padStart(2,'0')).join('');
+  }
+  function instance(owner,spec,startedAt){
     const type=text(spec.type),def=definitions.get(type);
     if(!def)throw Error('Unknown effect type '+type);
-    const row=current(owner),startedAt=row.book.through;
+
     const duration=spec.duration===undefined?def.duration:spec.duration;
-    const e={id:crypto.randomUUID(),type,name:spec.name??def.name,category:def.category,
+    const e={id:newId(),type,name:spec.name??def.name,category:def.category,
       sourceId:text(spec.sourceId),targetId:text(spec.targetId??owner),
       visibility:spec.visibility??def.visibility,startedAt,duration,
       expiresAt:duration===null?null:startedAt+duration,status:'active',endedAt:null,endReason:null,
       ...fields({...def,...spec,data:{...def.data,...spec.data}})};
+    return check(e);
+  }
+  function create(owner,spec){
+    writable();
+    const row=current(owner),e=instance(owner,spec,row.book.through);
     row.book.records.push(e);
     return commit(row,e,'created');
   }
@@ -158,12 +170,46 @@ globalThis.GHEffects=(()=>{
     }
     return commit(row,e,action);
   }
+  // Publish item/actor records only after their owning inventory has saved.
+  // Catch-up may include entire intervals which began and ended between saves.
+  function reconcile(owner,scope,records,minute){
+    writable();
+    const row=load(owner),b=row.book,at=tick(minute),events=[];
+    const before=JSON.stringify(b.records),seen=new Set();
+    for(const source of records){
+      const e=check(copy(source));
+      if(e.data.scope!==scope||seen.has(e.id)||e.startedAt>at)throw Error('Invalid effect snapshot');
+      seen.add(e.id);
+      const old=b.records.find(r=>r.id===e.id);
+      if(old&&!active(old))continue;
+      if(!old)events.push({owner,kind:'created',at:e.startedAt,effect:copy(e)});
+      if(e.expiresAt!==null&&e.expiresAt<=at){
+        Object.assign(e,{status:'expired',endedAt:e.expiresAt,endReason:'expired'});
+        events.push({owner,kind:'expired',at:e.endedAt,effect:e});
+      }else if(old&&old.status!==e.status){
+        events.push({owner,kind:e.status==='active'?'resume':'suppress',at,effect:e});
+      }
+      if(old)Object.assign(old,e);
+      else b.records.push(e);
+    }
+    for(const e of b.records){
+      if(e.data.scope!==scope||!active(e)||seen.has(e.id)||e.startedAt>at)continue;
+      const expired=e.expiresAt!==null&&e.expiresAt<=at;
+      Object.assign(e,{status:expired?'expired':'removed',endedAt:expired?e.expiresAt:at,
+        endReason:expired?'expired':'source ended'});
+      events.push({owner,kind:expired?'expired':'remove',at:e.endedAt,effect:e});
+    }
+    if(before===JSON.stringify(b.records))return;
+    b.through=Math.max(b.through,at);
+    save(row);
+    emit(events);
+  }
   function subscribe(fn){
     if(typeof fn!=='function')throw Error('Missing effect listener');
     listeners.add(fn);
     return ()=>listeners.delete(fn);
   }
-  return Object.freeze({tick,time,define,create,list,advance,subscribe,
+  return Object.freeze({tick,time,newId,define,instance,reconcile,create,list,advance,subscribe,
     remove:(o,id,reason='removed')=>change(o,id,'remove',reason),
     suppress:(o,id)=>change(o,id,'suppress'),resume:(o,id)=>change(o,id,'resume'),
     update:(o,id,details)=>change(o,id,'update',details),

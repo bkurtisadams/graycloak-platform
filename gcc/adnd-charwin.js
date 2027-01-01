@@ -1879,7 +1879,7 @@ function gearDuplicate(r){
   if(index<0)return toast('Reopen Gear before duplicating.');
   const snapshot=JSON.stringify(CUR),c=JSON.parse(snapshot),n=JSON.parse(JSON.stringify(r));
   n._id=newGid();delete n.no;delete n.worn;delete n.gearTop;
-  if(n.st)n.st.lit=false;
+  if(n.st){n.st.lit=false;delete n.st.lightFx;delete n.st.travelThrough;}
   c.items.splice(index+1,0,n);
   if(commitPCGear(c,snapshot))logl('GM: duplicated '+ESC(gName(r))+'.');
 }
@@ -1899,6 +1899,7 @@ function gearDelete(rows){
     }
   }
   if(!commitPCGear(c,snapshot))return;
+  if(rows.some(r=>r.st?.lit))GHLighting.publish(CUR,nowAbs());
   rows.forEach(r=>{GEAR.tick.delete(r._id);if(r.st?.lit){torchLit=false;visCache=null;}});
   logl('GM: deleted '+rows.map(r=>ESC(gName(r))).join(', ')+'.');hud();draw();renderWield();
 }

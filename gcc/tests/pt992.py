@@ -1,4 +1,4 @@
-"""PT9.9.2 wilderness light consumption. Run with the PT9.1 emulator setup."""
+"""EF3 and PT9.9.2 illumination and wilderness light consumption. Run with the PT9.1 emulator setup."""
 import os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -121,25 +121,40 @@ with sync_playwright() as pw:
     page.wait_for_url('**/adnd-game.html*')
     wait("typeof CUR!=='undefined'&&SC==='dungeon'&&!!S&&ADNDWhere.get('b')?.site")
     clocks('Dungeon',at)
-    ev('()=>{addMinutes(CUR,17);savePos()}')
+    # EF3. Start at 6:45 PM, extinguish, then reuse the partial torch.
+    page.keyboard.press('5')
+    first=ev("GHEffects.list('b',{type:'torch_light'})[0]")
+    assert first['startedAt']==at*10 and first['expiresAt']==(at+60)*10
+    ev("""()=>{addFx(ME0,'light',38,firstName(),{lvl:1});addMinutes(CUR,17);savePos()}""")
+    assert ev("spellLights().length===1&&lightR()===8&&litRow(CUR).st.burn===43")
+    page.keyboard.press('5')
+    assert ev("!torchLit&&!GHEffects.list('b',{type:'torch_light'}).length&&spellLights().length===1")
+    page.keyboard.press('5')
+    ids=ev("GHEffects.list('b').map(e=>e.id)")
+    assert len(ids)==2 and first['id'] not in ids
+    page.reload(wait_until='commit')
+    wait("typeof CUR!=='undefined'&&SC==='dungeon'&&!!S&&!!CampaignDungeons.active&&party().length===3")
+    assert ev("GHEffects.list('b').map(e=>e.id)")==ids
+    assert ev("litRow(CUR).st.burn===43&&spellLights().length===1")
+    ev("()=>{fxToggle(ME0,'light');if(spellLights().length)throw Error('suppression');fxToggle(ME0,'light')}")
+    print('PASS EF3 torch reuse, spell suppression and dungeon reload')
     clocks('Exploration',at+17)
     if not ev('!!surfaceHere()'):
         page.click('#leave-btn')
         wait("!!surfaceHere()&&!dungeonStep")
-    # Start the return with three minutes remaining, as in the original run.
-    page.keyboard.press('5')
-    assert ev('litRow(CUR)?.st.burn===60')
-    ev("""()=>{
-      addMinutes(CUR,57);
+    # Advance to 7:29 PM even if the generated stairs required a walk.
+    ev("""end=>{
+      addMinutes(CUR,end-nowAbs());
+      if(spellLights().length||GHEffects.list('b',{type:'spell_light'}).length)throw Error('spell expiry');
       const [a,c,d]=party().map(m=>m.ch);
       a.items.push({_id:'lan',name:'Hooded lantern',weight:0,st:{lit:true,fuel:30}},
                    {_id:'oil',name:'Oil (lamp)',weight:0,qty:3});
       c.items.push({_id:'lamp',name:'Lantern',weight:0,st:{lit:true,fuel:12}});
       d.items.push({_id:'unlit',name:'Lantern',weight:0,st:{lit:false,fuel:99}});
       saveRet();saveChar(CUR);savePos();
-    }""")
-    assert ev('litRow(CUR).st.burn===3')
-    print('PASS three minutes left at stairs')
+    }""",at+44)
+    assert ev("litRow(CUR).st.burn===16")
+    print('PASS sixteen minutes left at stairs')
     # Replay the two recovered lots just before leaving the vault.
     ev("""()=>SceneEconomy.run(()=>{
       [CUR,...party().map(m=>m.ch)].forEach((c,i)=>{
@@ -163,7 +178,7 @@ with sync_playwright() as pw:
        c.items.find(r=>r.name==='Oil (lamp)')?.qty??0])"""
     before=ev(lights)
     print('At exit',before)
-    assert before[1][2]==3
+    assert before[1][2]==16
     ev("openDestAt(0,0,false,{Q:-160,R:70})")
     assert ev(lights)==before
     page.click('#reach-card .rc-go')
@@ -172,6 +187,10 @@ with sync_playwright() as pw:
       if(j.status!=='arrived')throw Error(j.status);
     }""")
     home=clocks('Village',exit_time+210)
+    messages=ev("""JSON.parse(localStorage.getItem('gcc-feed-b')).log.filter(x=>/burned out|ran out of oil|refilled a lantern/.test(x)).map(GCCChat.journal)""")
+    print(messages)
+    assert len(messages)==3 and '7:41 PM' in messages[0] and '7:45 PM' in messages[1] and '7:59 PM' in messages[2]
+    assert ev("GHEffects.list('b',{history:true,type:'torch_light'}).at(-1).endedAt")==(at+60)*10
     after=ev(lights)
     print('After travel',after)
     assert after==[['Alda',2,None,60,2],['Bran',1,None,None,0],['Cal',2,None,0,0],['Dena',2,None,99,0],['Reserve',2,None,None,0]]
@@ -184,6 +203,9 @@ with sync_playwright() as pw:
     page.click('#gh-field[data-camp] button:last-child')
     home=clocks('Overnight camp',home+480)
     assert ev(lights)[0]==['Alda',2,None,60,0]
+    records=ev("GHEffects.list('a',{type:'lantern_light',history:true})")
+    assert [r['startedAt'] for r in records]==[(exit_time+n)*10 for n in [0,30,270,510]]
+    assert [r['status'] for r in records]==['expired']*3+['active']
     print('PASS 8h camp consumes remaining two pints')
     ev('openPartyCard()')
     page.click('[data-rc=enter][data-v=hommlet]')
@@ -192,6 +214,8 @@ with sync_playwright() as pw:
     clocks('Home',home)
     wait('pendingValue()===0')
     assert ev("!torchLit&&!litRow(CUR)&&party()[0].ch.items.find(r=>r._id==='lan').st.fuel===60")
+    assert ev("GHEffects.list('a',{type:'lantern_light'})[0].id")==records[-1]['id']
+    assert ev("spellLights().some(L=>L.r===6)")  # Alda's hooded lantern
     settled=ev(state)
     print('Settlement',settled)
     assert all(r[:2]==[775,10] for r in settled) and [r[3] for r in settled]==[8,8,8,7]

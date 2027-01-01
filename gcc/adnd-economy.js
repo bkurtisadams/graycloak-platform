@@ -77,6 +77,7 @@ window.SceneEconomy=(()=>{
       if(work.pending.has(j.ret))henchSoon();
     }catch(e){console.warn(e);toast('Saved locally. Check sync status.');}
     if(work.pending.has(j.clock))GHTime.saved(id);
+    for(const {c,done} of work.lights||[])GHLighting.publish(c,nowAbs(),done);
     for(const message of work.messages)say(...message);
     return result;
   }
