@@ -166,15 +166,18 @@ with sync_playwright() as pw:
     wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3")
     clocks('Home',home)
     wait('pendingValue()===0')
-    assert ev(state)==[[775,10,855,7]]*4
+    assert ev(state)==[[775,10,855,n] for n in [8,8,8,7]]
     assert ev("[CUR,...party().map(m=>m.ch)].every(c=>gpText(c)==='17.75')")
     assert page.inner_text('#w-gp')=='17.75'
+    turns="[CUR,...party().map(m=>m.ch)].map(c=>c.treasureXpTurn||0)"
+    assert ev(turns)==[1,2,3,0]
+    assert ev("FEED.log.some(t=>t.includes('Base treasure XP · 31'))")
     print('Settlement',ev(state))
     assert ev("dateText(getClock(CUR))")=='Fireseek 2, 570 CY'
     page.reload(wait_until='commit')
     wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3")
     clocks('Reload',home)
-    assert ev(state)==[[775,10,855,7]]*4
+    assert ev(state)==[[775,10,855,n] for n in [8,8,8,7]]
     assert page.inner_text('#w-gp')=='17.75'
     print('Reload',ev(state))
     print('PASS 775 cp per PC, 77.5 lb each plus starting gear, no double award')
@@ -194,21 +197,22 @@ with sync_playwright() as pw:
     for i,target in enumerate(['1','2','3']):
         dialog.locator('select').nth(i).select_option(target)
     # Simulate a failed save. No XP, lost coins or partial writes.
+    assert ev(turns)==[1,2,3,0]
     before=ev(state)
     ev("""()=>{
       const put=Storage.prototype.setItem;
       Storage.prototype.setItem=function(k,v){if(k===CHARS_KEY)throw Error('Quota test');return put.call(this,k,v)};
       try{document.querySelector('#loot-remainder button').click()}finally{Storage.prototype.setItem=put}
     }""")
-    assert ev(state)==before and ev('pendingValue()===26.65')
+    assert ev(state)==before and ev('pendingValue()===26.65') and ev(turns)==[1,2,3,0]
     dialog.locator('button').click()
     dialog.wait_for(state='detached')
     check="[CUR,...party().map(m=>m.ch)].map(c=>[...ADNDPurse.COIN_TYPES.map(k=>purse(c)[k]),xpTotal(c)])"
-    expected=[[776,1,1,11,1,13],[776,2,1,11,1,13],[776,2,1,11,1,13],[777,1,1,11,1,13]]
+    expected=[[776,1,1,11,1,15],[776,2,1,11,1,14],[776,2,1,11,1,14],[777,1,1,11,1,14]]
     print('Mixed settlement',ev(check))
     assert ev(check)==expected
     ev('bankTreasure()')
-    assert ev(check)==expected and ev('pendingValue()===0')
+    assert ev(check)==expected and ev('pendingValue()===0') and ev(turns)==[5,2,3,4]
     print('PASS mixed denominations, pending reload, failed save, player choices and repeat settlement')
     assert not errors,errors
     browser.close()

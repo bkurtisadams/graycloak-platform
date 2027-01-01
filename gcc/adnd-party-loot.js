@@ -36,11 +36,35 @@ const PartyLoot=(()=>{
     }
     return cp/rates.gp;
   }
+  // PT9.9.7 — approved whole-XP rotation for treasure only. Respect the
+  // existing NPC shares. The PCs who received extras least recently go first.
+  function treasureAwards(sheets,members,v,T){
+    const npc=new Map();
+    let pool=v;
+    for(const m of members){
+      if(m.personalPC)continue;
+      const share=Math.floor(v*memberShares(m)/T);
+      npc.set(m,share);
+      pool-=share;
+    }
+    const base=Math.floor(pool/sheets.length),extra=pool%sheets.length;
+    const pcs=sheets.map(c=>({c,xp:base,turn:Number.isSafeInteger(c.treasureXpTurn)?c.treasureXpTurn:0}));
+    // Stable sorting keeps party order for first-time ties. Only a committed
+    // settlement writes turn numbers. Coin recipient choices are independent.
+    let turn=Math.max(0,...pcs.map(r=>r.turn));
+    const queue=pcs.slice().sort((a,b)=>a.turn-b.turn);
+    for(const r of queue.slice(0,extra)){
+      r.xp++;
+      r.next=++turn;
+    }
+    return {pcs,npc,pool};
+  }
   function plan(){
     // Only the existing XP and NPC share calculations use whole GP.
     const sheets=returning(),gp=value(sheets),v=Math.floor(gp),coins=ADNDPurse.empty();
     const members=party().filter(m=>!m.personalPC||sheets.includes(m.ch));
     const T=4+members.reduce((n,m)=>n+memberShares(m),0);
+    const awards=treasureAwards(sheets,members,v,T);
     const inputs=sheets.map(c=>{
       const p=purse(c),taken={};
       for(const k of COIN_K){
@@ -54,7 +78,7 @@ const PartyLoot=(()=>{
     const credits=new Map();
     if(sheets.length>1)for(const m of members){
       if(m.personalPC)continue;
-      const due=Math.floor(v*memberShares(m)/T);
+      const due=awards.npc.get(m);
       const paid=Math.min(due,ADNDPurse.toGP(coins));
       if(!paid)continue;
       Object.assign(coins,ADNDPurse.deductGP(coins,paid).purse);
@@ -65,8 +89,8 @@ const PartyLoot=(()=>{
       each[k]=Math.floor(coins[k]/sheets.length);
       for(let i=0;i<coins[k]%sheets.length;i++)extras.push(k);
     }
-    const key=JSON.stringify([inputs,gp,T,coins,members.map(m=>m.id)]);
-    return {sheets,members,gp,v,T,inputs,credits,each,extras,key};
+    const key=JSON.stringify([inputs,gp,T,coins,members.map(m=>m.id),awards.pcs.map(r=>r.turn)]);
+    return {sheets,members,gp,v,T,awards,inputs,credits,each,extras,key};
   }
   function distribute(p,choices){
     const {sheets,inputs,each,extras}=p;

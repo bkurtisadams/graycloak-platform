@@ -15,7 +15,7 @@ const ctx={CUR,ADNDPurse,party:()=>members,COIN_K:ADNDPurse.COIN_TYPES,
   setPurse:(c,p)=>Object.assign(c,p,{wealthGP:p.gp}),
   awardXPTo:(c,n)=>c.xp+=n,awardXP:n=>CUR.xp+=n,xpTotal:c=>c.xp};
 vm.createContext(ctx);
-vm.runInContext(read('adnd-party-loot.js')+
+vm.runInContext(read('adnd-party-loot.js').replace('return {edit,manage,','return {testAwards:treasureAwards,edit,manage,')+
   game.slice(game.indexOf('function payMember('),game.indexOf('function payDue('))+
   game.slice(game.indexOf('function bankTreasure('),game.indexOf('function lootWin(')),ctx);
 other.items.push({pendingXP:1,value:10});
@@ -67,3 +67,50 @@ for(const cp of [1,99,100,950]){
   assert.equal(ctx.pendingValue(),0);
 }
 console.log('PASS exact purse, loot, sheet, pending and settled values with whole XP');
+
+// PT9.9.7 — the three extra points rotate even if the roster is reordered.
+const four=[CUR,...['Alda','Cal','Dena'].map(id=>pc(id,0))];
+for(const c of four){c.cp=0;c.xp=0;c.pendingCoins={};}
+for(const ch of four.slice(1))members.push({ch,id:ch._id,personalPC:true,kind:'henchman'});
+function returnWith(cp){
+  CUR.cp+=cp;CUR.pendingCoins={cp};
+  const before=four.map(c=>c.xp);
+  ctx.bankTreasure();
+  return four.map((c,i)=>c.xp-before[i]);
+}
+assert.deepEqual(returnWith(3100),[8,8,8,7]);
+assert.deepEqual(four.map(c=>c.cp),[775,775,775,775]);
+const turns=()=>four.map(c=>c.treasureXpTurn||0);
+assert.deepEqual(turns(),[1,2,3,0]);
+ctx.bankTreasure();
+assert.deepEqual(returnWith(400),[1,1,1,1]);
+assert.deepEqual(returnWith(4),[0,0,0,0]);
+assert.deepEqual(turns(),[1,2,3,0]);
+members.reverse();
+assert.deepEqual(returnWith(3100),[8,8,7,8]);
+assert.deepEqual(returnWith(3100),[8,7,8,8]);
+assert.deepEqual(returnWith(3100),[7,8,8,8]);
+assert.deepEqual(four.map(c=>c.xp),[32,32,32,32]);
+members[0].fallen={sc:'dungeon'};
+const oldTurn=turns()[3];
+assert.deepEqual(returnWith(300),[1,1,1,0]);
+assert.equal(turns()[3],oldTurn);
+members[0].carried=true;
+assert.deepEqual(returnWith(100),[1,0,0,0]);
+assert.deepEqual(returnWith(100),[0,1,0,0]);
+console.log('PASS 31 XP rotation, reordered party, empty and even settlements, stranded and rescued PC');
+
+// Verify conservation of base XP before training caps or class bonuses.
+for(let n=1;n<=8;n++){
+  const group=Array.from({length:n},(_,i)=>pc(String(i),0));
+  ctx.group=group;
+  ctx.npcs=[{kind:'henchman'},{kind:'henchman'}];
+  const run=vm.runInContext('v=>PartyLoot.testAwards(group,npcs,v,group.length*4+4)',ctx);
+  for(let v=0;v<200;v++){
+    const {pcs,npc}=run(v),earned=pcs.map(r=>r.xp);
+    assert.equal(earned.reduce((a,b)=>a+b,0)+[...npc.values()].reduce((a,b)=>a+b,0),v);
+    assert.ok(Math.max(...earned)-Math.min(...earned)<=1);
+    for(const amount of npc.values())assert.equal(amount,Math.floor(v*2/(4*n+4)));
+  }
+}
+console.log('PASS 1,600 weighted splits, NPC shares and full base XP conservation');

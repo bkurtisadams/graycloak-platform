@@ -194,7 +194,7 @@ with sync_playwright() as pw:
     assert ev("!torchLit&&!litRow(CUR)&&party()[0].ch.items.find(r=>r._id==='lan').st.fuel===60")
     settled=ev(state)
     print('Settlement',settled)
-    assert all(r[:2]==[775,10] and r[3]==7 for r in settled)
+    assert all(r[:2]==[775,10] for r in settled) and [r[3] for r in settled]==[8,8,8,7]
     page.reload(wait_until='commit')
     wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3&&!!S")
     assert ev(state)==settled and ev(lights)[0]==['Alda',2,None,60,0]

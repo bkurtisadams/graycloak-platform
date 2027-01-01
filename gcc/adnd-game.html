@@ -614,7 +614,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=pt83"></script>
-<script src="adnd-party-loot.js?v=pt996"></script>
+<script src="adnd-party-loot.js?v=pt997"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
 <script src="adnd-economy.js?v=pt982"></script>
 <script src="adnd-dungeon-rest.js?v=pt995"></script>
@@ -6511,13 +6511,14 @@ function payMember(m,sp,credit=0){       // pay what you can from your purse; th
   return pay;
 }
 // back in Hommlet: dungeon pay and shares are settled, and soldiers' monthly wages fall due
-function homeComing({v,T,members,credits}){
+function homeComing({T,members,credits,awards}){
   const now=nowAbs(),days=RET.departAbs!=null?Math.max(1,Math.ceil((now-RET.departAbs)/1440)):0,rows=[];let paid=0;
   RET.departAbs=null;
   members.forEach(m=>{let sp=0,why=[];
     if(days){if(m.kind==='torchbearer'||m.kind==='porter'){sp+=3*R9.STANDARD[m.kind].daily*days;why.push(days+' day'+(days>1?'s':'')+' at 3 sp');}
       else if(m.kind==='soldier'){const x=Math.ceil(2*R9.wageOf(m)/30*days);sp+=x;why.push('dungeon pay '+x+' sp');}}
-    const share=v>0?Math.floor(v*memberShares(m)/T):0;if(share&&!m.personalPC){sp+=share*10;why.push((m.personalPC?'full':memberShares(m)===2?'half':'quarter')+' share '+share+' gp');}
+    const share=awards.npc.get(m)||0;
+    if(share){sp+=share*10;why.push((memberShares(m)===2?'half':'quarter')+' share '+share+' gp');}
     if(m.kind==='henchman'&&share>0){const was=canTrain(m.ch);awardXPTo(m.ch,share);if(!was&&canTrain(m.ch))rows.push(ESC(m.name)+' is ready to train.');}
     if(sp>0){const p=payMember(m,sp,credits.get(m));paid+=p;rows.push(ESC(m.name)+': '+why.join(', ')+' — paid '+(Math.round(p*10)/10)+' gp'+(+m.owedSp?' <b class="foe">('+(m.owedSp/10)+' gp still owed)</b>':''));}
   });
@@ -6699,11 +6700,24 @@ function bankTreasure(){
   return PartyLoot.settle();
 }
 function settleTreasure(plan){
-  const {v,T,gp}=plan,mine=Math.floor(v*4/T);
+  const {v,gp,awards:{pcs,pool}}=plan,mine=pcs[0].xp;
+  // Turn updates and awards are part of the same SceneEconomy transaction
+  // as the purse changes. Use the usual XP path for bonuses and training.
+  for(const {c,xp,next} of pcs){
+    if(next)c.treasureXpTurn=next;
+    if(c===CUR||!xp)continue;
+    const was=canTrain(c);
+    awardXPTo(c,xp);
+    if(!was&&canTrain(c))logl(ESC(c.characterName)+' is ready to train.');
+  }
   if(RET)homeComing(plan);
   if(gp<=0){saveChar(CUR);return;}
-  if(v>0)awardXP(mine);else saveChar(CUR);
-  card('<div><b class="hit">Treasure brought home</b></div><div class="d">'+gp.toLocaleString()+' gp in coin, gems and jewellery'+(T>4?' · your four shares of '+T+' = <b>'+mine.toLocaleString()+' XP</b>':' = <b>'+v.toLocaleString()+' XP</b>')+' · total '+xpTotal(CUR).toLocaleString()+'</div>');
+  if(mine>0)awardXP(mine);else saveChar(CUR);
+  const rows=pcs.map(({c,xp,next})=>'<div class="d">'+ESC(c.characterName)+' · <b>'+xp.toLocaleString()+
+    ' XP</b>'+(next?' (includes 1 extra XP)':'')+'</div>').join('');
+  card('<div><b class="hit">Treasure brought home</b></div><div class="d">'+gp.toLocaleString()+' gp in coin, gems and jewellery</div>'+
+    '<div class="d">Base treasure XP · '+v.toLocaleString()+(v!==pool?' · '+pool.toLocaleString()+' for returning PCs':'')+'</div>'+
+    rows+'<div class="d">Your total · '+xpTotal(CUR).toLocaleString()+' XP</div>');
   nar('You bring your treasure safely to Hommlet: '+mine.toLocaleString()+' experience.');
 }
 function lootWin(c){PartyLoot.edit(c);}
