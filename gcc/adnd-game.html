@@ -456,7 +456,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
       <a class="btn" href="index.html">Campaign Corner</a>
     </div>
   </div>
-  <div id="road-status" hidden style="position:relative;padding:12px;text-align:center;background:#302514;color:#f7e8c9">
+  <div id="lb-status" hidden role="status" aria-live="polite" style="position:relative;z-index:2;text-align:center;background:#31251a;color:#ffdfa1;padding:10px 16px"></div>
+  <div id="road-status"  hidden style="position:relative;padding:12px;text-align:center;background:#302514;color:#f7e8c9">
     <span role="status" id="road-message"></span>
     <button class="btn" onclick="location.reload()">Retry</button>
     <a class="btn" id="road-map">Return to map</a>
@@ -591,12 +592,14 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="gcc-time.js?v=ef2"></script>
-<script src="gcc-effects.js?v=ef8"></script>
+<script src="gcc-time.js?v=ef10"></script>
+<script src="gcc-effects.js?v=ef10"></script>
+<link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
+<script src="gcc-effects-panel.js?v=ef10"></script>
 <script src="gcc-health.js?v=ef6"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
-<script src="gcc-lighting.js?v=ef3"></script>
-<script src="gcc-character-spells.js?v=ef5"></script>
+<script src="gcc-lighting.js?v=ef10"></script>
+<script src="gcc-character-spells.js?v=ef10"></script>
 <script src="gcc-monster-effects.js?v=ef5"></script>
 <script src="gcc-area-effects.js?v=ef9"></script>
 <script src="adnd-chat.js?v=pt995"></script>
@@ -1360,7 +1363,33 @@ function blockDeadEntry(id){
   show('lobby');renderLobby();
   return true;
 }
+let openingCharacter=false;
+function lobbyStatus(text){
+  $('lb-status').textContent=text;
+  $('lb-status').hidden=!text;
+}
+async function openSelected(id){
+  if(openingCharacter)return;
+  // A failed party resume may have left a personal-mode URL behind.
+  // A deliberate lobby selection starts a solo entry with fresh routing.
+  if(personalMode()||window.GCCLocalPilot?.active){
+    const url=new URL(location.href);
+    for(const key of ['personal','road','dungeonSite','create','createActor'])url.searchParams.delete(key);
+    url.searchParams.set('pc',id);url.searchParams.set('enter','1');
+    location.assign(url);return;
+  }
+  openingCharacter=true;
+  lobbyStatus('Opening your character…');
+  const slow=setTimeout(()=>lobbyStatus('Still waiting for saved game data. If this persists, reload this tab and try again.'),8000);
+  try{await enterWorld(id);}
+  finally{
+    clearTimeout(slow);openingCharacter=false;
+    if(!$('lobby').classList.contains('on'))lobbyStatus('');
+    else renderLobby();
+  }
+}
 function renderLobby(){
+  if(openingCharacter)return;
   const visible=roster(),list=visible.filter(c=>!ADNDMembership.reason(c));
   const inactive=visible.filter(c=>ADNDMembership.reason(c)==='Inactive');
   if(!lbSel||!list.some(c=>String(c._id)===String(lbSel)))lbSel=localStorage.getItem(ACTIVE_KEY)||(list[0]&&list[0]._id);
@@ -1391,8 +1420,8 @@ function renderLobby(){
     $('lb-list').querySelectorAll('[data-joinas]').forEach(b=>b.onclick=()=>joinAs(b.dataset.joinas,false));
     $('lb-list').querySelectorAll('[data-join]').forEach(b=>b.onclick=()=>addToCampaign(b.dataset.join));
   }
-  $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{lbSel=b.dataset.id;renderLobby();});
-  $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.ondblclick=()=>{const x=list.find(q=>String(q._id)===b.dataset.id);if(x&&!isDead(x))enterWorld(b.dataset.id);});
+  $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{lbSel=b.dataset.id;lobbyStatus('');renderLobby();});
+  $('lb-list').querySelectorAll('[data-id]').forEach(b=>b.ondblclick=()=>{const x=list.find(q=>String(q._id)===b.dataset.id);if(x&&!isDead(x))openSelected(b.dataset.id);});
   const c=list.find(x=>String(x._id)===String(lbSel));
   $('lb-date').textContent='The Flanaess · '+dateText(c?getClock(c):START);
   const wsc=c?whereOf(c):'hommlet',SD=SCENES[wsc],pos=c&&posOf(c,wsc),outRec=c&&locOf(c),isOut=!!(outRec&&outRec.kind==='world');
@@ -1412,9 +1441,9 @@ function renderLobby(){
     '<div style="font-size:17px;color:#d8caa9;text-shadow:0 2px 8px rgba(0,0,0,.8)">'+ESC(clsLine(c))+(c.alignment?' · '+ESC(c.alignment):'')+'</div>'+
     (travelling.length?'<div data-travelling style="margin:10px auto;max-width:440px;max-height:6em;overflow:auto;color:#f4ead2;background:#21180ed9;padding:8px">Travelling with '+travelling.join(', ')+'</div>':'')+
     (isDead(c)?defeatSummary(c)+'<div style="margin-top:22px;font-size:16px;color:#e8826a;text-shadow:0 2px 8px #000">This character died ('+ESC(c.hpCurrent)+' hp). The GM can restore them here in the lobby.</div>'+(canRaise()?'<button class="gold-btn" id="lb-raise" style="margin-top:14px;font-size:16px;padding:12px 40px;background:linear-gradient(180deg,#c9a0e8,#7a5a9a);border-color:#e6d2f5">GM: '+(c.lastDefeat&&!c.lastDefeat.recovered?'RECOVER &amp; ':'')+'RESURRECT'+(c.lastDefeat?' AT THE INN':'')+'</button>':''):
-    '<button class="gold-btn" id="lb-enter" style="margin-top:22px;font-size:20px;padding:16px 64px">ENTER WORLD</button>')+
+    '<button class="gold-btn" type="button" id="lb-enter" style="margin-top:22px;font-size:20px;padding:16px 64px">ENTER WORLD</button>')+
     '<button id="lb-del" style="margin-top:12px;font-size:13px;color:#b9a888;background:transparent;border:0;padding:6px 10px">Delete character…</button>';
-  if($('lb-enter'))$('lb-enter').onclick=()=>enterWorld(c._id);
+  if($('lb-enter'))$('lb-enter').onclick=()=>openSelected(c._id);
   if($('lb-raise'))$('lb-raise').onclick=()=>{
     const latest=roster().find(x=>String(x._id)===String(lbSel));
     if(!canRaise()||!latest||String(latest._id)!==String(c._id)||ADNDMembership.reason(latest)||!isDead(latest))return renderLobby();
@@ -2286,7 +2315,7 @@ function renderFeed(){
 }
 const nar=t=>say('local','<div class="nar">'+ESC(t)+'</div>');
 const logl=(t,at)=>say('log','<div class="sys">'+t+'</div>',undefined,at);
-let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>el.style.display='none',2200);}
+let toastT;function toast(t){if($('lobby').classList.contains('on')){lobbyStatus(t);return;}const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>el.style.display='none',2200);}
 
 // ── movement ──
 function baseMove(c=CUR){const m=String(c.moveBase||'').match(/\d+/);return m?(+m[0]>=30?Math.round(+m[0]/10):+m[0]):12;}
@@ -5803,7 +5832,7 @@ async function assemblePersonal(id){
   if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)||!samePlace(c)))
     throw Error('A party member is unavailable. Review the party on the campaign overview.');
   const travelling=ids.filter((_,i)=>!stranded(sheets[i]));
-  GHTime.sync(travelling);
+  restoreActorClocks(sheets.filter(c=>travelling.includes(String(c._id))).map(ActorInventory.view));
   ADNDWhere.setCompany(uid,travelling);
   personalLeader=id;
   personalMembers=sheets.slice(1).map(raw=>{
@@ -7815,8 +7844,30 @@ function roadComplete(id){
     return pending?GCCSession.roadMatches(id,pending,result):String(result?.char)===String(id);
   }catch{return false}
 }
+function restoreActorClocks(actors){
+  let floor=0;
+  for(const c of actors){
+    const ret=lj(retKey(c))?.members||[];
+    floor=Math.max(floor,GHEffects.lastMinute(String(c._id),[c,...ret.map(m=>m.ch||m)]));
+  }
+  return GHTime.sync(actors.map(c=>String(c._id)),null,floor);
+}
 async function enterWorld(id){
-  await GHSave.ready;
+  try{
+    if(document.readyState==='loading')await new Promise(done=>document.addEventListener('DOMContentLoaded',done,{once:true}));
+    await Promise.all([GHSave.ready,sceneRulesReady]);
+    const result=await enterReadyWorld(id);
+    if(result===false&&!$('lobby').classList.contains('on'))throw Error('The scene could not be opened.');
+    return result;
+  }catch(error){
+    console.error('Enter World failed',error);
+    show('lobby');
+    try{renderLobby();}catch(e){console.error(e)}
+    toast('Could not enter the world. '+(error.message||'Please reload and try again.'));
+    return false;
+  }
+}
+async function enterReadyWorld(id){
   if(window.GCCLocalPilot?.active||blockDeadEntry(id))return;
   if(CUR&&String(CUR._id)!==String(id)){ptyStop();stopCompany();clearTimeout(PCARD.timer)}
   const savedParty=PersonalParty.read(ADNDWhere.camp(),GCCAuth.getUser()?.uid);
@@ -7828,8 +7879,8 @@ async function enterWorld(id){
   if(personalMode()){
     try{c=await assemblePersonal(id)}catch(e){show('lobby');renderLobby();toast(e.message);return}
   }else{personalMembers=[];personalLeader=null;c=playable().find(x=>String(x._id)===String(id));}
-  if(!c){renderLobby();return;}
-  if(!personalMode())try{GHTime.sync([c._id])}catch(e){toast(e.message);return}
+  if(!c){show('lobby');renderLobby();toast('This character is no longer available in this campaign.');return;}
+  if(!personalMode())restoreActorClocks([c]);
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   const entry=String(id)===ADNDWhere.pc&&outdoors(c)&&!(ADNDRoad.pending(c._id)&&!roadComplete(c._id))&&
@@ -7859,7 +7910,7 @@ async function enterWorld(id){
   if(window.ADNDDungeon){try{await ADNDDungeon.restore(c,entry);}catch(e){console.warn('dungeon did not rebuild',e);show('lobby');renderLobby();toast(CampaignDungeons.message(e));return false;}}
   if(CUR!==c)return;
   const sc=entry?"dungeon":whereOf(c),pos=entry?null:posOf(c,sc);
-  try{if(!await loadScene(sc,pos&&pos.level)){await CampaignDungeons.close();return false;}}catch(e){await CampaignDungeons.close();toast('Could not load the map.');console.error(e);return;}
+  try{if(!await loadScene(sc,pos&&pos.level))return false;}catch(e){await CampaignDungeons.close();throw e;}
   buildSegs();stairHold=true;
   // Account for legacy weapon and armour rows before projecting a rescue load.
   for(const m of personalMembers)gearSetup(m.ch);
@@ -8177,9 +8228,10 @@ function effectsOf(t){
   {const r=litRow(h);if(r){const lan=isLanternRow(r),left=lan?+r.st.fuel||0:+r.st.burn||0;
       R.push({grp:'temp',id:r.st.lightFx?.id||'c:lit',name:lan?'Lantern':'Torch',does:'light '+(r.st.lightFx?.data.beam||/bull'?s?-?eye/i.test(r.name||'')?'in an 80 ft beam':lan?'30 ft':'40 ft'),src:me?firstName():aFirst(t),dur:fuelText(left)+(lan?' of oil':'')});}
   }
-  if(me||t.ch){
+  {
     const targetId=fxActorId(t),owner=t.personalPC?targetId:String(CUR._id);
-    const load=GHEffects.list(owner,{targetId,type:'gear_load'})[0];
+    const {load,notes}=GHEffectPanel.summary(owner,targetId,n);
+    R.push(...notes);
     if(load){
       const cat=load.data.category,move=load.modifiers[0].value;
       R.push({grp:'passive',id:load.id,name:LOAD_WORD[cat]||'Loaded',
@@ -9715,10 +9767,10 @@ async function boot(){
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=rd8"></script>
-<script src="adnd-charwin.js?v=ef8"></script>
+<script src="adnd-charwin.js?v=ef10"></script>
 <script src="adnd-items.js?v=ef3"></script>
 <script src="adnd-traps.js?v=ef6"></script>
-<script src="adnd-sheet-runtime.js?v=ef8"></script>
+<script src="adnd-sheet-runtime.js?v=ef10"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

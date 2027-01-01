@@ -123,55 +123,40 @@ function charWin(tab){
 }
 // ── Effects tab: what is acting on this character, in the ARS groups ──
 const FX_UI={open:{temp:true,passive:true,off:false,supp:true},edit:'',add:false,card:''};
+function effectContext(w){
+  const actor=fxHolder(w),target=fxActorId(w),owner=w.personalPC?target:String(CUR._id);
+  const spells=Object.fromEntries(Object.keys(FX_SPELL).filter(k=>FX_DEF[k]).map(k=>[k,FX_DEF[k][0]]));
+  return {win,actor,target,owner,minute:nowAbs(),gm:isGM(),isGM,ui:FX_UI,esc:ESC,date:dateText,
+    name:actor?.characterName||w.name||'Character',rows:effectsOf(w),spells,
+    hasCard:k=>FX_SPELL[k]&&spellRefByKey('',FX_SPELL[k]),
+    current:()=>effectContext(w),refresh:()=>charWin('fx'),redraw:()=>{hud();draw();},
+    add:(k,n,src,extra)=>addFx(w,k,n,src,extra),toggle:k=>fxToggle(w,k),
+    retime:(k,n)=>fxSetMins(w,k,n),drop:k=>fxDrop(w,k,'GM removed'),
+    resolve:id=>{if(GHHealth.resolve(actor,id)){if(w===ME0)saveChar(CUR);else saveRet();}}};
+}
 function fxBody(w){
-  const R=effectsOf(w),gm=isGM(),who=w===ME0?String(CUR.characterName||'You').split(' ')[0]:aFirst(w);
-  const G=[['temp','Temporary',true],['passive','Passive',false],['off','Inactive',false],['supp','Suppressed',false]];
-  const btn=(a,id,ch,tip)=>'<button type="button" data-fx="'+a+'" data-id="'+ESC(id)+'" title="'+tip+'" aria-label="'+tip+'" style="min-width:34px;min-height:34px;background:none;border:1px solid var(--brd3);border-radius:6px;color:var(--tx1);font-size:16px;cursor:pointer">'+ch+'</button>';
-  const row=e=>{const ed=FX_UI.edit===e.id&&e.rec&&gm;
-    return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:start;padding:8px 6px;border-top:1px solid var(--brd3)">'+
-      '<div><span aria-hidden="true" style="color:'+(e.on===false?'var(--tx3)':'var(--gold2)')+'">'+(e.on===false?'○':'●')+'</span> '+(e.k&&FX_SPELL[e.k]&&spellRefByKey('',FX_SPELL[e.k])?'<button type="button" data-fx="card" data-id="'+ESC(e.id)+'" title="Open the spell card" style="background:none;border:0;padding:0;color:var(--tx1);font:inherit;font-size:16px;font-weight:700;cursor:pointer">'+ESC(e.name)+'</button>':'<b style="font-size:16px">'+ESC(e.name)+'</b>')+(e.does?'<div style="font-size:14px;color:var(--tx2);padding-left:18px">'+ESC(e.does)+'</div>':'')+'</div>'+
-      '<div style="font-size:15px;color:var(--tx2)">'+ESC(e.src)+'</div>'+
-      '<div style="font-size:15px">'+(ed?'<input type="number" id="fx-min" min="1" value="'+e.mins+'" style="width:64px;min-height:34px"> min <button type="button" class="buy" data-fx="save" data-id="'+ESC(e.id)+'" style="min-height:34px;padding:2px 10px">Save</button>':ESC(e.dur))+'</div>'+
-      '<div style="display:flex;gap:6px;justify-content:flex-end">'+(gm&&e.diagnosis?btn('resolve',e.id,'✓','Resolve disease'):gm&&e.rec?btn('toggle',e.id,e.on?'◉':'○',e.on?'Switch off':'Switch on')+btn('edit',e.id,'✎','Change the time left')+btn('del',e.id,'🗑','Remove'):'')+'</div></div>';};
-  const add=FX_UI.add&&gm?'<div style="display:flex;gap:8px;align-items:center;padding:8px 6px;border-top:1px solid var(--brd3)"><select id="fx-new" style="min-height:36px">'+Object.keys(FX_DEF).map(k=>'<option value="'+k+'">'+ESC(FX_DEF[k][0])+'</option>').join('')+'</select><input type="number" id="fx-newmin" min="1" value="10" style="width:70px;min-height:36px"> min <button type="button" class="buy" data-fx="addgo" data-id="" style="min-height:36px;padding:4px 14px">Add</button></div>':'';
-  const body=G.map(([k,label,first])=>{const L=R.filter(e=>e.grp===k),open=FX_UI.open[k];
-    return '<div style="margin-bottom:8px"><div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:center;padding:6px;background:var(--bg3,rgba(255,255,255,.04));border-radius:6px">'+
-      '<button type="button" data-fx="fold" data-id="'+k+'" style="background:none;border:0;color:var(--tx1);font:inherit;font-weight:700;text-align:left;cursor:pointer;min-height:34px">'+(open?'▼':'▶')+' '+label+(open&&L.length?'':' ('+L.length+')')+'</button>'+
-      '<span style="font-size:13px;color:var(--tx3)">Source</span><span style="font-size:13px;color:var(--tx3)">'+(k==='temp'?'Duration':'')+'</span>'+
-      '<span style="text-align:right">'+(first&&gm?'<button type="button" class="buy" data-fx="add" data-id="" style="min-height:34px;padding:2px 12px">+ Add</button>':'')+'</span></div>'+
-      (open?(k==='temp'?add:'')+L.map(row).join(''):'')+'</div>';}).join('');
-  let card='';if(FX_UI.card&&FX_SPELL[FX_UI.card]){const k=FX_SPELL[FX_UI.card],R2=spellRefByKey('',k);if(R2)card=spellCard({name:k.replace(/(^|\s)\S/g,x=>x.toUpperCase()),cls:'',lv:0,meta:null},R2);}
-  const actor=w===ME0?CUR:w.ch;
-  let equipment='';
+  const c=effectContext(w),actor=c.actor;
+  if(FX_UI.actor!==actor)Object.assign(FX_UI,{actor,edit:'',add:false,card:''});
+  let card='',equipment='';
+  const k=FX_SPELL[FX_UI.card],ref=k&&spellRefByKey('',k);
+  if(ref)card=spellCard({name:k.replace(/(^|\s)\S/g,x=>x.toUpperCase()),cls:'',lv:0,meta:null},ref);
   if(actor?.items?.length){
     const weapon=w===ME0?curWeapon():hWeapon(w);
     const up=w===ME0?shieldUp():!(weapon.twoHand||actor.shieldSlung);
-    equipment=window.ADNDProtection.panel(actor,{minute:nowAbs(),weapon,shieldUp:up,target:CB?.target,magicOf,isWeapon:isWeaponRow,gm},ESC,gName);
+    equipment=ADNDProtection.panel(actor,{minute:c.minute,weapon,shieldUp:up,target:CB?.target,magicOf,isWeapon:isWeaponRow,gm:c.gm},ESC,gName);
   }
-  return equipment+body+(equipment||R.length?'':'<div style="font-size:15px;color:var(--tx3);padding:6px">Nothing is acting on '+ESC(who)+'.</div>')+card;
+  return GHEffectPanel.render(c)+equipment+card;
 }
 function fxBind(w){
-  const actor=w===ME0?CUR:w.ch;
+  const c=effectContext(w),actor=c.actor;
+  GHEffectPanel.bind(c);
   win.querySelectorAll('[data-magic-item]').forEach(b=>{
     const item=actor.items[+b.dataset.magicItem];
     b.onclick=()=>{if(actor.items.includes(item))gearInfo(actor,item);else charWin('fx');};
   });
-  win.querySelectorAll('[data-fx]').forEach(b=>b.onclick=()=>{const a=b.dataset.fx,id=b.dataset.id,k=id.indexOf('fx:')===0?id.slice(3):'';
-    if(a==='fold')FX_UI.open[id]=!FX_UI.open[id];
-    else if(a==='card')FX_UI.card=FX_UI.card===k?'':k;
-    else if(!isGM())return;
-    else if(a==='resolve'){if(GHHealth.resolve(fxHolder(w),id)){if(w===ME0)saveChar(CUR);else saveRet();}}
-    else if(a==='toggle')fxToggle(w,k);
-    else if(a==='del')fxDrop(w,k);
-    else if(a==='edit')FX_UI.edit=FX_UI.edit===id?'':id;
-    else if(a==='save'){fxSetMins(w,k,($('fx-min')||{}).value);FX_UI.edit='';}
-    else if(a==='add')FX_UI.add=!FX_UI.add;
-    else if(a==='addgo'){addFx(w,$('fx-new').value,Math.max(1,+$('fx-newmin').value||10),'the GM');FX_UI.add=false;hud();draw();}
-    charWin();});
-  {const x=$('sp-card-x');if(x)x.onclick=()=>{FX_UI.card='';charWin();};const body=win.querySelector('.win-b');if(body)body.style.position='relative';}
+  const x=win.querySelector('#sp-card-x');if(x)x.onclick=()=>{FX_UI.card='';charWin('fx');};
+  const body=win.querySelector('.win-b');if(body)body.style.position='relative';
 }
-// ── Level tab: experience by class, and the record of levels gained and the hit points each brought ──
-// A detached sheet may outlive its owner, campaign or persisted record.
 function sheetRevision(c){
   const owner=CUR,scope=()=>window.ADNDWhere?.camp?.()||'';
   const cp=scope();

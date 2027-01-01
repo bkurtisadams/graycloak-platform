@@ -67,6 +67,20 @@ globalThis.GHEffects=(()=>{
     const id=text(owner),k=key(id),raw=GHSave.getItem(k);
     return {k,raw,book:decode(raw,id)};
   }
+  // Reconnect before any character or inventory write. The local clock can
+  // lag behind a restored effect book or the copy attached to a synced actor.
+  function lastMinute(owner,actors){
+    let at=load(owner).book.through;
+    for(const h of actors){
+      if(!h)continue;
+      const records=[...(h.healthFx||[])];
+      for(const row of h.fx||[])records.push(row.spellFx,row.lightFx);
+      for(const item of h.items||[])records.push(item?.st?.lightFx);
+      for(const e of records)if(e&&active(e)&&validTick(e.startedAt))
+        at=Math.max(at,e.startedAt);
+    }
+    return Math.floor(at/10);
+  }
   function save({k,raw,book}){
     if(GHSave.getItem(k)!==raw)throw Error('Effects changed. Reload before continuing.');
     const next=JSON.stringify(book);
@@ -212,7 +226,7 @@ globalThis.GHEffects=(()=>{
     listeners.add(fn);
     return ()=>listeners.delete(fn);
   }
-  return Object.freeze({tick,time,newId,define,instance,reconcile,create,list,advance,subscribe,
+  return Object.freeze({tick,time,newId,lastMinute,define,instance,reconcile,create,list,advance,subscribe,
     remove:(o,id,reason='removed')=>change(o,id,'remove',reason),
     suppress:(o,id)=>change(o,id,'suppress'),resume:(o,id)=>change(o,id,'resume'),
     update:(o,id,details)=>change(o,id,'update',details),

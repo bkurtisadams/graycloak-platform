@@ -83,7 +83,7 @@ globalThis.GHLighting=(()=>{
     for(const e of holder.fx||[]){
       if(e.k!=='light'||e.until<=minute)continue;
       if(!e.lightFx)e.lightFx=E.instance(owner,{
-        type:'spell_light',sourceId:e.src==='the GM'?'gm':target,targetId:target,
+        type:'spell_light',sourceId:e.casterId||(e.src==='the GM'?'gm':target),targetId:target,
         duration:E.tick(e.until-minute),data:{scope,radiusFt:20,source:e.src||'',level:e.lvl??null}
       },E.tick(minute));
       const fx=e.lightFx;

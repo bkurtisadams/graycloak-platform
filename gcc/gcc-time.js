@@ -18,6 +18,9 @@ globalThis.GHTime = (()=>{
     if(!raw)return null;
     const k=JSON.parse(raw);
     if(k===null)return null;
+    // Older sheets can serialize numeric clock fields as text.
+    for(const key of ['year','doy','min'])
+      if(typeof k[key]==='string'&&/^\d+$/.test(k[key]))k[key]=Number(k[key]);
     if(absolute(k)===null)throw Error('Invalid saved character clock. Check the save before travelling.');
     return k;
   }
@@ -43,7 +46,7 @@ globalThis.GHTime = (()=>{
     if(globalThis.GHEffects)owners.push(...ADNDWhere.company(id));
     settled([String(id)],at,owners);
   }
-  function sync(ids,at=null){
+  function sync(ids,at=null,minimum=null){
     const rows=[...new Set(ids)].map(id=>[id,read(id)]);
     const requested=at;
     let departure=null;
@@ -52,12 +55,17 @@ globalThis.GHTime = (()=>{
       if(n!==null&&(departure===null||n>departure))departure=n;
       if(n!==null&&(at===null||n>at))at=n;
     }
+    // Restoring a saved minute is not a new leg of wilderness travel.
+    if(minimum!==null&&minimum>0&&(at===null||minimum>at))at=minimum;
     at??=startAbs;
     const clock=parts(at);
     // Only explicit map advances spend fuel. Aligning older party clocks is free.
     if(requested!==null)globalThis.GHTravelLights?.advance(rows.map(([id])=>id),departure,requested);
     for(const [id,k] of rows){
-      if(absolute(k)===at)continue;
+      if(absolute(k)===at){
+        const raw=JSON.parse(GHSave.getItem(ADNDWhere.clockKey(id)));
+        if(['year','doy','min'].every(key=>raw[key]===k[key]))continue;
+      }
       GHSave.setItem(ADNDWhere.clockKey(id),JSON.stringify({...k,...clock}));
     }
     // Also reconcile a pre-PT9.8.2 save whose clock passed midnight already.
