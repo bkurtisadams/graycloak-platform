@@ -105,6 +105,16 @@ with sync_playwright() as pw:
         load(f, "alice", "Fenn", "Fighter")
         load(h, "bob", "Bryn", "Cleric")
         print("loaded")
+        # Capture the ordinary attack before adding private effects. The shared
+        # weapon must stay neutral even when the owner joins already blessed.
+        base=f.evaluate("""()=>{
+          const p=attackProfile(ME0,curWeapon(),null,null);
+          addFx(ME0,'bless',1,'private source');
+          addFx(ME0,'str',2,'private source',{n:3});
+          addFx(ME0,'pfe',3,'private source');
+          fxToggle(ME0,'pfe');
+          return [p.hit,p.damage,nowAbs()];
+        }""")
         pid = f.evaluate("A.form('demo','Fenn',{card:ptyCard()})")
         print("formed", pid)
         for p in [f, h]:
@@ -131,6 +141,13 @@ with sync_playwright() as pw:
             return f.evaluate(
                 "async()=> JSON.parse((await db.doc('campaigns/demo/parties/'+pid+'/delves/moathouse').get({source:'server'})).data().payload)"
             )
+
+        hero=next(x for x in state()["heroes"] if x["id"]=="Fenn")
+        assert [hero["hit"],hero["bonus"]]==base[:2]
+        assert hero["timed"]["bless"]==(base[2]+1)*10
+        assert hero["timed"]["str"][0][0]==(base[2]+2)*10
+        assert "pfe" not in hero["timed"] and "private source" not in json.dumps(hero)
+        print("PASS EF13 neutral weapon, timed Strength and Bless, suppressed ward and private source")
 
         def settle(p):
             p.wait_for_function(
@@ -271,11 +288,14 @@ with sync_playwright() as pw:
         )
         for p in [f, h]:
             assert p.evaluate('CUR.xpTotal>0&&CUR.tally.kills["Giant frog"]===3')
-        move(f, 20.5, 29.5)
-        f.locator('#d2 [data-d2=door][data-id="2"]').click()
-        settle(f)
+        opener=f if next(pc for pc in s["heroes"] if pc["id"]=="Fenn")["hp"] else h
+        # Approach beside the wall so the open door does not expose us to bandits.
+        move(opener, 18.5, 31.5)
+        move(opener, 18.5, 29.5)
+        opener.locator('#d2 .d2token[data-d2=door][data-id="2"]').click()
+        settle(opener)
         print("door", state()["doors"])
-        assert h.locator('#d2 [data-d2=door][data-id="2"]').inner_text() == "▣"
+        assert h.locator('#d2 .d2token[data-d2=door][data-id="2"]').inner_text() == "▣"
         before = h.evaluate("[CUR.xpTotal,CUR.tally,CUR.spells[0].cast]")
         load(h, "bob", "Bryn", "Cleric", False)
         h.evaluate("ptyCheck()")

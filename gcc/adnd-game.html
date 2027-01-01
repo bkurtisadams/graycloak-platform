@@ -594,7 +594,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef10"></script>
 <script src="gcc-effects.js?v=ef11"></script>
-<script src="gcc-party-effects.js?v=ef11"></script>
+<script src="gcc-party-effects.js?v=ef13"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
 <script src="gcc-effects-panel.js?v=ef10"></script>
 <script src="gcc-health.js?v=ef6"></script>
@@ -652,7 +652,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
 <script src="adnd-moathouse.js?v=1103600"></script>
-<script src="adnd-shared-dungeon.js?v=ef12"></script>
+<script src="adnd-shared-dungeon.js?v=ef13"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-personal-party.js"></script>
@@ -3539,12 +3539,12 @@ function nonProf(c,w){
   if(ADNDChargen.innateWeapon(c,w.name)||specOf(c,w)||c.proficiencies.some(p=>k(p)===k(w.name)||wKey(p)===wKey(w.name)))return 0;
   return Math.max(...clsList(c).map(x=>ADNDChargen.getNonProfPenalty(x)));
 }
-function attackProfile(actor,w,stats,target,ranged=w.ranged,hurl=w.hurl){
+function attackProfile(actor,w,stats,target,ranged=w.ranged,hurl=w.hurl,permanentStr=null){
   const pc=actor===ME0,c=pc?CUR:actor.ch;
-  const str=pc?strProf():{hitAdjustment:stats.hitAdj||0,damageAdjustment:stats.dmgAdj||0};
+  const str=permanentStr||(pc?strProf():{hitAdjustment:stats.hitAdj||0,damageAdjustment:stats.dmgAdj||0});
   const dex=pc?+window.ADNDEquipment.dexMissileBonus(+CUR.dex||10)||0:stats.missAdj||0;
   return window.ADNDWeaponBreakdown.calculate({w,str,dex,ranged,hurl,
-    boost:!!fxOn(actor,'str'),bless:!!fxOn(actor,'bless'),prayer:prayerAt(actor)?1:0,
+    boost:!permanentStr&&!!fxOn(actor,'str'),bless:!permanentStr&&!!fxOn(actor,'bless'),prayer:!permanentStr&&prayerAt(actor)?1:0,
     specHit:SPEC_HIT[w.spec||0],specDamage:SPEC_DMG[w.spec||0],
     penalty:nonProf(c,w),ancestry:ADNDChargen.ancestryHit(c||actor,w,target)});
 }
@@ -8394,8 +8394,13 @@ function prayerAt(o){if(!CB||!CB.zones||!o)return null;const p=o===ME0?ME():o;if
 function prayMod(o){return prayerAt(o)?(o.gid!=null?-1:1):0;}
 // strength (PG p. 213): +1d6, +1 more for fighters, paladins and rangers. Only fighters, paladins and rangers go past 18, and
 // then as 18/00 (Table 1.1.2a's 19); anyone else stops at 18. The raised score is a whole number.
-function strEff(t,str,pct,ftr){const loss=shadowLoss(t);str=Math.max(1,(+str||10)-loss);pct=loss?0:+pct||0;const e=fxOn(t,'str');if(!e||!e.n)return [str,pct];const v=Math.min(19,str)+e.n;
-  return ftr?(v>=19?[18,100]:[v,0]):[Math.min(18,v),0];}
+function strEff(t,str,pct,ftr,minute=nowAbs()){
+  const active=k=>fxHolder(t)?.fx?.find(e=>e.k===k&&GHCharacterSpells.enabled(e,minute));
+  const loss=(active('shadowDrain')?.expiries||[]).filter(end=>end>minute).length;
+  str=Math.max(1,(+str||10)-loss);pct=loss?0:+pct||0;
+  const e=active('str');if(!e||!e.n)return [str,pct];const v=Math.min(19,str)+e.n;
+  return ftr?(v>=19?[18,100]:[v,0]):[Math.min(18,v),0];
+}
 // invisibility (PG pp. 186, 210; 1.6.10.8): attacks on an invisible figure are −4 and never from behind, and it has +4 on all
 // saves; it ends when the figure attacks, or casts a spell that directly causes damage
 const DMG_SPELLS=new Set(['magic missile','burning hands','fireball','lightning bolt']);

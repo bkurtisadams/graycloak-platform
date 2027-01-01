@@ -110,13 +110,65 @@ function paths(map,s,unit,limit){
 }
 // Shared combat uses a snapshot of the readied weapon. Inventory receipts
 // remain private to the owner. Never accept a to-hit or damage roll in an order.
-function combatKit(w){
+// EF13. The owner projects only the supported modifiers and campaign deadlines.
+// The leader never reads private effect books or treats party-card text as rules.
+function projection(actor){
+ const sheet=fxHolder(actor),stats=actor.ch||actor.abil||sheet,at=nowAbs();
+ const fighter=actor===ME0?FTR.test(pcClass()):actor.kind==='soldier'||!!actor.classes?.some(k=>FTR.test(k));
+ const base=RULES.getStrengthCombatProfile(+stats.str||10,+stats.strPct||0);
+ const timed={},ends=new Set();
+ for(const e of sheet.fx||[]){
+  if(!GHCharacterSpells.enabled(e,at))continue;
+  const until=e.spellFx?e.spellFx.expiresAt:e.until*10;
+  if(!Number.isSafeInteger(until)||until<=at*10)continue;
+  if(['bless','shield','pfe'].includes(e.k))timed[e.k]=Math.max(timed[e.k]||0,until);
+  if(e.k==='str'||e.k==='shadowDrain'){
+   ends.add(until);
+   for(const end of e.expiries||[])if(end>at&&end*10<until)ends.add(end*10);
+  }
+ }
+ let t=at;
+ for(const end of [...ends].sort((a,b)=>a-b)){
+  const v=strEff(actor,stats.str,stats.strPct,fighter,t);
+  const sp=RULES.getStrengthCombatProfile(...v),hit=sp.hitAdjustment||0,raw=base.hitAdjustment||0;
+  (timed.str??=[]).push([end,hit-raw,(sp.damageAdjustment||0)-(base.damageAdjustment||0),Math.max(0,hit)-Math.max(0,raw)]);
+  t=end/10;
+ }
+ return {base,timed};
+}
+function readTimed(row){
+ const out={};
+ for(const k of ['bless','shield','pfe']){
+  const end=row?.[k];
+  if(Number.isSafeInteger(end)&&end>0)out[k]=end;
+ }
+ if(row?.str){
+  check(Array.isArray(row.str),'Invalid Strength intervals.');
+  let last=0;
+  out.str=row.str.map(v=>{
+   check(Array.isArray(v)&&v.length===4&&v.every(Number.isSafeInteger)&&v[0]>last&&v.slice(1).every(n=>Math.abs(n)<=30),'Invalid Strength interval.');
+   last=v[0];return v;
+  });
+ }
+ return out;
+}
+// Only committed combat rounds advance the expedition snapshot. Reading a
+// preview, changing leaders or reconnecting never restarts a duration.
+function combatTime(s){
+ const b=s.battle;
+ return ((s.modifierBase||0)+(s.rounds||0)-(b?.round>0?1:0))*10+(b?.round?b.seg||0:0);
+}
+function strengthAt(s,h,ranged=false){
+ if(ranged&&!h.kit?.shot?.hurled)return [0,0,0,0];
+ return h.timed?.str?.find(v=>v[0]>combatTime(s))||[0,0,0,0];
+}
+function combatKit(w,base){
  const D=pcWeaponDef(),r=w.ranged||w.hurledOnly,shot=r||w.thrown;
- const p=shot?attackProfile(ME0,w,null,null,true,!w.ranged):null;
- return {fighter:FTR.test(pcClass())?fLvl(FTR):0,rate:r?1:macRate(),parry:parryOf(ME0),set:hasReach(ME0),length:D?.length||0,
+ const p=shot?attackProfile(ME0,w,null,null,true,!w.ranged,base):null;
+ return {fighter:FTR.test(pcClass())?fLvl(FTR):0,rate:r?1:macRate(),parry:armed(w)?Math.max(0,base.hitAdjustment||0)+SPEC_HIT[w.spec||0]:0,set:hasReach(ME0),length:D?.length||0,
   heavy:/maximum|overloaded/i.test(loadInfo().cat),turn:turnLevelOf(CUR),cha:ADNDChargen.getChaReactionAdj(CUR.cha)||0,
   missile:dexProf().missileAdjustment||0,rangeOnly:!!r,
-  shot:shot?{name:w.name,hit:p.hit,bonus:p.damage,dmg:w.dmg,large:w.dmgL,
+  shot:shot?{hurled:!w.ranged,name:w.name,hit:p.hit,bonus:p.damage,dmg:w.dmg,large:w.dmgL,
    inc:w.ranged?rangeInc(w.range):w.thrown?.inc||10,rof:w.ranged?w.rof:w.thrown?.rof||1,
    ammo:w.ammo||'',count:w.ammo?ammoCount(w.ammo):throwCount(CUR,w.name),returns:!!w.throwPowers?.returning}:null};
 }
@@ -126,7 +178,7 @@ function readKit(k,bounded){
  return {fighter:clamp(k.fighter,0,30),rate:Math.max(1,clamp(k.rate*2,2,5)/2),
   parry:clamp(k.parry,0,15),set:!!k.set,length:clamp(k.length,0,30),heavy:!!k.heavy,
   turn:clamp(k.turn,0,30),cha:clamp(k.cha,-50,50),missile:clamp(k.missile,-5,5),rangeOnly:!!k.rangeOnly,
-  shot:r?{name:String(r.name).slice(0,64),hit:clamp(r.hit,-15,25),bonus:clamp(r.bonus,-15,30),
+  shot:r?{hurled:r.hurled===true,name:String(r.name).slice(0,64),hit:clamp(r.hit,-15,25),bonus:clamp(r.bonus,-15,30),
    inc:clamp(r.inc,1,500),rof:clamp(r.rof*2,1,10)/2,count:clamp(r.count,0,9999),returns:!!r.returns,
    ammo:['arrow','heavy_bolt','light_bolt','sling_bullet'].includes(r.ammo)?r.ammo:'',dmg:bounded(r.dmg),large:bounded(r.large||r.dmg)}:null};
 }
@@ -170,11 +222,11 @@ function eligibleCompany(){
 }
 function companionsForJoin(bench){
  return eligibleCompany().filter(m=>!bench?.has(String(m.id))).map(m=>{
-  const a=aStat(m),w=a.melee,r=a.ranged;
+  const a=aStat(m),w=a.melee,r=a.ranged,{base,timed}=projection(m);
   const melee=m.melee||R9.SOLDIERS[m.type]?.melee;
   const speed=melee?eqWeapon(melee.id)?.speedFactor:ADNDEquipment.findWeapon?.(w.name)?.speedFactor;
   return {key:String(m.id),name:m.name,kind:m.kind,hp:aHp(m),max:aMax(m),ac:a.ac,move:a.move,th:a.thac0,
-   speed:speed??null,hit:a.hitAdj+(w.magic||0),bonus:a.dmgAdj+(w.magic||0),weapon:w.name,dmg:w.dmg,large:w.dmgL,save:a.save,
+   timed,speed:speed??null,hit:(base.hitAdjustment||0)+(w.magic||0),bonus:(base.damageAdjustment||0)+(w.magic||0),weapon:w.name,dmg:w.dmg,large:w.dmgL,save:a.save,
    order:m.order==='guard'?'guard':m.order==='melee'?'attack':m.order==='shoot'&&r?'shoot':'follow',
    shot:r?{name:r.name,dmg:r.dmg,large:r.dmgL,hit:a.missAdj+(r.magic||0),bonus:r.magic||0,
     inc:rangeInc(r.range),rof:r.rof||1,ammo:r.ammo||'stock',count:aAmmo(m)}:null};
@@ -189,7 +241,7 @@ function enlistCompany(s,map,h,rows,bounded){
   const max=clamp(r.max,1,999),kit=readKit({shot:r.shot},bounded);
   if(kit.shot)kit.shot.ammo='stock';
   check(r.hp>0&&r.hp<=max,'Only healthy companions can join.');
-  const a={id:'ret:'+JSON.stringify([h.id,r.key]),owner:h.id,key:r.key,active:true,...pos(at),
+  const a={id:'ret:'+JSON.stringify([h.id,r.key]),owner:h.id,key:r.key,timed:readTimed(r.timed),active:true,...pos(at),
    name:String(r.name||'Companion').slice(0,48),kind:r.kind==='henchman'?'henchman':'soldier',
    hp:clamp(r.hp,1,max),max,ac:clamp(r.ac,-20,10),th:clamp(r.th,1,25),move:clamp(r.move,5,240),saveSpell:clamp(r.save||15,1,25),
    speed:Number.isFinite(r.speed)?clamp(r.speed,0,30):null,hit:clamp(r.hit,-12,20),bonus:clamp(r.bonus,-12,30),weapon:String(r.weapon||'Fists').slice(0,48),
@@ -338,7 +390,7 @@ function available(s,lines,h,key){
   case 'charge':return !near&&martial(s,h)&&!k.heavy&&!(h.chargeUntil>s.rounds);
   case 'move':case 'close':return !near;
   case 'flee':return near>0;
-  case 'parry':return martial(s,h)&&k.parry>0;
+  case 'parry':return martial(s,h)&&parryValue(s,h)>0;
   case 'set':return martial(s,h)&&k.set;
   case 'heroic':return martial(s,h)&&k.fighter>=2&&heroicTargets(s,lines,h).length>0;
   case 'shoot':return !!k.shot?.count&&!near&&!(h.reloadUntil>s.rounds)&&group(s).some(f=>!missileReason(s,lines,h,f));
@@ -540,8 +592,9 @@ function thrownEnd(h,win){
 const utility={equip:'Switch weapon',drink:'Drink potion',bind:'Bind wounds',light:'Toggle light',frost:'Frost Brand',door:'Use door'};
 Object.assign(actions,utility);
 function profile(bench){
- const base=singleProfile(),idx=wieldIdx(),old=CUR.wieldIdx;
+ const projected=projection(ME0),base=singleProfile(projected.base),idx=wieldIdx(),old=CUR.wieldIdx;
  const rows=CUR.items||[],list=weaponList(),c={...CUR,hpCurrent:1,hpMax:2};
+ base.timed=projected.timed;
  base.pick=root.Moathouse?Moathouse.skill(CUR):0;
  base.company=companionsForJoin(bench);
  base.stealth=awareness.profile(CUR);
@@ -565,9 +618,9 @@ function profile(bench){
     continue;
    }
    CUR.wieldIdx=i;
-   const w=curWeapon(),p=i===idx?base:singleProfile(),k=p.kit,r=k.shot;
+   const w=curWeapon(),p=i===idx?base:singleProfile(projected.base),k=p.kit,r=k.shot;
    const entry=[i,w.name,p.ac,p.speed,p.hit,p.bonus,p.dmg,p.large,k.rate,k.parry,k.set,k.length,k.rangeOnly,w.twoHand,!!frostWielder(ME0),
-     r?[r.hit,r.bonus,r.inc,r.rof,r.ammo,r.count,r.returns]:null];
+     r?[r.hit,r.bonus,r.inc,r.rof,r.ammo,r.count,r.returns,!!r.hurled]:null];
    base.arms.push(entry);
    if(new TextEncoder().encode(JSON.stringify(base)).length>5800&&base.arms.length>1){base.arms.pop();base.truncated=true;break}
   }
@@ -577,7 +630,7 @@ function profile(bench){
 function supplies(h,p,old,bounded){
  if(!h.kit||!Array.isArray(p.arms)||!p.arms.length)return;
  h.arms=p.arms.map(([index,name,ac,speed,hit,bonus,dmg,large,rate,parry,set,length,rangeOnly,two,frost,r])=>{
-  const shot=r?{name,hit:r[0],bonus:r[1],inc:r[2],rof:r[3],ammo:r[4],count:r[5],returns:r[6],dmg,large}:null;
+  const shot=r?{name,hit:r[0],bonus:r[1],inc:r[2],rof:r[3],ammo:r[4],count:r[5],returns:r[6],hurled:r[7],dmg,large}:null;
   const k=readKit({...h.kit,rate,parry,set,length,rangeOnly,shot},bounded);
   return {index:clamp(index,0,9999),name:String(name).slice(0,64),ac:clamp(ac,-20,10),speed:speed==null?null:clamp(speed,0,30),
    hit:clamp(hit,-12,20),bonus:clamp(bonus,-12,30),dmg:bounded(dmg),large:bounded(large),two:!!two,frost:!!frost,kit:k};
@@ -684,10 +737,10 @@ function drinkReceipt(c,h,old){
  }
 }
 
-function singleProfile(){
- const w=curWeapon(),p=attackProfile(ME0,w,null,null);
- const fists=attackProfile(ME0,{name:'Fists',ranged:false,magic:0},null,null);
- return {kit:combatKit(w),speed:sfOf(ME0),reaction:dexProf().reactionAdjustment||0,scout:famWithYou()&&famIs('brownie'),
+function singleProfile(base){
+ const w=curWeapon(),p=attackProfile(ME0,w,null,null,w.ranged,w.hurl,base);
+ const fists=attackProfile(ME0,{name:'Fists',ranged:false,magic:0},null,null,false,false,base);
+ return {kit:combatKit(w,base),speed:sfOf(ME0),reaction:dexProf().reactionAdjustment||0,scout:famWithYou()&&famIs('brownie'),
   lightfoot:['elf','halfling'].includes(ADNDChargen.ancestry(CUR))&&/^(?:$|none|unarmoured|unarmored|padded|leather|studded leather)(?:\b|$)/i.test(String(CUR.armorWorn||'').trim()),
   ...spellDefence(CUR),name:CUR.characterName,hp:+curHp(),max:+CUR.hpMax,ac:pcAC({}),th:classThac0(),
   move:moveRate(),fistHit:fists.hit,fistDmg:fists.damage,hit:p.hit,bonus:p.damage,weapon:w.name,dmg:w.dmg,large:w.dmgL,ranged:w.ranged,
@@ -718,6 +771,9 @@ function enlist(s,id,p,map,uid){
   h.slots[key]??={cls:['cleric','druid'].includes(e.cls)?e.cls:'magic-user',n:0,level:clamp(e.level,1,20)};
   h.slots[key].n+=clamp(e.count,1,20);
  }
+ const minute=typeof nowAbs==='function'?nowAbs():root.GHTime?.startAbs||0;
+ s.modifierBase=Math.max(s.modifierBase||0,minute-(s.rounds||0));
+ h.timed=readTimed(p.timed);
  supplies(h,p,old,bounded);
  h.sneak=false;
  h.stealth={quiet:clamp(p.stealth?.quiet??45,0,95),hide:clamp(p.stealth?.hide,0,95),metal:p.stealth?.metal===true};
@@ -736,8 +792,28 @@ function create(map,enc,start){
  return s;
 }
 // Effects belong to this encounter. Expiry is exclusive, including the casting round.
-const effects=(s,t)=>(s.battle?.effects||[]).filter(e=>e.id===t.id);
-const has=(s,t,k)=>effects(s,t).some(e=>e.key===k);
+// Surprise ends at the start of round one. Count only the actual
+// opening segments, as the spell scheduler does in tick().
+function effectSegment(b){
+ return opening(b)?10-b.ambush.max+b.seg:b.seg||0;
+}
+function liveRow(b,e){
+ return (e.until>b.round||e.until===b.round&&(e.seg||0)>(b.seg||0))&&
+  (!e.effect||e.effect.status==='active'&&e.effect.expiresAt>(b.effectBase+b.round)*10+effectSegment(b));
+}
+const effects=(s,t)=>(s.battle?.effects||[]).filter(e=>e.id===t.id&&liveRow(s.battle,e));
+const imported={'protection from evil':'pfe',bless:'bless',shield:'shield'};
+const has=(s,t,k)=>effects(s,t).some(e=>e.key===k)||
+ !!(own(imported,k)&&t.timed?.[imported[k]]>combatTime(s));
+function applyShared(s,p,key,source,duration){
+ const b=s.battle,until=b.round+duration,seg=effectSegment(b);
+ const list=b.effects??=[],prev=list.find(e=>e.id===p.id&&e.key===key);
+ if(prev&&liveRow(b,prev)&&(prev.until>until||prev.until===until&&(prev.seg||0)>=seg))return prev;
+ const row={id:p.id,name:p.name,key,until,seg};
+ root.GHPartyEffects?.cast(s,row,source);
+ if(prev)list[list.indexOf(prev)]=row;else list.push(row);
+ return row;
+}
 const helplessFoe=(s,t)=>has(s,t,'sleep')||has(s,t,'hold person');
 const spellKey=k=>k.split('/')[0];
 function slotKey(k,cls){
@@ -746,7 +822,7 @@ function slotKey(k,cls){
 function expire(s){
  const b=s.battle;
  b.effects=(b.effects||[]).filter(e=>{
-  if(e.until>b.round||e.until===b.round&&e.seg>b.seg)return true;
+  if(liveRow(b,e))return true;
   note(s,e.name+' · '+e.key+' ends');return false;
  });
 }
@@ -816,10 +892,7 @@ function enchant(s,lines,h,o,resolved){
    note(s,p.name+' · save d20 '+roll+' ('+(mod>0?'+':'')+mod+') vs '+need+(saved?' · saved':' · failed'));
    if(saved)continue;
   }
-  b.effects??=[];
-  let e=effects(s,p).find(x=>x.key===k);
-  if(!e){e={id:p.id,name:p.name,key:k,until:0};b.effects.push(e)}
-  if(e.until<=b.round+plan.duration){e.until=b.round+plan.duration;e.seg=b.seg||0;root.GHPartyEffects?.cast(s,e,h.id)}
+  const e=applyShared(s,p,k,h.id,plan.duration);
   note(s,p.name+' · '+k+' · '+(e.until-b.round)+' rounds');
  }
 }
@@ -834,13 +907,18 @@ function impact(s,t,n){
  (s.impacts??=[]).push({seq:s.impactSeq,floor:s.floor,...pos(t),party:s.heroes.includes(t)||company(s).includes(t),n});
  if(s.impacts.length>32)s.impacts.shift();
 }
+function parryValue(s,h){
+ const armed=!h.kit?.rangeOnly&&!['Fists','Open hand'].includes(h.weapon);
+ return Math.max(0,(h.kit?.parry||0)+(armed?strengthAt(s,h)[3]:0));
+}
 function strikeTarget(s,a,b,th,hit,what,ranged){
  let ac=b.ac;
  if(has(s,b,'shield'))ac=Math.min(ac,(ranged?(/axe|javelin|spear|rock|dart|knife/i.test(what)?2:3):4)+(b.dex||0));
+ hit+=strengthAt(s,a,ranged)[1];
  if(has(s,a,'bless'))hit++;
  if(has(s,b,'protection from evil')&&a.type&&evil({M:ADNDMonsters.get(a.type)}))hit-=2;
  const defence=planOf(s,b);
- if(!ranged&&defence?.key==='parry')hit-=b.kit.parry;
+ if(!ranged&&defence?.key==='parry')hit-=parryValue(s,b);
  if(defence?.charging||s.battle?.rushing?.includes(b.id))ac+=b.dex<0?-b.dex:1;
  return {gate:campaignTarget(th,ac-(b.guard?2:0)),hit};
 }
@@ -848,7 +926,7 @@ function strike(s,a,b,th,modifier,dmg,bonus,what,ranged=false,multiple=1){
  const {gate,hit}=strikeTarget(s,a,b,th,modifier,what,ranged);
  const roll=dice(20),ok=attackHits(gate,roll,roll+hit);
  const mighty=a.kit?.fighter>=8&&!ranged?Math.max(0,hit-gate.need):0;
- const damage=ok?multiple*Math.max(1,ADNDMonsters.rollDice(dmg)+bonus+mighty):0;
+ const damage=ok?multiple*Math.max(1,ADNDMonsters.rollDice(dmg)+bonus+strengthAt(s,a,ranged)[2]+mighty):0;
  impact(s,b,damage);
  b.hp=Math.max(0,b.hp-damage);
  if(damage&&what==='bite'&&a.type&&ADNDMonsters.get(a.type)?.disease&&dice(100)<=ADNDMonsters.get(a.type).disease){
@@ -900,6 +978,7 @@ function beginBattle(s,map,enc,f,initiator){
  const g=enc.groups.find(x=>x.id===f.group);
  const ambusher=initiator&&awareness.concealed(f,initiator);
  s.battle={group:f.group,round:0};
+ if(s.modifierBase>0)s.battle.effectBase=s.modifierBase+s.rounds-1;
  if(ambusher)s.battle.concealed=true;
  if(initiator)s.battle.prepared=true;
  if(awareness.state(f)!=='Unaware')s.battle.wary=true;
@@ -991,9 +1070,7 @@ function resolveCasts(s,map,due){
   }
   const label=f.name+' casts '+spellTitle(k)+' → '+t.name;
   const apply=(p,n)=>{
-   b.effects=b.effects.filter(e=>e.id!==p.id||e.key!==k);
-   b.effects.push({key:k,id:p.id,name:p.name,until:b.round+(due?0:1)+n,seg:b.seg||0});
-   root.GHPartyEffects?.cast(s,b.effects.at(-1),f.id);
+   applyShared(s,p,k,f.id,n+(due?0:1));
    note(s,p.name+' · '+spellTitle(k)+' · '+n+' rounds');
   };
   if(k==='hold person'){
@@ -1172,6 +1249,7 @@ function startOpeningSpell(b,c){
 function nextOpening(s,map){
  const b=s.battle;
  while(++b.seg<=b.ambush.max){
+  expire(s);
   b.phase='act';b.moved=false;
   b.partyCasts=b.partyCasts.filter(c=>!c.done&&!c.broken);
   b.casts=b.casts.filter(c=>!c.done&&!c.broken);
@@ -1520,7 +1598,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
     for(const f of near){
      if(!h.hp)break;
      note(s,f.name+' strikes at a fleeing opponent (+4).');
-     monsterMelee(s,f,h,ADNDMonsters.get(f.type),4-h.kit.parry);
+     monsterMelee(s,f,h,ADNDMonsters.get(f.type),4-parryValue(s,h));
     }
    }
    if(h.hp)Object.assign(h,path.at(-1));
@@ -1592,7 +1670,7 @@ function reduceOrder(s,map,enc,id,uid,o,leader){
   else if(!threatened(s,lines,h)){
    impact(s,f,f.hp);f.hp=0;note(s,h.name+' finishes helpless '+f.name+'.');
   }else{
-   const blow=Math.max(1,maxDice(damage)+h.bonus),hits=f.hp>blow?2:1;
+   const blow=Math.max(1,maxDice(damage)+h.bonus+strengthAt(s,h)[2]),hits=f.hp>blow?2:1;
    impact(s,f,hits*blow);f.hp=Math.max(0,f.hp-hits*blow);
    note(s,h.name+' strikes helpless '+f.name+' · '+hits+' × '+blow+' damage'+(!f.hp?' · down':''));
   }
@@ -1709,6 +1787,8 @@ async function processOrder(c,ref){
    try{
     // Orders can arrive before the first listener callback on a reconnect.
     const pinned=edition(c,s);
+    if(!s.battle&&Number.isSafeInteger(p.clock?.abs))
+     s.modifierBase=Math.max(s.modifierBase||0,p.clock.abs-s.rounds);
     act(s,pinned.map,pinned.enc,ref.id,o.uid,JSON.parse(o.payload),p.leader);
     s.reply={id:ref.id,token:o.token};
    }catch(e){
@@ -1964,7 +2044,17 @@ function render(c){
  const reason=(t,k)=>targetReason(lines,b,h,t,k);
  const spellName=k=>k.replace('/',' · ').replace(/\b[a-z]/g,l=>l.toUpperCase());
  const dist=t=>Math.round(distance(h,t)*5)+' ft';
- const badges=p=>effects(s,p).map(e=>' · '+spellName(e.key)+' ('+(e.until-b.round)+'r)').join('');
+ const badges=p=>{
+  const rows=effects(s,p),names=new Map();
+  for(const e of rows)names.set(e.key,(e.until-b.round)*10+(e.seg||0)-effectSegment(b));
+  for(const [key,id] of Object.entries(imported)){
+   const remaining=p.timed?.[id]-combatTime(s);
+   if(remaining>0)names.set(key,Math.max(names.get(key)||0,remaining));
+  }
+  const change=strengthAt(s,p);
+  if(change[0])names.set('strength',change[0]-combatTime(s));
+  return [...names].map(([k,n])=>' · '+spellName(k)+' ('+Math.floor(n/10)+'r'+(n%10?' '+n%10+'s':'')+')').join('');
+ };
  const token=(p,kind,label)=>'<button type="button" class="d2token '+kind+(p===target?' selected':'')+(p===turn?' turn':'')+'" data-d2="'+kind+'" data-id="'+ESC(p.id)+'" style="left:'+100*p.x/c.map.cols+'%;top:'+100*p.y/c.map.rows+'%" title="'+ESC(p.name+(p.hp==null?'':' · '+p.hp+' HP'+badges(p)))+'">'+ESC(label)+'</button>';
  const focus=normal?target:seen.find(f=>f.id===plan?.target)||target;
  const guide=active&&b&&mine&&!lock&&!step;
@@ -2097,7 +2187,7 @@ function render(c){
      charge:'Up to twice normal movement. +2 to hit, reduced defense. Once per 10 rounds.',
      close:'Approach the selected enemy without attacking.',move:'Click a destination on your turn.',
      flee:'Choose a destination. Each adjacent foe gets a free attack at +4.',
-     parry:'Reduce melee attacks against you by '+h.kit.parry+' for this round.',
+     parry:'Reduce melee attacks against you by '+parryValue(s,h)+' for this round.',
      set:'Strike first for double damage if charged.',heroic:'Segment 1 · one blow per eligible enemy, up to '+h.kit.fighter+'.',
      shoot:r?r.name+' · '+r.count+' available · '+r.inc+' ft increments. Allies in melee may be hit.':'',
      turn:'Attempt to turn visible undead once per encounter.',talk:'One reaction roll for safe passage. No rewards for enemies who leave.',

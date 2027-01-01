@@ -12,11 +12,13 @@ globalThis.GHPartyEffects=(()=>{
     requireValid(natural(r)&&natural(seg)&&seg<=10);
     return E.tick(b.effectBase+r)+seg;
   };
+  // Opening segments end at round one, segment zero.
+  const current=b=>at(b,b.round,b.round===0&&b.ambush?10-b.ambush.max+b.seg:b.seg);
   function cast(s,row,sourceId,legacyId){
     const b=s.battle;
     requireValid(spells.has(row.key));
     b.effectBase??=Math.max(0,(typeof nowAbs==='function'?nowAbs():globalThis.GHTime?.startAbs||0)-b.round);
-    const start=at(b,b.round,b.seg);
+    const start=current(b);
     row.effect=E.instance(row.id,{type:type(row.key),sourceId,
       duration:at(b,row.until,row.seg)-start,data:{migrated:!!legacyId}},start);
     if(legacyId)row.effect.id=legacyId;
@@ -47,7 +49,7 @@ globalThis.GHPartyEffects=(()=>{
         (row.until>b.round||row.until===b.round&&row.seg>b.seg));
       records.push(e);
     }
-    E.validate('battle',JSON.stringify({version:1,owner:'battle',through:at(b,b.round,b.seg),records}));
+    E.validate('battle',JSON.stringify({version:1,owner:'battle',through:current(b),records}));
   }
 
   // Only fixed public labels. No names supplied by players, GM notes, item
