@@ -2471,23 +2471,27 @@ function fxHolder(t) {
 }
 function fxOn(t, k) {
   const h = fxHolder(t);
-  if (!h || !h.fx) return null;
+  if (!h?.fx) return null;
   const n = nowAbs();
-  return h.fx.find((e) => e.k === k && !e.off && (e.lightFx ? e.lightFx.status === "active" && e.lightFx.expiresAt > n * 10 : e.until > n)) || null;
+  return h.fx.find((e) => e.k === k && GHCharacterSpells.enabled(e, n)) || null;
+}
+function fxActorId(t) {
+  return String(t === ME0 ? CUR._id : fxHolder(t)?._id || t.id);
 }
 function addFx(t, k, mins, src, x) {
   const h = fxHolder(t), n = nowAbs();
-  h.fx = (h.fx || []).filter((e) => e.k !== k && e.until > n);
-  h.fx.push(Object.assign({ k, until: n + Math.max(1, mins), src: src || "" }, x || {}));
-  fxSave(t);
+  h.fx = (h.fx || []).filter((e) => e.k !== k && GHCharacterSpells.live(e, n));
+  h.fx.push(Object.assign({ k, until: x?.open && k === "invis" ? null : n + Math.max(1, mins), src: src || "" }, x || {}));
+  fxSave(t, "recast");
 }
-function syncLightSpell(t) {
+function syncActorSpells(t, reason) {
   const h = fxHolder(t), owner = String(t === ME0 || !t.personalPC ? CUR._id : h._id);
-  const target = String(h._id || t.id || owner);
-  GHLighting.magic(h, owner, target, nowAbs());
+  const target = fxActorId(t), n = nowAbs();
+  GHLighting.magic(h, owner, target, n);
+  GHCharacterSpells.sync(h, owner, target, n, reason);
 }
-function fxSave(t) {
-  syncLightSpell(t);
+function fxSave(t, reason) {
+  syncActorSpells(t, reason);
   if (t === ME0) saveChar(CUR);
   else saveRet();
 }
@@ -2512,9 +2516,9 @@ function fxLeft(m) {
 function effectsOf(t) {
   const h = fxHolder(t), n = nowAbs(), me = t === ME0, R = [];
   if (!h) return R;
-  (h.fx || []).filter((e) => e.until > n).forEach((e) => {
-    const D = FX_DEF[e.k] || [cap(String(e.k)), ""];
-    R.push({ grp: e.off ? "off" : "temp", id: "fx:" + e.k, k: e.k, name: D[0], does: typeof D[1] === "function" ? D[1](e) : D[1], src: e.src || "\u2014", dur: e.open ? "until broken" : fxLeft(e.until - n), mins: Math.ceil(e.until - n), rec: true, on: !e.off });
+  (h.fx || []).filter((e) => GHCharacterSpells.live(e, n)).forEach((e) => {
+    const left2 = GHCharacterSpells.remaining(e, n), D = FX_DEF[e.k] || [cap(String(e.k)), ""];
+    R.push({ grp: e.off ? "off" : "temp", id: "fx:" + e.k, k: e.k, name: D[0], does: typeof D[1] === "function" ? D[1](e) : D[1], src: e.src || "\u2014", dur: e.open ? "until broken" : fxLeft(left2), mins: left2 ?? 1, instanceId: e.spellFx?.id || e.lightFx?.id, rec: true, on: !e.off });
   });
   {
     const z = prayerAt(t);
@@ -2552,7 +2556,7 @@ function effectsCount(t) {
 }
 function fxRec(t, k) {
   const h = fxHolder(t);
-  return h && (h.fx || []).find((e) => e.k === k) || null;
+  return h && (h.fx || []).find((e) => e.k === k && GHCharacterSpells.live(e, nowAbs())) || null;
 }
 function fxToggle(t, k) {
   const e = fxRec(t, k);
@@ -2563,11 +2567,11 @@ function fxToggle(t, k) {
   hud();
   draw();
 }
-function fxDrop(t, k) {
+function fxDrop(t, k, reason) {
   const h = fxHolder(t);
   if (!h || !h.fx) return;
   h.fx = h.fx.filter((e) => e.k !== k);
-  fxSave(t);
+  fxSave(t, reason);
   visCache = null;
   hud();
   draw();
@@ -2575,7 +2579,7 @@ function fxDrop(t, k) {
 function fxSetMins(t, k, m) {
   const e = fxRec(t, k);
   if (!e) return;
-  e.until = nowAbs() + Math.max(1, Math.round(+m || 1));
+  GHCharacterSpells.setMinutes(e, nowAbs(), +m || 1);
   fxSave(t);
   hud();
   draw();
@@ -2855,7 +2859,7 @@ var SPELL_REF = {
   "magic-user|dispel magic": ["3 seg", "120 ft", "30 ft cube", "none", "instantaneous", "V, S", "Your spells there end; others\u2019 on d100: 50% \xB1 by level. Casting there is cut off.", 215],
   "*|lightning bolt": ["3 seg", "40 ft + 10/level", "5\xD780 ft or 10\xD740 ft", "half", "instantaneous", "V, S, M", "1d6 damage a level along the line away from you; rebounds from a wall. Catches your own side.", 218]
 };
-var FX_SPELL = { bless: "bless", pfe: "protection from evil", shield: "shield", light: "light", rfire: "resist fire" };
+var FX_SPELL = { invis: "invisibility", mirror: "mirror image", str: "strength", haste: "haste", bless: "bless", pfe: "protection from evil", shield: "shield", light: "light", rfire: "resist fire" };
 function spellRefByKey(cls, k) {
   const r = SPELL_REF[cls + "|" + k] || SPELL_REF["*|" + k] || Object.keys(SPELL_REF).filter((x) => x.split("|")[1] === k).map((x) => SPELL_REF[x])[0];
   return r ? { t: r[0], r: r[1], tg: r[2], sv: r[3], d: r[4], c: r[5], does: r[6], pg: r[7], osric: true } : null;
@@ -2881,7 +2885,7 @@ function inTouch(w, t) {
 function strCast(w, I, t) {
   if (t && t !== ME0 && (t.kind === "mount" || t.M && t.M.size === "L")) return { ok: false, why: "Strength works only on a person of man size or smaller." };
   const ftr = t === ME0 ? FTR.test(pcClass()) : t.kind === "henchman" ? (t.classes || []).some((k) => FTR.test(k)) : t.kind === "soldier", n = d(6) + (ftr ? 1 : 0);
-  addFx(t, "str", I.L * 60, fxSrc(w), { n, lvl: I.L });
+  addFx(t, "str", I.L * 60, fxSrc(w), { casterId: fxActorId(w), n, lvl: I.L });
   visCache = null;
   return { ok: true, n };
 }
@@ -2914,25 +2918,25 @@ function castOutside(w, I, t) {
     }
     castSay(nm + " cast " + k + " on " + (t === w ? w === ME0 ? "yourself" : w.sex === "female" ? "herself" : "himself" : t === ME0 ? "you" : ESC(aFirst(t))) + ": +" + (now - was) + " hit points (" + was + " \u2192 " + now + ").");
   } else if (k === "protection from evil") {
-    addFx(t, "pfe", I.dur, fxSrc(w), { lvl: I.L });
+    addFx(t, "pfe", I.dur, fxSrc(w), { casterId: fxActorId(w), lvl: I.L });
     castSay(nm + " cast protection from evil on " + (t === ME0 ? "you" : ESC(aFirst(t))) + " (" + I.dur + " minutes).");
   } else if (k === "shield") {
-    addFx(w, "shield", I.dur, fxSrc(w), { lvl: I.L });
+    addFx(w, "shield", I.dur, fxSrc(w), { casterId: fxActorId(w), lvl: I.L });
     castSay(nm + " cast shield (" + I.dur + " minutes).");
   } else if (k === "resist fire") {
-    addFx(t, "rfire", I.dur, fxSrc(w), { lvl: I.L });
+    addFx(t, "rfire", I.dur, fxSrc(w), { casterId: fxActorId(w), lvl: I.L });
     castSay(nm + " cast resist fire on " + (t === ME0 ? "you" : ESC(aFirst(t))) + " (" + I.dur + " minutes).");
   } else if (k === "light") {
-    addFx(w, "light", I.dur, fxSrc(w), { lvl: I.L });
+    addFx(w, "light", I.dur, fxSrc(w), { casterId: fxActorId(w), lvl: I.L });
     visCache = null;
     castSay(nm + " cast light (" + I.dur + " minutes).");
   } else if (k === "invisibility") {
-    addFx(t, "invis", 525600, fxSrc(w), { lvl: I.L, open: true });
+    addFx(t, "invis", null, fxSrc(w), { casterId: fxActorId(w), lvl: I.L, open: true });
     visCache = null;
     castSay(nm + " cast invisibility on " + (t === w ? w === ME0 ? "yourself" : w.sex === "female" ? "herself" : "himself" : t === ME0 ? "you" : ESC(aFirst(t))) + " \u2014 until " + (t === ME0 ? "you strike" : "striking") + ".");
   } else if (k === "mirror image") {
     const n = I.cls === "illusionist" ? d(4) + 1 : d(4), dur = I.cls === "illusionist" ? 3 * I.L : 2 * I.L;
-    addFx(w, "mirror", dur, fxSrc(w), { lvl: I.L, n });
+    addFx(w, "mirror", dur, fxSrc(w), { casterId: fxActorId(w), lvl: I.L, n });
     castSay(nm + " cast mirror image: " + n + " image" + (n > 1 ? "s" : "") + " (" + dur + " minutes).");
   } else if (k === "strength") {
     const r = strCast(w, I, t);
@@ -6091,6 +6095,13 @@ var api = {
     loadLoot();
     if (ret) RET = ret;
     else loadRet();
+    if(CUR.fx?.some(GHCharacterSpells.tracked))
+      GHCharacterSpells.sync(CUR,String(CUR._id),String(CUR._id),nowAbs(),'restore');
+    for(const m of RET.members||[]){
+      const h=fxHolder(m);
+      if(h?.fx?.some(GHCharacterSpells.tracked))
+        GHCharacterSpells.sync(h,String(CUR._id),fxActorId(m),nowAbs(),'restore');
+    }
     GEAR.who = member || "";
     RULES = window.GraycloakOSRIC3 || RULES;
     const needsRules = !RULES;

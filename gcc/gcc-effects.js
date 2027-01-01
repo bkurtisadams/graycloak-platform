@@ -172,7 +172,7 @@ globalThis.GHEffects=(()=>{
   }
   // Publish item/actor records only after their owning inventory has saved.
   // Catch-up may include entire intervals which began and ended between saves.
-  function reconcile(owner,scope,records,minute){
+  function reconcile(owner,scope,records,minute,reason='source ended'){
     writable();
     const row=load(owner),b=row.book,at=tick(minute),events=[];
     const before=JSON.stringify(b.records),seen=new Set();
@@ -189,6 +189,8 @@ globalThis.GHEffects=(()=>{
       }else if(old&&old.status!==e.status){
         events.push({owner,kind:e.status==='active'?'resume':'suppress',at,effect:e});
       }
+      if(old&&old.status===e.status&&JSON.stringify(old)!==JSON.stringify(e))
+        events.push({owner,kind:'update',at,effect:e});
       if(old)Object.assign(old,e);
       else b.records.push(e);
     }
@@ -196,7 +198,7 @@ globalThis.GHEffects=(()=>{
       if(e.data.scope!==scope||!active(e)||seen.has(e.id)||e.startedAt>at)continue;
       const expired=e.expiresAt!==null&&e.expiresAt<=at;
       Object.assign(e,{status:expired?'expired':'removed',endedAt:expired?e.expiresAt:at,
-        endReason:expired?'expired':'source ended'});
+        endReason:expired?'expired':text(reason)});
       events.push({owner,kind:expired?'expired':'remove',at:e.endedAt,effect:e});
     }
     if(before===JSON.stringify(b.records))return;

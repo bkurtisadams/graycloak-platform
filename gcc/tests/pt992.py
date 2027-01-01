@@ -1,4 +1,4 @@
-"""EF3 and PT9.9.2 illumination and wilderness light consumption. Run with the PT9.1 emulator setup."""
+"""EF4, EF3 and PT9.9.2 illumination and wilderness light consumption. Run with the PT9.1 emulator setup."""
 import os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -121,6 +121,16 @@ with sync_playwright() as pw:
     page.wait_for_url('**/adnd-game.html*')
     wait("typeof CUR!=='undefined'&&SC==='dungeon'&&!!S&&ADNDWhere.get('b')?.site")
     clocks('Dungeon',at)
+    # EF4. Exercise the normal resolution path with controlled durations,
+    # keeping the party and existing equipment/settlement assertions intact.
+    ward=ev("""()=>{
+      castOutside(ME0,{name:'Resist Fire',L:5,dur:60},party()[0]);
+      castOutside(party()[0],{name:'Invisibility',L:5},party()[1]);
+      return GHEffects.list('a',{type:'spell_resist_fire'})[0];
+    }""")
+    assert ward['sourceId']=='b' and ward['targetId']=='a' and ward['expiresAt']==10*(at+60)
+    hidden=ev("GHEffects.list('c',{type:'spell_invisibility'})[0]")
+    assert hidden['sourceId']=='a' and hidden['expiresAt'] is None
     # EF3. Start at 6:45 PM, extinguish, then reuse the partial torch.
     page.keyboard.press('5')
     first=ev("GHEffects.list('b',{type:'torch_light'})[0]")
@@ -137,6 +147,8 @@ with sync_playwright() as pw:
     assert ev("GHEffects.list('b').map(e=>e.id)")==ids
     assert ev("litRow(CUR).st.burn===43&&spellLights().length===1")
     ev("()=>{fxToggle(ME0,'light');if(spellLights().length)throw Error('suppression');fxToggle(ME0,'light')}")
+    assert ev("fxOn(party()[0],'rfire').spellFx.id")==ward['id']
+    assert ev("fxOn(party()[1],'invis').spellFx.id")==hidden['id']
     print('PASS EF3 torch reuse, spell suppression and dungeon reload')
     clocks('Exploration',at+17)
     if not ev('!!surfaceHere()'):
@@ -191,6 +203,8 @@ with sync_playwright() as pw:
     print(messages)
     assert len(messages)==3 and '7:41 PM' in messages[0] and '7:45 PM' in messages[1] and '7:59 PM' in messages[2]
     assert ev("GHEffects.list('b',{history:true,type:'torch_light'}).at(-1).endedAt")==(at+60)*10
+    assert ev("GHEffects.list('a',{history:true,type:'spell_resist_fire'})[0].endedAt")==ward['expiresAt']
+    assert ev("GHEffects.list('c',{type:'spell_invisibility'})[0].id")==hidden['id']
     after=ev(lights)
     print('After travel',after)
     assert after==[['Alda',2,None,60,2],['Bran',1,None,None,0],['Cal',2,None,0,0],['Dena',2,None,99,0],['Reserve',2,None,None,0]]
@@ -222,6 +236,9 @@ with sync_playwright() as pw:
     page.reload(wait_until='commit')
     wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3&&!!S")
     assert ev(state)==settled and ev(lights)[0]==['Alda',2,None,60,0]
+    assert ev("!fxOn(party()[0],'rfire')&&!!fxOn(party()[1],'invis')")
+    assert ev("fxOn(party()[1],'invis').spellFx.id")==hidden['id']
+    print('PASS EF4 caster, target, spell expiry, conditional duration, party saves, travel, camp and reload')
     assert not errors,errors
     print('PASS Hommlet and reload, no relighting or duplicate settlement')
     browser.close()

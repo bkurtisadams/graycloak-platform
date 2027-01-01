@@ -592,8 +592,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef2"></script>
-<script src="gcc-effects.js?v=ef3"></script>
+<script src="gcc-effects.js?v=ef4"></script>
 <script src="gcc-lighting.js?v=ef3"></script>
+<script src="gcc-character-spells.js?v=ef4"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=ef2"></script>
@@ -7766,7 +7767,7 @@ async function enterWorld(id){
       GHLighting.burn(h,nowAbs(),nowAbs(),[],[]);
       GHLighting.publish(h,nowAbs());
     }
-    if(h.fx?.some(e=>e.k==='light'))syncLightSpell(w);
+    if(h.fx)syncActorSpells(w,'restore');
     if(before!==JSON.stringify([h.fx,h.items])){if(w===ME0)saveChar(h);else saveRet()}
   }
   torchLit=!!litRow(CUR);
@@ -7989,17 +7990,34 @@ function setMem(c,cls,lv,name,d){
 
 // ── effects on people (bless, protection from evil, shield, light): fx on the character, ending at a clock time ──
 function fxHolder(t){return t===ME0?CUR:t.kind==='henchman'?t.ch:t;}
-function fxOn(t,k){const h=fxHolder(t);if(!h||!h.fx)return null;const n=nowAbs();return h.fx.find(e=>e.k===k&&!e.off&&(e.lightFx?e.lightFx.status==='active'&&e.lightFx.expiresAt>n*10:e.until>n))||null;}
-function addFx(t,k,mins,src,x){const h=fxHolder(t),n=nowAbs();h.fx=(h.fx||[]).filter(e=>e.k!==k&&e.until>n);h.fx.push(Object.assign({k,until:n+Math.max(1,mins),src:src||''},x||{}));fxSave(t);}
-function syncLightSpell(t){
-  const h=fxHolder(t),owner=String(t===ME0||!t.personalPC?CUR._id:h._id);
-  const target=String(h._id||t.id||owner);
-  GHLighting.magic(h,owner,target,nowAbs());
+function fxOn(t,k){
+  const h=fxHolder(t);
+  if(!h?.fx)return null;
+  const n=nowAbs();
+  return h.fx.find(e=>e.k===k&&GHCharacterSpells.enabled(e,n))||null;
 }
-function fxSave(t){syncLightSpell(t);if(t===ME0)saveChar(CUR);else saveRet();}
+function fxActorId(t){
+  return String(t===ME0?CUR._id:(fxHolder(t)?._id||t.id));
+}
+function addFx(t,k,mins,src,x){
+  const h=fxHolder(t),n=nowAbs();
+  h.fx=(h.fx||[]).filter(e=>e.k!==k&&GHCharacterSpells.live(e,n));
+  h.fx.push(Object.assign({k,until:x?.open&&k==='invis'?null:n+Math.max(1,mins),src:src||''},x||{}));
+  fxSave(t,'recast');
+}
+function syncActorSpells(t,reason){
+  const h=fxHolder(t),owner=String(t===ME0||!t.personalPC?CUR._id:h._id);
+  const target=fxActorId(t),n=nowAbs();
+  GHLighting.magic(h,owner,target,n);
+  GHCharacterSpells.sync(h,owner,target,n,reason);
+}
+function fxSave(t,reason){
+  syncActorSpells(t,reason);
+  if(t===ME0)saveChar(CUR);else saveRet();
+}
 function fxSrc(w){return w===ME0?firstName():aFirst(w);}
 // ── effects: one list of what is acting on a character (the Effects tab, adnd-charwin.js). A spell effect is a record on its
-// holder — {k, until, src, off}; conditions, light and load are read from where the game already keeps them. ──
+// holder. Timed spells carry their unified instance alongside legacy sheet fields. ──
 const FX_DEF={
   petrified:['Petrified','Cannot act in combat. GM resolves restoration.'],
   shadowDrain:['Shadow touch',e=>'−'+e.expiries.filter(t=>t>nowAbs()).length+' Strength'],
@@ -8010,7 +8028,7 @@ const FX_DEF={
 function fxLeft(m){m=Math.max(1,Math.ceil(m));return CB?m+' round'+(m===1?'':'s'):fuelText(m);}
 function effectsOf(t){
   const h=fxHolder(t),n=nowAbs(),me=t===ME0,R=[];if(!h)return R;
-  (h.fx||[]).filter(e=>e.until>n).forEach(e=>{const D=FX_DEF[e.k]||[cap(String(e.k)),''];R.push({grp:e.off?'off':'temp',id:'fx:'+e.k,k:e.k,name:D[0],does:typeof D[1]==='function'?D[1](e):D[1],src:e.src||'—',dur:e.open?'until broken':fxLeft(e.until-n),mins:Math.ceil(e.until-n),rec:true,on:!e.off});});
+  (h.fx||[]).filter(e=>GHCharacterSpells.live(e,n)).forEach(e=>{const left=GHCharacterSpells.remaining(e,n),D=FX_DEF[e.k]||[cap(String(e.k)),''];R.push({grp:e.off?'off':'temp',id:'fx:'+e.k,k:e.k,name:D[0],does:typeof D[1]==='function'?D[1](e):D[1],src:e.src||'—',dur:e.open?'until broken':fxLeft(left),mins:left??1,instanceId:e.spellFx?.id||e.lightFx?.id,rec:true,on:!e.off});});
   {const z=prayerAt(t);if(z)R.push({grp:'temp',id:'c:prayer',name:'Prayer',does:'+1 to hit, damage and saves while in the area',src:z.src||'prayer',dur:fxLeft(z.to-CB.round+1)});}
   const hp=me?curHp():aHp(t);
   if(hp<=0&&hp>-10){const bound=me?!!CUR.bound:!!t.bound;R.push({grp:'temp',id:'c:out',name:'Unconscious',does:'helpless; cannot act',src:'wounds',dur:'until healed'});
@@ -8023,10 +8041,10 @@ function effectsOf(t){
   return R;
 }
 function effectsCount(t){try{return effectsOf(t).filter(e=>e.grp==='temp'||e.grp==='passive').length;}catch(e){return 0;}}
-function fxRec(t,k){const h=fxHolder(t);return h&&(h.fx||[]).find(e=>e.k===k)||null;}
+function fxRec(t,k){const h=fxHolder(t);return h&&(h.fx||[]).find(e=>e.k===k&&GHCharacterSpells.live(e,nowAbs()))||null;}
 function fxToggle(t,k){const e=fxRec(t,k);if(!e)return;e.off=!e.off;fxSave(t);visCache=null;hud();draw();}
-function fxDrop(t,k){const h=fxHolder(t);if(!h||!h.fx)return;h.fx=h.fx.filter(e=>e.k!==k);fxSave(t);visCache=null;hud();draw();}
-function fxSetMins(t,k,m){const e=fxRec(t,k);if(!e)return;e.until=nowAbs()+Math.max(1,Math.round(+m||1));fxSave(t);hud();draw();}
+function fxDrop(t,k,reason){const h=fxHolder(t);if(!h||!h.fx)return;h.fx=h.fx.filter(e=>e.k!==k);fxSave(t,reason);visCache=null;hud();draw();}
+function fxSetMins(t,k,m){const e=fxRec(t,k);if(!e)return;GHCharacterSpells.setMinutes(e,nowAbs(),+m||1);fxSave(t);hud();draw();}
 function fxMark(X,Y,r,n){if(!n)return;ctx.save();const x=X+r*.8,y=Y-r*.8,s=Math.max(5,r*.42);ctx.fillStyle='#e2b45c';ctx.strokeStyle='#1d1610';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,y-s);ctx.lineTo(x+s,y);ctx.lineTo(x,y+s);ctx.lineTo(x-s,y);ctx.closePath();ctx.fill();ctx.stroke();
   ctx.fillStyle='#1d1610';ctx.font='700 '+Math.round(s*1.15)+'px Alegreya, serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(n),x,y+.5);ctx.restore();}
 const evil=f=>/E$/.test(String(f.M.align||''));
@@ -8046,7 +8064,7 @@ function spellLights(){const L=[];if(!CUR)return L;
     if(e&&(w===ME0||okPos(w)))L.push({x:p.x,y:p.y,r:(e.lightFx?.data.radiusFt||20)/5});
   }
   return L;}
-function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>e.until>n).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light',rfire:'resisting fire',haste:'hasted',str:'strengthened',invis:'invisible',mirror:'mirror images'}[e.k]||e.k)+(e.open?'':' '+Math.ceil(e.until-n)+' min'));}
+function fxText(t){const n=nowAbs(),h=fxHolder(t);return (h&&h.fx||[]).filter(e=>GHCharacterSpells.enabled(e,n)).map(e=>({bless:'blessed',pfe:'protected from evil',shield:'shielded',light:'light',rfire:'resisting fire',haste:'hasted',str:'strengthened',invis:'invisible',mirror:'mirror images'}[e.k]||e.k)+(e.open?'':' '+GHCharacterSpells.remaining(e,n)+' min'));}
 
 // ── monsters and spells ──
 function monHD(M){const h=M.hd||{};let n=+h.hitDice||0;if(n<=0)return .5;if(h.modifier==='plus')n+=Math.min(4,+h.bonus||0)/8;else if(h.modifier==='minus')n-=.1;return n;}
@@ -8111,11 +8129,11 @@ function strEff(t,str,pct,ftr){const loss=shadowLoss(t);str=Math.max(1,(+str||10
 // saves; it ends when the figure attacks, or casts a spell that directly causes damage
 const DMG_SPELLS=new Set(['magic missile','burning hands','fireball','lightning bolt']);
 const invisMod=t=>t&&t.gid==null&&fxOn(t,'invis')?4:0;
-function breakInvis(t){if(!fxRec(t,'invis'))return;fxDrop(t,'invis');line((t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' becomes visible.');}
+function breakInvis(t){if(!fxRec(t,'invis'))return;fxDrop(t,'invis','invisibility broken');line((t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' becomes visible.');}
 // mirror image (PG pp. 187, 212): each blow or shot goes at random to the figure or one of its images; a hit on an image
 // breaks it
 function mirrorHit(f,t,hit,roll){const e=fxOn(t,'mirror');if(!e||!(e.n>0)||Math.floor(Math.random()*(e.n+1))===e.n)return false;
-  if(hit){e.n--;if(e.n<=0){const h=fxHolder(t);h.fx=h.fx.filter(x=>x!==e);}fxSave(t);}
+  if(hit){e.n--;if(e.n<=0){const h=fxHolder(t);h.fx=h.fx.filter(x=>x!==e);}fxSave(t,'last image destroyed');}
   line('<b class="foe">'+ESC(f.name)+'</b> strikes at one of '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+'’s images'+(hit?' — it breaks and vanishes'+(e.n>0?' ('+e.n+' left)':', the last of them')+'.':' and misses.')+' <span class="sys">'+roll+'</span>');return true;}
 // faerie fire (PG p. 162): attacks on a lit foe are at +2
 const litFoe=f=>{const e=fRec(f,'lit');return !!e&&!!CB&&CB.round<=e.to;};
@@ -8128,13 +8146,13 @@ function inHole(z,p){return (z.holes||[]).some(h=>inArea(h,p));}
 function dispelChance(L,tl){return tl==null?50:L>=tl?50+5*(L-tl):Math.max(0,50-2*(tl-L));}
 function dispelMagic(w,I,c){
   const L=I.L,me=fxSrc(w),A=dispelArea(I,c),own=src=>src===me||String(src||'').endsWith('('+me+')'),out=[];
-  const roll=(what,src,tl)=>{if(own(src)){out.push(what+' (your own) ends');return true;}const ch=dispelChance(L,tl),r=d(100),ok=r<=ch;
+  const roll=(what,src,tl,caster)=>{if(caster?caster===fxActorId(w):own(src)){out.push(what+' (your own) ends');return true;}const ch=dispelChance(L,tl),r=d(100),ok=r<=ch;
     out.push(what+(tl!=null?' (level '+tl+')':'')+': d100 '+r+', needs '+ch+' or less — '+(ok?'dispelled':'holds'));return ok;};
   line(wTag(w)+'’s <b>dispel magic</b> washes over the area.');
   (CB.pending||[]).forEach(p=>{const q=p.w===ME0?ME():p.w;if(p.w!==w&&!p.lost&&q&&inArea(A,q)){p.lost=true;out.push((p.w===ME0?firstName():aFirst(p.w))+'’s '+String(p.I.name).toLowerCase()+' is cut off');}});
   const n=nowAbs();
   [ME0].concat(CB.allies).forEach(o=>{const q=o===ME0?ME():o;if(!okPos(o)&&o!==ME0)return;if(!inArea(A,q))return;const h=fxHolder(o);if(!h||!h.fx)return;
-    h.fx.filter(e=>e.until>n&&!e.monster).forEach(e=>{const D=FX_DEF[e.k];if(roll((D?D[0]:e.k)+' on '+(o===ME0?firstName():aFirst(o)),e.src,e.lvl))h.fx=h.fx.filter(x=>x!==e);});fxSave(o);});
+    h.fx.filter(e=>GHCharacterSpells.live(e,n)&&!e.monster).forEach(e=>{const D=FX_DEF[e.k];if(roll((D?D[0]:e.k)+' on '+(o===ME0?firstName():aFirst(o)),e.src,e.lvl,e.casterId))h.fx=h.fx.filter(x=>x!==e);});fxSave(o,'dispelled');});
   CB.foes.forEach(f=>{if(f.dead||!f.fx||!inArea(A,f))return;f.fx.filter(e=>e.k!=='turned').forEach(e=>{const D=FOE_FX[e.k];if(roll((D?D[0]:e.k)+' on the '+f.name.toLowerCase(),e.src,e.lvl))fDrop(f,x=>x===e);});});
   (CB.zones||[]).filter(z=>CB.round<=z.to).forEach(z=>{const nm=z.k==='stink'?'stinking cloud':z.k,
     whole=A.sph!=null?Math.hypot(z.x-A.x,z.y-A.y)+z.r<=A.sph+.01:Math.abs(z.x-A.x)+z.r<=A.half+.01&&Math.abs(z.y-A.y)+z.r<=A.half+.01,
@@ -8449,7 +8467,7 @@ function resolveSpell(P){
     own.forEach(o=>{const n=o===w?1:hitsOf(o);for(let i=0;i<n;i++)blastParty(o,dmg,'lightning','The bolt'+(o===w||i?' rebounding':''));});
     if(!F.length&&!own.length)line('The bolt strikes nothing.');
     [...new Set(F.map(f=>f.gid))].forEach(g=>moraleCheck(g));hud();return;}
-  if(k==='resist fire'){addFx(t,'rfire',I.dur,fxSrc(w),{lvl:I.L});line('<b>Resist fire</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: +3 on saves against fire, fire damage halved.');return;}
+  if(k==='resist fire'){addFx(t,'rfire',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});line('<b>Resist fire</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: +3 on saves against fire, fire damage halved.');return;}
   if(k==='stinking cloud'){
     const z={k:'stink',x:t.x,y:t.y,r:sq5(4.05),to:CB.round+L-1,src:spSrc(w,I),lvl:I.L};CB.zones=CB.zones||[];CB.zones.push(z);
     line('A <b>stinking cloud</b> billows out, 20 ft in radius, for '+L+' round'+(L===1?'':'s')+'.');cloudRound(z,true);return;}
@@ -8475,9 +8493,9 @@ function resolveSpell(P){
     if(t===ME0){if(was<=0)CUR.bound=true;setHp(now);}else{setAHp(t,now);if(was<=0){t.ko=true;t.bound=true;}saveRet();}
     line(wTag(w)+(k==='cure light wounds'?' lays on hands':' casts <b>'+ESC(I.name.toLowerCase())+'</b>')+': <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
   if(k==='bless'){const T=partyTargets().filter(x=>dist(w,x)<=sq5(5.05)&&!CB.foes.some(f=>fighting(f)&&canReach(f,x)));
-    T.forEach(x=>addFx(x,'bless',6,fxSrc(w),{lvl:L}));line(T.length?'<b>Bless</b>: '+T.map(x=>x===ME0?'<b>'+ESC(firstName())+'</b>':allyName(x)).join(', ')+' — +1 to hit for 6 rounds.':'<b>Bless</b>: everyone near is already in melee — the blessing takes no hold.');return;}
-  if(k==='invisibility'){addFx(t,'invis',525600,fxSrc(w),{lvl:L,open:true});visCache=null;line('<b>Invisibility</b>: '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' fades from sight until '+(t===ME0?'you strike':'striking')+' — foes −4 to hit, none from behind; +4 on saves.');return;}
-  if(k==='mirror image'){const n=I.cls==='illusionist'?d(4)+1:d(4),dur=I.cls==='illusionist'?3*L:2*L;addFx(w,'mirror',dur,fxSrc(w),{lvl:L,n});line('<b>Mirror image</b>: '+n+' image'+(n>1?'s':'')+' of '+wTag(w)+' for '+dur+' rounds — each blow goes at random to '+(w===ME0?'you':'the caster')+' or an image.');return;}
+    T.forEach(x=>addFx(x,'bless',6,fxSrc(w),{casterId:fxActorId(w),lvl:L}));line(T.length?'<b>Bless</b>: '+T.map(x=>x===ME0?'<b>'+ESC(firstName())+'</b>':allyName(x)).join(', ')+' — +1 to hit for 6 rounds.':'<b>Bless</b>: everyone near is already in melee — the blessing takes no hold.');return;}
+  if(k==='invisibility'){addFx(t,'invis',null,fxSrc(w),{casterId:fxActorId(w),lvl:L,open:true});visCache=null;line('<b>Invisibility</b>: '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' fades from sight until '+(t===ME0?'you strike':'striking')+' — foes −4 to hit, none from behind; +4 on saves.');return;}
+  if(k==='mirror image'){const n=I.cls==='illusionist'?d(4)+1:d(4),dur=I.cls==='illusionist'?3*L:2*L;addFx(w,'mirror',dur,fxSrc(w),{casterId:fxActorId(w),lvl:L,n});line('<b>Mirror image</b>: '+n+' image'+(n>1?'s':'')+' of '+wTag(w)+' for '+dur+' rounds — each blow goes at random to '+(w===ME0?'you':'the caster')+' or an image.');return;}
   if(k==='faerie fire'){let cap=L;const R=sq5(16)+.5,T=[];[t].concat(CB.foes.filter(f=>f!==t).sort((a,b)=>dist(a,t)-dist(b,t))).forEach(f=>{if(!fighting(f)||dist(w,f)>R||!canSee(f.x,f.y))return;const c=f.M.size==='L'?99:f.M.size==='S'||f.M.size==='T'?.5:1;if(c<=cap+1e-9){cap-=c;T.push(f);}});
     if(!T.length){line('<b>Faerie fire</b> finds no foe it can outline'+(fighting(t)&&t.M.size==='L'?' — the '+ESC(t.name.toLowerCase())+' is too large.':'.'));return;}
     const dur=4*L;T.filter(f=>!resisted(f)).forEach(f=>fAdd(f,'lit',{to:CB.round+dur,src:spSrc(w,I),lvl:L}));line('<b>Faerie fire</b> outlines '+T.map(f=>'the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>').join(', ')+' in pale flame for '+dur+' rounds — +2 to hit '+(T.length>1?'them':'it')+'.');return;}
@@ -8487,15 +8505,15 @@ function resolveSpell(P){
   if(k==='haste'){const P=o=>o===ME0?ME():o,c=P(t),half=sq5(4)+.01,inA=o=>{const p=P(o);return Math.abs(p.x-c.x)<=half&&Math.abs(p.y-c.y)<=half;};
     const S=[ME0].concat(CB.allies).filter(o=>(o===ME0?curHp()>0&&!CB.pcOut:allyUp(o))&&inA(o)).sort((a,b)=>dist(P(w),P(a))-dist(P(w),P(b))).slice(0,L);
     if(!S.length){line('<b>Haste</b> finds no one of your side in the area.');return;}
-    const dur=3+L;S.forEach(o=>{addFx(o,'haste',dur,fxSrc(w),{lvl:L});ageBy(o,2);});
+    const dur=3+L;S.forEach(o=>{addFx(o,'haste',dur,fxSrc(w),{casterId:fxActorId(w),lvl:L});ageBy(o,2);});
     line('<b>Haste</b>: '+S.map(o=>o===ME0?'<b>'+ESC(firstName())+'</b>':allyName(o)).join(', ')+' — twice the movement and attacks for '+dur+' rounds (extra blows from next round); '+(S.length>1?'each ages':'ages')+' two years.');return;}
   if(k==='slow'){const half=sq5(4)+.01,T=CB.foes.filter(f=>fighting(f)&&Math.abs(f.x-t.x)<=half&&Math.abs(f.y-t.y)<=half).sort((a,b)=>a===t?-1:b===t?1:dist(a,t)-dist(b,t)).slice(0,L);
     if(!T.length){line('<b>Slow</b> finds no foe in the area.');return;}
     const dur=3+L;T.forEach(f=>{if(resisted(f))return;const o=fRec(f,'slowed'),n=o&&CB.round<=o.to?(o.n||1)+1:1;fAdd(f,'slowed',{to:Math.max(CB.round+dur,o&&o.to||0),n,from:CB.round+1,src:spSrc(w,I),lvl:L});});
     line('<b>Slow</b>: '+T.map(f=>'the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>').join(', ')+' — half speed, a blow only every other round, for '+dur+' rounds.');return;}
-  if(k==='protection from evil'){addFx(t,'pfe',I.dur,fxSrc(w),{lvl:I.L});line('<b>Protection from evil</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: evil foes −2 to hit, +2 to saves.');return;}
-  if(k==='shield'){addFx(w,'shield',I.dur,fxSrc(w),{lvl:I.L});line('<b>Shield</b> on '+wTag(w)+' for '+I.dur+' rounds: AC 4 in melee, AC 3 against arrows and bolts.');return;}
-  if(k==='light'){addFx(w,'light',I.dur,fxSrc(w),{lvl:I.L});visCache=null;line('<b>Light</b> glows from '+wTag(w)+'’s gear for '+I.dur+' minutes.');return;}
+  if(k==='protection from evil'){addFx(t,'pfe',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});line('<b>Protection from evil</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: evil foes −2 to hit, +2 to saves.');return;}
+  if(k==='shield'){addFx(w,'shield',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});line('<b>Shield</b> on '+wTag(w)+' for '+I.dur+' rounds: AC 4 in melee, AC 3 against arrows and bolts.');return;}
+  if(k==='light'){addFx(w,'light',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});visCache=null;line('<b>Light</b> glows from '+wTag(w)+'’s gear for '+I.dur+' minutes.');return;}
 }
 // ── turning undead (PG: the cleric's table; the kernel holds the matrix). 1.6.5: one attempt against a group, whatever it does ──
 function turnUndead(w){
@@ -9177,7 +9195,7 @@ const SPELL_REF={
   'magic-user|dispel magic':['3 seg','120 ft','30 ft cube','none','instantaneous','V, S','Your spells there end; others’ on d100: 50% ± by level. Casting there is cut off.',215],
   '*|lightning bolt':['3 seg','40 ft + 10/level','5×80 ft or 10×40 ft','half','instantaneous','V, S, M','1d6 damage a level along the line away from you; rebounds from a wall. Catches your own side.',218]
 };
-const FX_SPELL={bless:'bless',pfe:'protection from evil',shield:'shield',light:'light',rfire:'resist fire'};
+const FX_SPELL={invis:'invisibility',mirror:'mirror image',str:'strength',haste:'haste',bless:'bless',pfe:'protection from evil',shield:'shield',light:'light',rfire:'resist fire'};
 function spellRefByKey(cls,k){const r=SPELL_REF[cls+'|'+k]||SPELL_REF['*|'+k]||(Object.keys(SPELL_REF).filter(x=>x.split('|')[1]===k).map(x=>SPELL_REF[x])[0]);
   return r?{t:r[0],r:r[1],tg:r[2],sv:r[3],d:r[4],c:r[5],does:r[6],pg:r[7],osric:true}:null;}
 // the row and card figures for any memorized spell: OSRIC's where the game runs it, the catalogue's otherwise
@@ -9234,7 +9252,7 @@ function ageBy(o,n){const c=o===ME0?CUR:o&&o.ch;if(c&&/^\d+$/.test(String(c.age|
 // strength: a person who walks on two legs, Medium or smaller — not a mount
 function strCast(w,I,t){if(t&&t!==ME0&&(t.kind==='mount'||(t.M&&t.M.size==='L')))return {ok:false,why:'Strength works only on a person of man size or smaller.'};
   const ftr=t===ME0?FTR.test(pcClass()):t.kind==='henchman'?(t.classes||[]).some(k=>FTR.test(k)):t.kind==='soldier',n=d(6)+(ftr?1:0);
-  addFx(t,'str',I.L*60,fxSrc(w),{n,lvl:I.L});visCache=null;return {ok:true,n};}
+  addFx(t,'str',I.L*60,fxSrc(w),{casterId:fxActorId(w),n,lvl:I.L});visCache=null;return {ok:true,n};}
 // One way to cast outside a fight, whichever window asks: '' when the spell was cast, or why it was not.
 function canCastOoc(w){
   if(CB)return 'Not in the middle of a fight.';
@@ -9255,12 +9273,12 @@ function castOutside(w,I,t){
   const k=nkey(I.name),nm=w===ME0?'You':ESC(aFirst(w));
   if(CURES[k]){const n=cureRoll(k),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);if(t===ME0)setHp(now);else{setAHp(t,now);if(now>0&&was<=0)t.recoverUntil=t.recoverUntil||null;saveRet();}
     castSay(nm+' cast '+k+' on '+(t===w?(w===ME0?'yourself':w.sex==='female'?'herself':'himself'):t===ME0?'you':ESC(aFirst(t)))+': +'+(now-was)+' hit points ('+was+' → '+now+').');}
-  else if(k==='protection from evil'){addFx(t,'pfe',I.dur,fxSrc(w),{lvl:I.L});castSay(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
-  else if(k==='shield'){addFx(w,'shield',I.dur,fxSrc(w),{lvl:I.L});castSay(nm+' cast shield ('+I.dur+' minutes).');}
-  else if(k==='resist fire'){addFx(t,'rfire',I.dur,fxSrc(w),{lvl:I.L});castSay(nm+' cast resist fire on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
-  else if(k==='light'){addFx(w,'light',I.dur,fxSrc(w),{lvl:I.L});visCache=null;castSay(nm+' cast light ('+I.dur+' minutes).');}
-  else if(k==='invisibility'){addFx(t,'invis',525600,fxSrc(w),{lvl:I.L,open:true});visCache=null;castSay(nm+' cast invisibility on '+(t===w?(w===ME0?'yourself':w.sex==='female'?'herself':'himself'):t===ME0?'you':ESC(aFirst(t)))+' — until '+(t===ME0?'you strike':'striking')+'.');}
-  else if(k==='mirror image'){const n=I.cls==='illusionist'?d(4)+1:d(4),dur=I.cls==='illusionist'?3*I.L:2*I.L;addFx(w,'mirror',dur,fxSrc(w),{lvl:I.L,n});castSay(nm+' cast mirror image: '+n+' image'+(n>1?'s':'')+' ('+dur+' minutes).');}
+  else if(k==='protection from evil'){addFx(t,'pfe',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});castSay(nm+' cast protection from evil on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
+  else if(k==='shield'){addFx(w,'shield',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});castSay(nm+' cast shield ('+I.dur+' minutes).');}
+  else if(k==='resist fire'){addFx(t,'rfire',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});castSay(nm+' cast resist fire on '+(t===ME0?'you':ESC(aFirst(t)))+' ('+I.dur+' minutes).');}
+  else if(k==='light'){addFx(w,'light',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});visCache=null;castSay(nm+' cast light ('+I.dur+' minutes).');}
+  else if(k==='invisibility'){addFx(t,'invis',null,fxSrc(w),{casterId:fxActorId(w),lvl:I.L,open:true});visCache=null;castSay(nm+' cast invisibility on '+(t===w?(w===ME0?'yourself':w.sex==='female'?'herself':'himself'):t===ME0?'you':ESC(aFirst(t)))+' — until '+(t===ME0?'you strike':'striking')+'.');}
+  else if(k==='mirror image'){const n=I.cls==='illusionist'?d(4)+1:d(4),dur=I.cls==='illusionist'?3*I.L:2*I.L;addFx(w,'mirror',dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L,n});castSay(nm+' cast mirror image: '+n+' image'+(n>1?'s':'')+' ('+dur+' minutes).');}
   else if(k==='strength'){const r=strCast(w,I,t);castSay(r.ok?nm+' cast strength on '+(t===ME0?'you':ESC(aFirst(t)))+': +'+r.n+' Strength ('+I.L*60+' minutes).':r.why);}
   else if(k==='find familiar')findFamiliar(I);
   hud();draw();
@@ -9527,7 +9545,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=ef3"></script>
 <script src="adnd-items.js?v=ef3"></script>
 <script src="adnd-traps.js?v=pt83"></script>
-<script src="adnd-sheet-runtime.js?v=ef3"></script>
+<script src="adnd-sheet-runtime.js?v=ef4"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>
