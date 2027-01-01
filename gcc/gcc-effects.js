@@ -172,9 +172,9 @@ globalThis.GHEffects=(()=>{
   }
   // Publish item/actor records only after their owning inventory has saved.
   // Catch-up may include entire intervals which began and ended between saves.
-  function reconcile(owner,scope,records,minute,reason='source ended'){
+  function reconcile(owner,scope,records,minute,reason='source ended',segment=0){
     writable();
-    const row=load(owner),b=row.book,at=tick(minute),events=[];
+    const row=load(owner),b=row.book,at=tick(minute,segment),events=[];
     const before=JSON.stringify(b.records),seen=new Set();
     for(const source of records){
       const e=check(copy(source));

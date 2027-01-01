@@ -61,6 +61,28 @@ with sync_playwright() as pw:
       g._resume=true;startCombat(g,rat);
     }""")
     page.wait_for_selector('#decl-go')
+    # EF5. The scene save may be older than the combat checkpoint.
+    ids=page.evaluate("""()=>{
+      const [first,second]=CB.foes;
+      fAdd(first,'held',{to:CB.round+5,src:'Hold',casterId:CUR._id});
+      fAdd(second,'held',{to:CB.round+5,src:'Hold',casterId:CUR._id});
+      saveFoes();
+      fAdd(first,'lit',{to:CB.round+3,src:'Faerie fire',casterId:CUR._id});
+      CombatSave.save();
+      return [fRec(first,'held'),fRec(second,'held'),fRec(first,'lit')].map(e=>e.foeFx.id);
+    }""")
+    assert len(set(ids))==3
+    page.reload()
+    page.wait_for_selector('#decl-go')
+    assert page.evaluate("""ids=>{
+      const [first,second]=CB.foes;
+      const records=GHEffects.list(CUR._id).filter(e=>ids.includes(e.id));
+      const ok=records.length===3 && first.effectTargetId!==second.effectTargetId &&
+        [fRec(first,'held'),fRec(second,'held'),fRec(first,'lit')].every((e,i)=>e?.foeFx.id===ids[i]);
+      for(const f of [first,second])fDrop(f,()=>true,'dispelled');
+      return ok;
+    }""",ids), 'Monster effect checkpoint mismatch'
+    print('PASS EF5 three-PC barn checkpoint and independent identical foes')
     page.evaluate("""()=>{
       const f=CB.foes[0],a=CB.allies[0],messages=[],old=sys,random=Math.random;
       const stats=id=>ADNDRoad.statBlock(id,()=>0);
@@ -108,18 +130,22 @@ with sync_playwright() as pw:
         a.ch.race='elf';
         wound('ghoul',a);check(!paralysed(a),'elf immunity');
         wound('ghast',a);check(!allyFights(a)&&fxOn(a,'paralysis').until-nowAbs()===30,'ghast');
+        const paralysis=fxOn(a,'paralysis').spellFx;
+        check(paralysis.sourceId===f.effectTargetId&&paralysis.targetId===a.ch._id,'companion paralysis source');
         wound('gelatinous-cube',ME0);
         check(fxOn(ME0,'paralysis').until-nowAbs()===5&&!declarers().includes(ME0),'cube');
         check(hit('orc',sword)===0,'cannot attack while paralysed');
         addMinutes(CUR,5);check(!paralysed(ME0)&&paralysed(a),'individual duration');
         wound('shadow',ME0);addMinutes(CUR,10);wound('shadow',ME0);
         check(shadowLoss(ME0)===2,'stacking shadow drain');
+        check(fxOn(ME0,'shadowDrain').spellFx.data.expiries.length===2,'drain deadlines');
         addMinutes(CUR,50);check(shadowLoss(ME0)===1,'first drain expiry');
         addMinutes(CUR,10);check(!shadowLoss(ME0),'second drain expiry');
         Math.random=()=>.96;
         wound('cockatrice',ME0);check(!disabledByMonster(ME0),'save vs stone');
         Math.random=()=>0;
         wound('cockatrice',ME0);check(disabledByMonster(ME0)&&messages.some(s=>s.includes('turned to stone')),'stone');
+        check(fxOn(ME0,'petrified').spellFx.expiresAt===null,'open stone duration');
         fxDrop(ME0,'petrified');check(!disabledByMonster(ME0),'restored');
         const defend=ADNDMonsters.weaponDefense;
         check(defend(stats('skeleton'),{name:'Long Bow',ammo:'arrow'}).half,'arrow');

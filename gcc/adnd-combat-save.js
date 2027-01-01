@@ -129,6 +129,7 @@ const CombatSave=(()=>{
     const b=CB=s.battle;
     if(SC==='road'&&window.ROAD&&b.group)b.group.aggro=999;
     FOES=s.foes;tok.x=s.x;tok.y=s.y;visCache=null;LOOKID=null;
+    b.foes.forEach(f=>GHMonsterEffects.restore(f,foeClock()));
     b.aim=null;b.uiAlly=null;b.foeNow=null;
     const surprise=b.inSurprise,i=b.oi,st=b.order?.[i];
     const next=()=>runOrder(i+1);

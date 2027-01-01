@@ -592,9 +592,10 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef2"></script>
-<script src="gcc-effects.js?v=ef4"></script>
+<script src="gcc-effects.js?v=ef5"></script>
 <script src="gcc-lighting.js?v=ef3"></script>
-<script src="gcc-character-spells.js?v=ef4"></script>
+<script src="gcc-character-spells.js?v=ef5"></script>
+<script src="gcc-monster-effects.js?v=ef5"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=ef2"></script>
@@ -613,7 +614,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
 <script src="gcc-march.js?v=pt995"></script>
-<script src="adnd-combat-save.js?v=pt11"></script>
+<script src="adnd-combat-save.js?v=ef5"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=pt83"></script>
@@ -621,7 +622,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-rescue.js?v=pt84"></script>
 <script src="adnd-economy.js?v=ef3"></script>
 <script src="adnd-dungeon-rest.js?v=pt995"></script>
-<script src="adnd-barghest.js?v=pt4"></script>
+<script src="adnd-barghest.js?v=ef5"></script>
 <script src="adnd-road.js?v=pt982"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
@@ -3001,6 +3002,12 @@ function loadFoes(){
     const M=ADNDMonsters.get(m.type);if(!M)return;const s=(st[g.id]||[])[i];
     const hpMax=s?s.hpMax:(m.hp||ADNDMonsters.rollHp(m.type));
     FOES.push({gid:g.id,i,type:m.type,M,name:M.name,leads:leadsOf(g,m,M),hx:s?.patrol?.x??m.x,hy:s?.patrol?.y??m.y,patrol:s?.patrol,x:s?s.x:m.x,y:s?s.y:m.y,hpMax,hp:s?s.hp:hpMax,dead:!!(s&&s.dead),fled:!!(s&&s.fled),surrendered:!!(s&&s.surrendered),sense:s?.sense,xpPaid:!!(s&&s.xpPaid),warCleared:!!s?.warCleared,warLoss:!!s?.warLoss,reassigned:!!s?.reassigned});
+    if(s?.effectTargetId){
+      const f=FOES.at(-1);
+      f.effectTargetId=s.effectTargetId;
+      f.fx=s.fx||[];
+      GHMonsterEffects.restore(f,foeClock(),true);
+    }
     if(M.barghest)Barghest.restore(FOES.at(-1),s?.whelp);
   }));
   GCCCreatureScenes.refresh(true);
@@ -3017,7 +3024,7 @@ const leaderLost=gid=>{const L=leadersOf(gid);return L.length>0&&L.every(leaderD
 function saveFoes(){
   if(!CUR||!ENC)return;const st=lj(foesKey(CUR,SC))||{};
   GCCCreatureScenes.save();
-  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid,...(f.whelp?{whelp:f.whelp}:{}),...(f.warCleared?{warCleared:true}:{}),...(f.warLoss?{warLoss:true}:{}),...(f.reassigned?{reassigned:true}:{}),...(f.sense?{sense:f.sense}:{}),...(f.patrol?{patrol:f.patrol}:{})};});
+  FOES.filter(f=>!f.actorId).forEach(f=>{(st[f.gid]=st[f.gid]||[])[f.i]={...(f.effectTargetId?{effectTargetId:f.effectTargetId,fx:f.fx||[]}:{}),hp:f.hp,hpMax:f.hpMax,x:f.x,y:f.y,dead:f.dead,fled:f.fled,surrendered:!!f.surrendered,xpPaid:!!f.xpPaid,...(f.whelp?{whelp:f.whelp}:{}),...(f.warCleared?{warCleared:true}:{}),...(f.warLoss?{warLoss:true}:{}),...(f.reassigned?{reassigned:true}:{}),...(f.sense?{sense:f.sense}:{}),...(f.patrol?{patrol:f.patrol}:{})};});
   sj(foesKey(CUR,SC),st);
 }
 // ── seeing ──
@@ -3613,6 +3620,7 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
     allies:party().filter(a=>!a.dead&&!a.carried&&!a.fallen&&(!a.stay||stayHere(a))&&fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
+  foes.forEach(f=>GHMonsterEffects.restore(f,foeClock(),true));
   const intro=resume?'The fight is still on.':patrol?(g.wandering?'Wandering monsters approach. ':'A patrol approaches. ')+g.name+'.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
   for(const M of new Map(CB.foes.map(f=>[f.M.name,f.M])).values()){
@@ -4104,9 +4112,11 @@ function pcHold(){
 }
 function newRound(){
   if(!CB||endCheck())return;
-  FOES.forEach(f=>{if(active(f)&&!DungeonFactions.peaceful(grp(f.gid))&&!CB.foes.includes(f)&&(f.gid===CB.group.id||(DungeonFactions.allied(CB.group,grp(f.gid))&&dist(f,tok)<=sq5(12)))&&inLOS(f.x,f.y)){CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
+  FOES.forEach(f=>{if(active(f)&&!DungeonFactions.peaceful(grp(f.gid))&&!CB.foes.includes(f)&&(f.gid===CB.group.id||(DungeonFactions.allied(CB.group,grp(f.gid))&&dist(f,tok)<=sq5(12)))&&inLOS(f.x,f.y)){GHMonsterEffects.restore(f,foeClock(),true);CB.foes.push(f);line('<b class="foe">'+ESC(f.name)+'</b> joins the fight.');}});
   if(CB.round>0&&!CB.foes.some(f=>fighting(f)&&(inLOS(f.x,f.y)||gap(f,ME0)<=2))){sys('Your foes are out of sight. The fight breaks off.');nar('The fight breaks off.');endCombat();CombatPrompt.result('Fight ended','Foes are out of sight.');return;}
-  CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}(CB.zones||[]).forEach(z=>cloudRound(z));webRound();foeFxTick();
+  CB.round++;LOOKID=null;numberFoes();CB.pending=(CB.pending||[]).filter(p=>!p.lost);CB.aim=null;if(famIs('imp','quasit')&&curHp()>-10&&curHp()<+CUR.hpMax){const h=curHp();CUR.hpCurrent=h+1;saveChar(CUR);sys('Your '+CUR.familiar.kind+' regenerates you: '+h+' → '+(h+1)+'.');}CB.fxNextMinute=true;
+  try{(CB.zones||[]).forEach(z=>cloudRound(z));webRound();foeFxTick();}
+  finally{delete CB.fxNextMinute;}
   bleedRound();if(endCheck())return;
   CB.moved=0;CB.threw=false;CB.parry=false;CB.aparry=new Set();CB.fleeing=false;CB.pcDone=false;CB.acted=new Set();CB.noAtkOnPc=new Set();CB.pcNoAtk=new Set();CB.noAtk=new Set();addMinutes(CUR,1);
   CB.startAlive=new Set(CB.foes.filter(fighting));
@@ -4665,16 +4675,22 @@ function woundEffect(f,attack,target,save,iv,pf){
   if(M.gmEffect)sys(name+' · '+ESC(f.name)+' · GM resolution · '+ESC(M.gmEffect));
   if((pc?curHp():aHp(target))<=-10)return;
   if(M.drainStrength){
-    const expiries=(fxOn(target,'shadowDrain')?.expiries||[]).filter(t=>t>nowAbs());
+    const drain=fxOn(target,'shadowDrain'),sources=[];
+    const expiries=(drain?.expiries||[]).filter((t,i)=>{
+      if(t<=nowAbs())return false;
+      sources.push(drain.sources?.[i]||drain.casterId||'unknown');
+      return true;
+    });
+    sources.push(GHMonsterEffects.id(f));
     expiries.push(nowAbs()+60);
-    addFx(target,'shadowDrain',60,f.name,{expiries,monster:true});
+    addFx(target,'shadowDrain',60,f.name,{expiries,sources,monster:true,casterId:GHMonsterEffects.id(f)});
     sys(name+' · −1 Strength for six turns · total loss '+expiries.length+'.');
     if(+(c?.str??target.abil?.str)<=expiries.length)sys(name+' · GM resolution · check for transformation into a shadow.');
   }
   if(M.petrifies){
     const ok=monsterSave(target,c?.savePP,'petrification',iv,pf);
     if(ok===false){
-      addFx(target,'petrified',Number.MAX_SAFE_INTEGER-nowAbs(),f.name,{open:true,monster:true});
+      addFx(target,'petrified',Number.MAX_SAFE_INTEGER-nowAbs(),f.name,{open:true,monster:true,casterId:GHMonsterEffects.id(f)});
       sys(name+' · turned to stone. GM resolution required for the statue and restoration.');
     }
     else if(ok==null)sys('GM · failure turns the target to stone.');
@@ -4688,7 +4704,7 @@ function woundEffect(f,attack,target,save,iv,pf){
     if(monsterSave(target,c?c.savePPD:save,'paralysis',iv,pf)===false){
       const duration=ADNDMonsters.rollDice(M.paralysis),mins=duration*(M.turns?10:1);
       const existing=fxOn(target,'paralysis');
-      if(!existing||existing.until<nowAbs()+mins)addFx(target,'paralysis',mins,f.name,{monster:true});
+      if(!existing||existing.until<nowAbs()+mins)addFx(target,'paralysis',mins,f.name,{monster:true,casterId:GHMonsterEffects.id(f)});
       if(CB&&casting(target))disruptCast(target);
       sys(name+' · paralysed for '+duration+(M.turns?' turns.':' rounds.'));
     }
@@ -4744,7 +4760,7 @@ function foeShot(f,t){
     const landed=attackHits(gate,r,total);
     if(!landed)CombatFeedback.solo(pick,0);
     if(landed&&Barghest.blocked(pick,R))return;
-    if(landed){const n=weaponDamage(pick,R,Math.max(1,ADNDMonsters.rollDice(R.dmg)));CombatFeedback.solo(pick,n);pick.hp-=n;if(pick.hp<=0){pick.dead=true;pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
+    if(landed){const n=weaponDamage(pick,R,Math.max(1,ADNDMonsters.rollDice(R.dmg)));CombatFeedback.solo(pick,n);pick.hp-=n;if(pick.hp<=0){pick.dead=true;fDrop(pick,()=>true,'death');pick.diedRound=CB.round;pick.diedSeg=CB.seg;}
       line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and hits the <b class="foe">'+ESC(pick.name.toLowerCase())+'</b>: <b>'+n+'</b> damage'+(pick.dead?' — it falls.':'.')+' <span class="sys">'+shotRoll+'</span>');moraleCheck(pick.gid);}
     else line('<b class="foe">'+ESC(f.name)+'</b> fires into the melee and misses everyone.'+' <span class="sys">'+shotRoll+'</span>');return;}
   const giant=ADNDChargen.giantPenalty(pick===ME0?CUR:pick.ch||pick,f),iv=pick.gid!=null?0:invisMod(pick),rr=!iv&&behind(f,pick),bk=(giant?' (Giant Slayers −4)':'')+(rr?' (from behind)':'')+(iv?' (invisible, −4)':'');
@@ -5021,7 +5037,7 @@ function strikeOnce(f,w,o){if(disabledByMonster(ME0))return null;const sp=strPro
     if(helpless(f)&&!w.ranged){
       if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
       const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=weaponDamage(f,w,Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+attackProfile(ME0,w,null,f).damage));CombatFeedback.solo(f,dm);f.hp-=dm;tot+=dm;}
-      const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
+      const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
       card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;w={...w,projectilePlus:magicOf(it.name),projectileName:it.name};useAmmo(it);}
     if(!w.hurl)w=window.ADNDItemRules.attack(CUR,w,nowAbs());
@@ -5033,7 +5049,7 @@ function strikeOnce(f,w,o){if(disabledByMonster(ME0))return null;const sp=strPro
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+rollRequirement(th)+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.damageFactor(w,f),raw=Math.max(1,base*(o.set?2:1)*factor+th.profile.damage+mb),tot2=weaponDamage(f,w,raw);
-      CombatFeedback.solo(f,tot2);f.hp-=tot2;naturalWeaponHit(CUR,w,f,r);const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
+      CombatFeedback.solo(f,tot2);f.hp-=tot2;naturalWeaponHit(CUR,w,f,r);const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(factor>1?' × '+factor+(w.hurl?' thrown':' melee'):'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+ (raw!==tot2?' · half damage':'')+((raw!==tot2||factor>1||sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     if(!hit)CombatFeedback.solo(f,0);
@@ -6092,7 +6108,7 @@ function allyStrike1(a,f,o){
   if(helpless(f)&&!o.ranged){
     if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
     const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=weaponDamage(f,w,Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+attackProfile(a,w,st,f).damage));CombatFeedback.solo(f,dm);f.hp-=dm;tot+=dm;}
-    const slain=f.hp<=0;if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
+    const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
     line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
   if(a.ch&&!o.hurl&&window.ADNDItemRules.owned(a.ch,w)?.itemRules?.combat?.perAttack){
     w=window.ADNDItemRules.attack(a.ch,w,nowAbs());
@@ -6106,7 +6122,7 @@ function allyStrike1(a,f,o){
   if(!hit)CombatFeedback.solo(f,0);
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=weaponDamage(f,w,Math.max(1,base*(o.set?2:1)*factor+gate.profile.damage+mb));CombatFeedback.solo(f,n);f.hp-=n;if(a.ch)naturalWeaponHit(a.ch,w,f,r);const slain=f.hp<=0;
-    if(slain){f.dead=true;f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
+    if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
     line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(factor>1?' ('+base+(o.set?' × 2 set':'')+' × '+factor+(w.hurl?' thrown':' melee')+' '+sgn(n-base*(o.set?2:1)*factor)+' net)':'')+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
   moraleCheck(f.gid);
@@ -8082,27 +8098,48 @@ const FOE_FX={sleep:['Asleep','helpless — +4 to be hit by missiles; a hand wea
   out:['Unconscious','helpless — +4 to be hit by missiles; a hand weapon slays it','out'],stunned:['Stunned','cannot act; +4 to be hit','stunned'],
   entangled:['Entangled','held fast — cannot move, attack or cast','entangled'],retching:['Retching','cannot act; +4 to be hit','retching'],
   choking:['Choking','spends the round getting clear of the vapours','choking'],webbed:['Webbed','caught in the strands — can do nothing until free','webbed'],
-  hypnotised:['Hypnotised','stands aside; a blow ends it','hypnotised'],blind:['Blinded','−4 to hit, −4 on saves, AC 4 worse','blind'],slowed:['Slowed','half movement; strikes every other round','slowed'],lit:['Faerie fire','outlined in light — +2 to hit it','lit'],turned:['Turned','flees from the one who turned it','turned']};
+  hypnotised:['Hypnotised','stands aside; a blow ends it','hypnotised'],blind:['Blinded','−4 to hit, −4 on saves, AC 4 worse','blind'],slowed:['Slowed','half movement; strikes every other round','slowed'],lit:['Faerie fire','outlined in light — +2 to hit it','lit'],charmed:['Charmed','regards the caster as a friend','charmed'],turned:['Turned','flees from the one who turned it','turned']};
 const HELPLESS={sleep:'sleeping',held:'held',out:'unconscious'},STUCK={stunned:1,entangled:1,retching:1,choking:1,webbed:1,hypnotised:1};
-function fRec(f,k){return f&&f.fx&&f.fx.find(e=>e.k===k)||null;}
-function fAdd(f,k,o){f.fx=(f.fx||[]).filter(e=>e.k!==k);const e=Object.assign({k},o);f.fx.push(e);return e;}
-function fDrop(f,k){if(f&&f.fx)f.fx=f.fx.filter(e=>typeof k==='function'?!k(e):e.k!==k);}
-function helpless(f){return f&&f.fx&&f.fx.find(e=>HELPLESS[e.k])||null;}
+function foeClock(){
+  const pending=CB?.fxNextMinute;
+  return {owner:String(CUR._id),minute:nowAbs()+(pending?1:0),round:CB?.round||0,
+    seg:pending||CB?.inSurprise?1:CB?.seg||1};
+}
+function foeEnabled(e){
+  return GHMonsterEffects.active(e)&&!GHMonsterEffects.expired(e,foeClock());
+}
+function fRec(f,k){return f?.fx?.find(e=>e.k===k&&foeEnabled(e))||null;}
+function fAdd(f,k,o){return GHMonsterEffects.add(f,k,o,foeClock());}
+function fDrop(f,k,reason){if(f?.fx?.length)GHMonsterEffects.drop(f,k,foeClock(),reason);}
+function helpless(f){return f?.fx?.find(e=>HELPLESS[e.k]&&foeEnabled(e))||null;}
 function helplessWord(f){const h=helpless(f);return h?HELPLESS[h.k]:'sleeping';}
 function absSeg(){return CB.round*10+(CB.inSurprise?0:(CB.seg||1));}
-function stuck(f){if(!f||!f.fx||!CB)return null;const s=f.fx.find(e=>STUCK[e.k]);if(!s)return null;if((s.seg!=null?absSeg()>s.seg:CB.round>s.to)||(s.hp!=null&&f.hp<s.hp)){fDrop(f,s.k);return stuck(f);}return s;}
+function stuck(f){
+  if(!f?.fx?.length||!CB)return null;
+  fDrop(f,e=>STUCK[e.k]&&e.hp!=null&&f.hp<e.hp,'damaged');
+  fDrop(f,e=>STUCK[e.k]&&GHMonsterEffects.expired(e,foeClock()),'expired');
+  return f.fx.find(e=>STUCK[e.k]&&foeEnabled(e))||null;
+}
 function isTurned(f){return !!fRec(f,'turned');}
 const late1=f=>CB.acted&&CB.acted.has(f)?1:0;
 // each round: helpless, turned and blind records that have run out come off, with a line for the first two
-function foeFxTick(){CB.foes.forEach(f=>{if(!f.fx)return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>',h=helpless(f);
-  if(h&&CB.round>h.to){fDrop(f,h.k);line(nm+' '+(h.k==='held'?'can move again.':h.k==='out'?'comes round.':'wakes.'));}
-  const tu=fRec(f,'turned');if(tu&&CB.round>tu.to){fDrop(f,'turned');if(fighting(f)){f.routing=false;line(nm+' is no longer turned.');}}
-  const b=fRec(f,'blind');if(b&&CB.round>b.to)fDrop(f,'blind');
-  const lt=fRec(f,'lit');if(lt&&CB.round>lt.to)fDrop(f,'lit');
-  const sl=fRec(f,'slowed');if(sl&&CB.round>sl.to){fDrop(f,'slowed');if(fighting(f))line(nm+' moves at its normal speed again.');}});}
+function foeFxTick(){
+  const clock=foeClock();
+  CB.foes.forEach(f=>{
+    if(!f.fx?.length)return;
+    const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
+    for(const e of f.fx){
+      if(!GHMonsterEffects.expired(e,clock))continue;
+      if(HELPLESS[e.k])line(nm+' '+(e.k==='held'?'can move again.':e.k==='out'?'comes round.':'wakes.'));
+      if(e.k==='turned'&&fighting(f)){f.routing=false;line(nm+' is no longer turned.');}
+      if(e.k==='slowed'&&fighting(f))line(nm+' moves at its normal speed again.');
+    }
+    fDrop(f,e=>GHMonsterEffects.expired(e,clock),'expired');
+  });
+}
 // the foe's effects as rows for the TARGET card (and the GM): name, what it does, where it came from, time left
-function foeFxRows(f){if(!f||!CB)return [];stuck(f);const R=(f.fx||[]).filter(e=>e.k!=='blind'||CB.round<=e.to).map(e=>{const D=FOE_FX[e.k]||[cap(e.k),'',e.k],
-  left=e.seg!=null?'until segment '+((e.seg-1)%10+1)+' of round '+Math.floor((e.seg-1)/10):e.to!=null?'until the end of round '+e.to:'';return {k:e.k,name:D[0],does:e.k==='slowed'&&e.n>1?'speed and blows cut '+(e.n===2?'to a quarter':'by '+(2**e.n))+' (slowed '+e.n+' times)':D[1],src:e.src||'',left};});
+function foeFxRows(f){if(!f||!CB)return [];stuck(f);const R=(f.fx||[]).filter(foeEnabled).map(e=>{const D=FOE_FX[e.k]||[cap(e.k),'',e.k],
+  left=e.seg!=null?'until segment '+((e.seg-1)%10+1)+' of round '+Math.floor((e.seg-1)/10):e.to!=null?'until the end of round '+e.to:'';return {k:e.k,instanceId:e.foeFx?.id,name:D[0],does:e.k==='slowed'&&e.n>1?'speed and blows cut '+(e.n===2?'to a quarter':'by '+(2**e.n))+' (slowed '+e.n+' times)':D[1],src:e.src||'',left};});
   const z=prayerAt(f);if(z)R.push({k:'prayer',name:'Prayer',does:'−1 to hit, damage and saves while in the area',src:z.src||'',left:'until the end of round '+z.to});return R;}
 function foeFxHtml(f){const R=foeFxRows(f);if(!R.length)return '';return '<div style="margin-top:4px;border-top:1px solid var(--brd3);padding-top:3px">'+R.map(e=>'<div style="font-size:13px;color:var(--tx2)"><b style="color:#f4ead2">'+ESC(e.name)+'</b> · '+ESC(e.does)+(e.src||e.left?'<div style="font-size:12px;color:var(--tx3)">'+ESC([e.src,e.left].filter(Boolean).join(' · '))+'</div>':'')+'</div>').join('')+'</div>';}
 function spSrc(w,I){return String(I.name).toLowerCase()+' ('+fxSrc(w)+')';}
@@ -8153,7 +8190,7 @@ function dispelMagic(w,I,c){
   const n=nowAbs();
   [ME0].concat(CB.allies).forEach(o=>{const q=o===ME0?ME():o;if(!okPos(o)&&o!==ME0)return;if(!inArea(A,q))return;const h=fxHolder(o);if(!h||!h.fx)return;
     h.fx.filter(e=>GHCharacterSpells.live(e,n)&&!e.monster).forEach(e=>{const D=FX_DEF[e.k];if(roll((D?D[0]:e.k)+' on '+(o===ME0?firstName():aFirst(o)),e.src,e.lvl,e.casterId))h.fx=h.fx.filter(x=>x!==e);});fxSave(o,'dispelled');});
-  CB.foes.forEach(f=>{if(f.dead||!f.fx||!inArea(A,f))return;f.fx.filter(e=>e.k!=='turned').forEach(e=>{const D=FOE_FX[e.k];if(roll((D?D[0]:e.k)+' on the '+f.name.toLowerCase(),e.src,e.lvl))fDrop(f,x=>x===e);});});
+  CB.foes.forEach(f=>{if(f.dead||!f.fx||!inArea(A,f))return;f.fx.filter(e=>e.k!=='turned'&&e.k!=='charmed'&&foeEnabled(e)).forEach(e=>{const D=FOE_FX[e.k];if(roll((D?D[0]:e.k)+' on the '+f.name.toLowerCase(),e.src,e.lvl,e.casterId))fDrop(f,x=>x===e,'dispelled');});});
   (CB.zones||[]).filter(z=>CB.round<=z.to).forEach(z=>{const nm=z.k==='stink'?'stinking cloud':z.k,
     whole=A.sph!=null?Math.hypot(z.x-A.x,z.y-A.y)+z.r<=A.sph+.01:Math.abs(z.x-A.x)+z.r<=A.half+.01&&Math.abs(z.y-A.y)+z.r<=A.half+.01,
     touch=A.sph!=null?Math.hypot(z.x-A.x,z.y-A.y)<z.r+A.sph:Math.abs(z.x-A.x)<z.r+A.half&&Math.abs(z.y-A.y)<z.r+A.half;
@@ -8204,8 +8241,8 @@ function cloudRound(z,first){
   CB.foes.forEach(f=>{if(!fighting(f)||helpless(f)||stuck(f)||(z.clear&&z.clear.has(f))||Math.hypot(f.x-z.x,f.y-z.y)>z.r||inHole(z,f))return;
     if(f.M.undead||f.M.golemMagic||zoneResisted(z,f))return;
     const late=late1(f),nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>',src=z.src||'stinking cloud';
-    if(foeSave(f,0,'the vapours')){z.clear=z.clear||new Set();z.clear.add(f);fAdd(f,'choking',{to:CB.round+late,hit:0,src});line(nm+' staggers clear of the cloud — it can do nothing else this round.');}
-    else{const n=d(4)+1;fAdd(f,'retching',{to:CB.round+n-1+late,hit:4,src});f.routing=false;line(nm+' falls retching and gagging — <b class="hit">helpless to act for '+n+' rounds</b>.');}});
+    if(foeSave(f,0,'the vapours')){z.clear=z.clear||new Set();z.clear.add(f);fAdd(f,'choking',{to:CB.round+late,hit:0,src,casterId:z.casterId||null,lvl:z.lvl??null});line(nm+' staggers clear of the cloud — it can do nothing else this round.');}
+    else{const n=d(4)+1;fAdd(f,'retching',{to:CB.round+n-1+late,hit:4,src,casterId:z.casterId||null,lvl:z.lvl??null});f.routing=false;line(nm+' falls retching and gagging — <b class="hit">helpless to act for '+n+' rounds</b>.');}});
 }
 // A blast that catches your own side (fireball's backblast, PG p. 216; a lightning bolt, p. 218): save vs spells for half, with
 // Dexterity's agility modifier (1.1.3); resist fire adds +3 and halves fire again (p. 134); a character who fails the save puts
@@ -8244,10 +8281,10 @@ function fireCells(t){
 // fire flashes through a web and burns it away: 2d4 to everything caught in it (PG p. 214)
 function burnWeb(){
   const T=CB.foes.filter(f=>fighting(f)&&fRec(f,'webbed'));if(!T.length)return;line('The web <b class="hit">catches fire</b> and flashes away.');
-  T.forEach(f=>{fDrop(f,'webbed');if(f.M.fireImmune)return;const n=d(4)+d(4);CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;f.fx=null;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+  T.forEach(f=>{fDrop(f,'webbed','burned');if(f.M.fireImmune)return;const n=d(4)+d(4);CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
     line('The burning web: <b>'+n+'</b> damage to the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>'+(f.dead?' — <b class="hit">it falls</b>.':'.'));});
 }
-function slay(f,how){if(f.hp>0)CombatFeedback.solo(f,f.hp);f.hp=Math.min(f.hp,0);f.dead=true;f.fx=null;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
+function slay(f,how){if(f.hp>0)CombatFeedback.solo(f,f.hp);f.hp=Math.min(f.hp,0);f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
 
 // ── who casts ──
 const wChar=w=>w===ME0?CUR:w.ch;
@@ -8348,7 +8385,7 @@ function resolvePending(upto){if(!CB)return;CB.pending??=[];const isDue=p=>p.rou
 // the spell and the blow both land, even if either or both combatants are killed
 function disruptCast(w){if(!CB)return;{const dc=declOf(w);if(dc&&dc.k==='cast'&&!dc.begun&&!dc.lost&&!(dc.I&&dc.I.ct<=1&&!CB.inSurprise&&segOfW(w)===CB.seg)){dc.lost=true;dc.lostBy=CB.striker||'';dc.lostSeg=CB.seg||0;dc.e.cast=(+dc.e.cast||0)+1;line(wTag(w)+' is struck before the casting — the <b>'+ESC(dc.I.name)+'</b> spell is lost.');}}if(!CB.pending)return;CB.pending.forEach(p=>{if(p.w===w&&!p.lost&&!(CB.inSurprise?p.round===0&&p.done===CB.sseg:p.round===CB.round&&p.done===CB.seg)){p.lost=true;p.lostBy=CB.striker||'';p.lostSeg=CB.seg||0;line(wTag(w)+' is struck — the <b>'+ESC(p.I.name)+'</b> spell is lost.');}});}
 // Reactions replace normal spell damage and its saving throw.
-function monsterSpellDefense(f,k,level){
+function monsterSpellDefense(f,k,level,casterId=null){
   const m=f.M,fire=k==='fireball'||k==='burning hands',bolt=k==='lightning bolt';
   if(!m.golemMagic&&!(bolt&&m.lightningImmune))return false;
   const name=ESC(f.name);
@@ -8361,7 +8398,7 @@ function monsterSpellDefense(f,k,level){
     }
   }else if(m.golemMagic==='iron'&&bolt||m.golemMagic==='flesh'&&fire){
     const rounds=bolt?3:d(6)+d(6),prev=fRec(f,'slowed');
-    fAdd(f,'slowed',{n:1,from:CB.round+1,to:Math.max(prev?.to||0,CB.round+rounds),src:k,lvl:level});
+    fAdd(f,'slowed',{n:1,from:CB.round+1,to:Math.max(prev?.to||0,CB.round+rounds),src:k,lvl:level,casterId});
     sys(name+' · slowed for '+rounds+' rounds instead of taking damage.');
   }else sys(name+' · immune to '+ESC(k)+'.');
   return true;
@@ -8372,8 +8409,8 @@ function resolveSpell(P){
   if(DMG_SPELLS.has(k))breakInvis(w);
   {const dn=w===ME0?CB.pcDownAt:w.downAt,now=P.done!=null&&dn&&dn.r===P.round&&dn.s===P.done;     // struck down in the very segment it goes off: it still does (GM ruling, 14 Dec 2026)
    if(w===ME0?(CB.pcOut||curHp()<=0&&!now):(!allyUp(w)&&!now)){line(wTag(w)+'’s <b>'+ESC(I.name)+'</b> spell is lost.');return;}}
-  const resisted=f=>monsterSpellDefense(f,k,L)||Barghest.resists(f,L);
-  const dmgFoe=(f,n,how)=>{CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;f.fx=null;f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+  const resisted=f=>monsterSpellDefense(f,k,L,fxActorId(w))||Barghest.resists(f,L);
+  const dmgFoe=(f,n,how)=>{CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
     line(how+': <b>'+n+'</b> damage to the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>'+(f.dead?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.'));};
   if(k==='magic missile'){let f=t;if(!fighting(f)){f=nearestOf(w,CB.foes.filter(x=>fighting(x)&&canSee(x.x,x.y)&&dist(w,x)<=(rangeSq(I)||99)));if(!f){line('The missiles find no target.');return;}}
     if(resisted(f))return;
@@ -8386,7 +8423,7 @@ function resolveSpell(P){
     bands.forEach(g=>{const cap=SPB.sleepCreatureCapacity(g.L[0].hd);hit.push(...g.L.slice(0,cap.count));
       sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');});
     for(let i=hit.length-1;i>=0;i--)if(resisted(hit[i].f)||resistEnchantment(hit[i].f,'Sleep'))hit.splice(i,1);
-    hit.forEach(o=>{fAdd(o.f,'sleep',{to:CB.round+5*L,src:spSrc(w,I),lvl:I.L});o.f.routing=false;});
+    hit.forEach(o=>{fAdd(o.f,'sleep',{to:CB.round+5*L,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});o.f.routing=false;});
     line(hit.length?hit.map(o=>'the <b class="foe">'+ESC(o.f.name.toLowerCase())+'</b>').join(', ')+' '+(hit.length>1?'drop':'drops')+' into a magical sleep.':'<b>Sleep</b> touches nothing that it can overcome.');return;}
   if(k==='hold person'){
     // PG pp. 133, 217: bipedal persons of Medium size or smaller; the save is harder the fewer are chosen
@@ -8397,7 +8434,7 @@ function resolveSpell(P){
     const dur=I.cls==='cleric'?4+L:2*L;
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if(foeSave(f,mod)){line(nm+' shakes off the hold.');return;}
-      fAdd(f,'held',{to:CB.round+dur,src:spSrc(w,I),lvl:I.L});f.routing=false;f.cmd=null;line(nm+' stiffens and stands rigid — <b class="hit">held</b> for '+dur+' rounds.');});
+      fAdd(f,'held',{to:CB.round+dur,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;f.cmd=null;line(nm+' stiffens and stands rigid — <b class="hit">held</b> for '+dur+' rounds.');});
     T.forEach(f=>moraleCheck(f.gid));return;}
   if(k==='color spray'){
     // PG p. 183: a 45° cone, 10 ft long per level; no more than 1d6 creatures, the fewest hit dice first; those above the
@@ -8409,9 +8446,9 @@ function resolveSpell(P){
     if(!hit.length){line('The colours wash over empty air.');return;}
     hit.forEach(o=>{const f=o.f;if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if((o.hd>L||o.hd>=6)&&foeSave(f,0)){line(nm+' blinks the colours away.');return;}
-      if(o.hd<=L){const n=d(4)+d(4);fAdd(f,'out',{to:CB.round+n-1+late1(f),src:spSrc(w,I),lvl:I.L});f.routing=false;f.cmd=null;line(nm+' drops <b class="hit">unconscious</b> for '+n+' rounds.');}
-      else if(o.hd<=L+2){const n=d(4);fAdd(f,'blind',{to:CB.round+n-1+late1(f),src:spSrc(w,I),lvl:I.L});line(nm+' is <b class="hit">blinded</b> for '+n+' round'+(n===1?'':'s')+'.');}
-      else{const n=d(4)+d(4);fAdd(f,'stunned',{seg:absSeg()+n,hit:4,src:spSrc(w,I),lvl:I.L});line(nm+' is <b class="hit">stunned</b> for '+n+' segments.');}});
+      if(o.hd<=L){const n=d(4)+d(4);fAdd(f,'out',{to:CB.round+n-1+late1(f),casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;f.cmd=null;line(nm+' drops <b class="hit">unconscious</b> for '+n+' rounds.');}
+      else if(o.hd<=L+2){const n=d(4);fAdd(f,'blind',{to:CB.round+n-1+late1(f),casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});line(nm+' is <b class="hit">blinded</b> for '+n+' round'+(n===1?'':'s')+'.');}
+      else{const n=d(4)+d(4);fAdd(f,'stunned',{seg:absSeg()+n,hit:4,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});line(nm+' is <b class="hit">stunned</b> for '+n+' segments.');}});
     hit.forEach(o=>moraleCheck(o.f.gid));return;}
   if(k==='entangle'){
     // PG p. 161: plants in a 20 ft radius; a failed save holds a creature fast for the turn — no move, attack or spell,
@@ -8420,7 +8457,7 @@ function resolveSpell(P){
     if(!T.length){line('The plants writhe and lash, but catch nothing.');return;}
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if(foeSave(f,0)){line(nm+' tears loose of the grasping plants.');return;}
-      fAdd(f,'entangled',{to:CB.round+9+late1(f),hit:0,src:spSrc(w,I),lvl:I.L});f.routing=false;line(nm+' is <b class="hit">held fast by the plants</b> for a turn.');});
+      fAdd(f,'entangled',{to:CB.round+9+late1(f),hit:0,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;line(nm+' is <b class="hit">held fast by the plants</b> for a turn.');});
     return;}
   if(k==='web'){
     // sixteen 5 ft squares, taken as a 20 ft square about the point; feet through the web a turn by size (GM ruling)
@@ -8429,7 +8466,7 @@ function resolveSpell(P){
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>',edge=Math.max(0,(half-Math.max(Math.abs(f.x-t.x),Math.abs(f.y-t.y)))*ftSq()),pass=foeSave(f,-2),sz=f.M.size||'M';
       if(pass&&edge<=5){line(nm+' leaps clear of the web.');return;}
       const sp=pass?Math.max(1,2*(ftT[sz]||0)):(ftT[sz]||0),need=sp?Math.ceil(Math.max(edge,1)/sp*10):Infinity,late=CB.acted&&CB.acted.has(f)?1:0;
-      fAdd(f,'webbed',{to:Math.min(last,CB.round+need-1+late),hit:0,fail:!pass,from:CB.round,src:spSrc(w,I),lvl:I.L});f.routing=false;
+      fAdd(f,'webbed',{to:Math.min(last,CB.round+need-1+late),hit:0,fail:!pass,from:CB.round,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;
       line(nm+(sp?' is caught, and must fight '+Math.round(Math.max(edge,1))+' ft through the strands at '+sp+' ft a turn':' is <b class="hit">trapped fast</b> in the web')+' — it can do nothing else'+(need<=20*L?' for '+(need+late)+' round'+(need+late===1?'':'s'):' while the web lasts')+'.');});
     return;}
   if(k==='hypnotism'){
@@ -8441,7 +8478,7 @@ function resolveSpell(P){
     line(wTag(w)+' speaks softly: “You have no quarrel with us.”');
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if(foeSave(f,0)){line(nm+' is not taken in.');return;}
-      fAdd(f,'hypnotised',{to:CB.round+L+late1(f),hit:0,hp:f.hp,src:spSrc(w,I),lvl:I.L});f.routing=false;line(nm+' lowers its guard and <b class="hit">stands aside</b> for '+(L+1)+' rounds — a blow will end it.');});
+      fAdd(f,'hypnotised',{to:CB.round+L+late1(f),hit:0,hp:f.hp,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;line(nm+' lowers its guard and <b class="hit">stands aside</b> for '+(L+1)+' rounds — a blow will end it.');});
     return;}
   if(k==='fireball'){
     const area=fireCells(t),inB=o=>area?area.has(o):Math.hypot(o.x-t.x,o.y-t.y)<=sq5(4.05),dice=Array.from({length:L},()=>d(6)),dmg=dice.reduce((a,b)=>a+b,0);
@@ -8469,7 +8506,7 @@ function resolveSpell(P){
     [...new Set(F.map(f=>f.gid))].forEach(g=>moraleCheck(g));hud();return;}
   if(k==='resist fire'){addFx(t,'rfire',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});line('<b>Resist fire</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: +3 on saves against fire, fire damage halved.');return;}
   if(k==='stinking cloud'){
-    const z={k:'stink',x:t.x,y:t.y,r:sq5(4.05),to:CB.round+L-1,src:spSrc(w,I),lvl:I.L};CB.zones=CB.zones||[];CB.zones.push(z);
+    const z={k:'stink',x:t.x,y:t.y,r:sq5(4.05),to:CB.round+L-1,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L};CB.zones=CB.zones||[];CB.zones.push(z);
     line('A <b>stinking cloud</b> billows out, 20 ft in radius, for '+L+' round'+(L===1?'':'s')+'.');cloudRound(z,true);return;}
   if(k==='burning hands'){const dx=t.x-w.x,dy=t.y-w.y,ang=Math.atan2(dy,dx);
     const hit=CB.foes.filter(f=>fighting(f)&&gap(w,f)<=1&&(f===t||Math.abs(((Math.atan2(f.y-w.y,f.x-w.x)-ang+Math.PI*3)%(Math.PI*2))-Math.PI)<=Math.PI/3));
@@ -8479,7 +8516,7 @@ function resolveSpell(P){
     if(resisted(t)||resistEnchantment(t,'Charm'))return;
     const need=monSave(t),r=d(20);sys('Save vs spells: d20 <b>'+r+'</b>, needs '+need+'.');
     if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> shakes off the charm.');return;}
-    t.surrendered=true;t.charmed=true;t.routing=false;fDrop(t,e=>HELPLESS[e.k]);line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
+    t.surrendered=true;t.charmed=true;t.routing=false;fDrop(t,e=>HELPLESS[e.k],'charmed');fAdd(t,'charmed',{casterId:fxActorId(w),src:spSrc(w,I),lvl:L});line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
   if(k==='command'){if(!fighting(t)){line('The word falls on no one.');return;}
     // PG p. 128: golems, constructs, elementals and undead are immune; the target must hear the word but need not know the
     // language (GM ruling, Dec 2026); it saves only with High Intelligence or better, or 6 or more hit dice
@@ -8498,9 +8535,9 @@ function resolveSpell(P){
   if(k==='mirror image'){const n=I.cls==='illusionist'?d(4)+1:d(4),dur=I.cls==='illusionist'?3*L:2*L;addFx(w,'mirror',dur,fxSrc(w),{casterId:fxActorId(w),lvl:L,n});line('<b>Mirror image</b>: '+n+' image'+(n>1?'s':'')+' of '+wTag(w)+' for '+dur+' rounds — each blow goes at random to '+(w===ME0?'you':'the caster')+' or an image.');return;}
   if(k==='faerie fire'){let cap=L;const R=sq5(16)+.5,T=[];[t].concat(CB.foes.filter(f=>f!==t).sort((a,b)=>dist(a,t)-dist(b,t))).forEach(f=>{if(!fighting(f)||dist(w,f)>R||!canSee(f.x,f.y))return;const c=f.M.size==='L'?99:f.M.size==='S'||f.M.size==='T'?.5:1;if(c<=cap+1e-9){cap-=c;T.push(f);}});
     if(!T.length){line('<b>Faerie fire</b> finds no foe it can outline'+(fighting(t)&&t.M.size==='L'?' — the '+ESC(t.name.toLowerCase())+' is too large.':'.'));return;}
-    const dur=4*L;T.filter(f=>!resisted(f)).forEach(f=>fAdd(f,'lit',{to:CB.round+dur,src:spSrc(w,I),lvl:L}));line('<b>Faerie fire</b> outlines '+T.map(f=>'the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>').join(', ')+' in pale flame for '+dur+' rounds — +2 to hit '+(T.length>1?'them':'it')+'.');return;}
+    const dur=4*L;T.filter(f=>!resisted(f)).forEach(f=>fAdd(f,'lit',{to:CB.round+dur,casterId:fxActorId(w),src:spSrc(w,I),lvl:L}));line('<b>Faerie fire</b> outlines '+T.map(f=>'the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>').join(', ')+' in pale flame for '+dur+' rounds — +2 to hit '+(T.length>1?'them':'it')+'.');return;}
   if(k==='dispel magic'){dispelMagic(w,I,t);return;}
-  if(k==='prayer'){const p=w===ME0?ME():w,z={k:'prayer',x:p.x,y:p.y,r:sq5(12),to:CB.round+L-1,src:spSrc(w,I),lvl:I.L};CB.zones=(CB.zones||[]).filter(o=>!(o.k==='prayer'&&o.src===z.src));CB.zones.push(z);
+  if(k==='prayer'){const p=w===ME0?ME():w,z={k:'prayer',x:p.x,y:p.y,r:sq5(12),to:CB.round+L-1,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L};CB.zones=(CB.zones||[]).filter(o=>!(o.k==='prayer'&&o.src===z.src));CB.zones.push(z);
     line('<b>Prayer</b> from '+wTag(w)+' for '+L+' round'+(L>1?'s':'')+': your side within 60 ft of this spot is +1 to hit, damage and saves; foes there are −1.');return;}
   if(k==='haste'){const P=o=>o===ME0?ME():o,c=P(t),half=sq5(4)+.01,inA=o=>{const p=P(o);return Math.abs(p.x-c.x)<=half&&Math.abs(p.y-c.y)<=half;};
     const S=[ME0].concat(CB.allies).filter(o=>(o===ME0?curHp()>0&&!CB.pcOut:allyUp(o))&&inA(o)).sort((a,b)=>dist(P(w),P(a))-dist(P(w),P(b))).slice(0,L);
@@ -8509,7 +8546,7 @@ function resolveSpell(P){
     line('<b>Haste</b>: '+S.map(o=>o===ME0?'<b>'+ESC(firstName())+'</b>':allyName(o)).join(', ')+' — twice the movement and attacks for '+dur+' rounds (extra blows from next round); '+(S.length>1?'each ages':'ages')+' two years.');return;}
   if(k==='slow'){const half=sq5(4)+.01,T=CB.foes.filter(f=>fighting(f)&&Math.abs(f.x-t.x)<=half&&Math.abs(f.y-t.y)<=half).sort((a,b)=>a===t?-1:b===t?1:dist(a,t)-dist(b,t)).slice(0,L);
     if(!T.length){line('<b>Slow</b> finds no foe in the area.');return;}
-    const dur=3+L;T.forEach(f=>{if(resisted(f))return;const o=fRec(f,'slowed'),n=o&&CB.round<=o.to?(o.n||1)+1:1;fAdd(f,'slowed',{to:Math.max(CB.round+dur,o&&o.to||0),n,from:CB.round+1,src:spSrc(w,I),lvl:L});});
+    const dur=3+L;T.forEach(f=>{if(resisted(f))return;const o=fRec(f,'slowed'),n=o&&CB.round<=o.to?(o.n||1)+1:1;fAdd(f,'slowed',{to:Math.max(CB.round+dur,o&&o.to||0),n,from:CB.round+1,casterId:fxActorId(w),src:spSrc(w,I),lvl:L});});
     line('<b>Slow</b>: '+T.map(f=>'the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>').join(', ')+' — half speed, a blow only every other round, for '+dur+' rounds.');return;}
   if(k==='protection from evil'){addFx(t,'pfe',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});line('<b>Protection from evil</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: evil foes −2 to hit, +2 to saves.');return;}
   if(k==='shield'){addFx(w,'shield',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});line('<b>Shield</b> on '+wTag(w)+' for '+I.dur+' rounds: AC 4 in melee, AC 3 against arrows and bolts.');return;}
@@ -8527,8 +8564,8 @@ function turnUndead(w){
     if(res.result==='roll'){const r=d(20);sys('Turn undead: d20 <b>'+r+'</b>, needs '+res.needed+'.');if(r<res.needed){line('The '+ESC(ty)+'s are not turned.');return;}}
     const n=ADNDMonsters.rollDice(res.affected),pool=und.filter(f=>f.M.undead===ty).sort((a,b)=>dist(w,a)-dist(w,b)).slice(0,n);
     sys('Affected: '+res.affected+' → '+n+'.');
-    pool.forEach(f=>{if(res.result==='destroyed'){f.hp=0;f.dead=true;f.turnDestroyed=true;f.diedRound=CB.round;f.diedSeg=CB.seg;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">crumbles to dust</b>.');}
-      else{fAdd(f,'turned',{to:CB.round+ADNDMonsters.rollDice(RULES.TURNED_DURATION_ROUNDS_DICE||'3d4'),src:'turned by '+fxSrc(w)});f.routing=true;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">is turned</b> and flees.');}});
+    pool.forEach(f=>{if(res.result==='destroyed'){f.hp=0;f.dead=true;fDrop(f,()=>true,'death');f.turnDestroyed=true;f.diedRound=CB.round;f.diedSeg=CB.seg;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">crumbles to dust</b>.');}
+      else{fAdd(f,'turned',{to:CB.round+ADNDMonsters.rollDice(RULES.TURNED_DURATION_ROUNDS_DICE||'3d4'),casterId:fxActorId(w),src:'turned by '+fxSrc(w)});f.routing=true;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">is turned</b> and flees.');}});
   });
   wEnd(w);
 }
@@ -9398,7 +9435,7 @@ function gmWin(tab){
     W('gm-healco').onclick=()=>{party().forEach(m=>{setAHp(m,aMax(m));m.recoverUntil=null;});saveRet();gmLog('healed your company.');hud();draw();};
     W('gm-givexp').onclick=()=>{const n=Math.max(1,Math.floor(+W('gm-xp').value||0));awardXP(n);gmLog('gave '+n.toLocaleString()+' experience.');hud();gmWin('powers');};
     W('gm-train').onclick=()=>{{const cl=clsList(CUR),o=trainedLevels(CUR),n=readyLevels();cl.forEach((k,i)=>addBookPick(CUR,k,Math.max(0,(+n[i]||0)-(+o[i]||0))));}CUR.levelTrained=readyLevels().join('/');CUR.level=CUR.levelTrained;saveChar(CUR);gmLog('trained you to level '+ESC(CUR.level)+'.');hud();gmWin('powers');};
-    if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;f.routing=false;f.diedRound=CB.round;f.diedSeg=-1;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
+    if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;fDrop(f,()=>true,'death');f.routing=false;f.diedRound=CB.round;f.diedSeg=-1;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
     if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
   }
   if(T==='world'){

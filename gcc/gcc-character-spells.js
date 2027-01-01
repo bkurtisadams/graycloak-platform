@@ -19,7 +19,15 @@ globalThis.GHCharacterSpells=(()=>{
   register('invis','invisibility','Invisibility',[
     {stat:'enemyToHit',add:-4},{stat:'save',add:4}],['attack','damagingSpell']);
   register('mirror','mirror_image','Mirror Image',[],['imageHit']);
-  const tracked=e=>!e.monster&&defs.has(e.k);
+  // Monster attacks belong to the victim's clock. Their category and the
+  // monster flag keep them separate from dispellable character magic.
+  const attacks=new Map([['shadowDrain','Shadow touch'],['petrified','Petrified'],['paralysis','Paralysis']]);
+  for(const [key,name] of attacks){
+    const type='monster_'+key;
+    E.define(type,{name,category:'monster'});
+    defs.set(key,type);
+  }
+  const tracked=e=>defs.has(e.k)&&!!e.monster===attacks.has(e.k);
   const record=e=>e.spellFx||e.lightFx;
   // Combat holds references to actor rows. Reflect engine changes without a
   // storage read on every attack preview or frame. Release ended instances.
@@ -70,6 +78,7 @@ globalThis.GHCharacterSpells=(()=>{
       .filter(f=>f.data.scope===scope).map(f=>[f.id,f])):null;
     for(const e of holder.fx||[]){
       if(!tracked(e))continue;
+      if(e.k==='shadowDrain')e.expiries=e.expiries||[];
       if(!e.spellFx){
         if(!(e.until>minute)&&!(e.open&&e.until==null))continue;
         const sourceId=e.casterId||(e.src==='the GM'?'gm':'unknown');
@@ -95,6 +104,10 @@ globalThis.GHCharacterSpells=(()=>{
       fx.status=e.off?'suppressed':'active';
       fx.targetId=target;
       fx.data.scope=scope;
+      if(e.k==='shadowDrain'){
+        fx.data.expiries=e.expiries.slice();
+        fx.data.sources=e.sources||e.expiries.map(()=>fx.sourceId);
+      }
       if(e.k==='mirror')fx.data.images=e.n??0;
       if(e.k==='str'){
         fx.data.bonus=e.n??0;

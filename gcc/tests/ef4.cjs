@@ -92,7 +92,9 @@ const legacy={_id:'old',fx:[{k:'str',src:'Unknown mage',n:4,until:t+45,off:true}
 c=boot(legacy);E=c.GHEffects;
 c.syncActorSpells(c.ME0,'restore');
 const before=JSON.stringify(E.list('old'));
-assert.equal(E.list('old').length,2);
+assert.equal(E.list('old').length,3);
+assert.equal(E.list('old')[2].category,'monster');
+assert.equal(E.list('old')[2].expiresAt,null);
 assert.equal(E.list('old')[0].sourceId,'unknown');
 assert.equal(E.list('old')[0].data.bonus,4);
 assert.equal(E.list('old')[0].status,'suppressed');

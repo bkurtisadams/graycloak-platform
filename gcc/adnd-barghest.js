@@ -35,7 +35,7 @@ window.Barghest=(()=>{
     if(f.M.canine&&!foeSave(f,0,'magical fire')){
       f.fled=true;
       f.whelp.banished=true;
-      f.fx=null;
+      if(f.fx?.length)fDrop(f,()=>true,'banished');
       sys(ESC(f.name)+' is banished to Gehenna.');
     }
     return true;
