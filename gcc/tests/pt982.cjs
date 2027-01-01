@@ -2,13 +2,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const keys=new Map(),group=['b','a','c','d'],log=[];
 const store={setItem:(k,v)=>keys.set(k,v),getItem:k=>keys.get(k)??null,removeItem:k=>keys.delete(k)};
 const ctx=vm.createContext({
-  window:null,console,GHSave:store,localStorage:store,CUR:{_id:'b'},
+  window:null,crypto:require("node:crypto").webcrypto,console,GHSave:store,localStorage:store,CUR:{_id:'b'},
   ADNDWhere:{pc:'b',company:()=>group.slice(1),clockKey:id=>'clock:'+id,scoped:(name,id)=>name+':camp:'+id},
   logl:s=>log.push(s),Math:Object.create(Math)
 });
 ctx.window=ctx;
 const load=file=>fs.readFileSync(__dirname+'/../'+file,'utf8');
-for(const file of ['gcc-time.js','gcc-march.js'])vm.runInContext(load(file),ctx);
+for(const file of ['gcc-time.js','gcc-effects.js','gcc-rest-effects.js','gcc-march.js'])vm.runInContext(load(file),ctx);
 const M=ctx.GHMarch,T=ctx.GHTime;
 const midnight=571*364*1440;
 const key=id=>ctx.ADNDWhere.scoped('gh-field-book',id);
@@ -27,6 +27,9 @@ function check(exhausted){
     assert.equal(m.last.resolvedAt,midnight);
     assert.equal(m.last.exhausted,exhausted);
     assert.equal(!!m.exhausted,exhausted);
+    const effects=ctx.GHEffects.list(id,{type:'rest_exhaustion'});
+    assert.equal(effects.length,Number(exhausted));
+    if(exhausted)assert.equal(effects[0].startedAt,midnight*10);
   }
   assert.equal(log.filter(s=>s.includes('Midnight')).length,1);
   assert.equal(store.getItem(key('reserve')),null);
@@ -51,10 +54,16 @@ start();
 Object.assign(ctx,{SC:'dungeon',SCENES:{dungeon:{dungeon:true}},CB:null,d:()=>1,
   nowAbs:()=>midnight-1,addMinutes:(c,n)=>T.sync(group,midnight-1+n),ESC:String,
   toast(){},saveChar(){},saveRet(){},savePos(){},hud(){},draw(){}});
+Object.assign(ctx,{ME0:{},party:()=>[],fxActorId:()=>ctx.CUR._id});
+vm.runInContext(load('adnd-game.html').match(/function logSceneRest[\s\S]*?\n\}/)[0],ctx);
 vm.runInContext(load('adnd-dungeon-rest.js').replace("SC==='dungeon'?wander(start+elapsed):patrol()","({gmOnly:true,name:'Test',number:1})"),ctx);
 assert.equal(ctx.DungeonRest.check(480,[],'Camp',book('b')),true);
 check(true);
 assert.equal(book('b').campMinutes,1);
+const partial=ctx.GHEffects.list('b',{history:true,type:'rest_rest'});
+assert.equal(partial.length,1);
+assert.equal(partial[0].duration,10);
+assert.equal(partial[0].data.interrupted,true);
 assert.equal(book('b').food,2);
 assert.equal(T.absolute(T.read('b')),midnight);
 console.log('PASS interrupted dungeon supplies do not restore pending roll');

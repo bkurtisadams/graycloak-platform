@@ -106,6 +106,7 @@ with sync_playwright() as pw:
     card.locator('.rc-go').click()
     assert ev('finishTrip()')[0]==0
     assert ev("[...'abcd'].every(id=>{const m=GHWild.read(ADNDWhere.scoped('gh-field-book',id)).march;return m.exhausted&&m.last.roll===GHWild.read().march.last.roll&&m.last.peak===2})")
+    assert ev("[...'abcd'].every(id=>{const r=GHEffects.list(id,{type:'rest_exhaustion'});return r.length===1&&r[0].startedAt%14400===0&&r[0].duration===null&&r[0].targetId===id})")
     print('PASS one midnight roll at peak pace')
     ev('routeAt(1440)')
     page.once('dialog',lambda d:d.dismiss())
@@ -120,11 +121,13 @@ with sync_playwright() as pw:
     assert page.locator('[name=until]').input_value()=='1440'
     page.click('#gh-field[data-camp] button:last-child')
     assert ev('!GHMarch.exhausted()&&GHWild.read().march.pending.minutes===90')
+    assert ev("!GHEffects.list('b',{type:'rest_exhaustion'}).length&&GHEffects.list('b',{type:'rest_review'})[0].data.minutes===90")
     print('PASS full day of rest retains pending GM decision')
     assert not ev('GHMarch.canResolve()')
     ev("document.body.classList.add('gh-gm')")
     page.once('dialog',lambda d:d.accept('GM reviewed the crossing'))
     ev('GHMarch.resolve()')
+    assert ev("!GHEffects.list('b',{type:'rest_review'}).length")
     assert ev("GHWild.read().march.ruling.note==='GM reviewed the crossing'&&!GHWild.read().march.pending")
     ev('routeAt(2*1440+1410)')
     sel.select_option('2')
@@ -146,7 +149,9 @@ with sync_playwright() as pw:
       const ids=[CUR._id,...party().map(m=>m.id)];
       const read=id=>JSON.parse(GHSave.getItem(ADNDWhere.scoped('gh-field-book',id))).march;
       if(!ids.every(id=>read(id).exhausted))throw Error('Missing exhaustion on scene handoff');
+      if(!effectsOf(ME0).some(e=>e.name==='Exhausted'))throw Error('Missing exhaustion on sheet');
       restDays(1);
+      if(effectsOf(ME0).some(e=>e.name==='Exhausted'))throw Error('Stale exhaustion on sheet');
       return ids.map(id=>!!read(id).exhausted);
     }''')
     assert result==[False]*4,result

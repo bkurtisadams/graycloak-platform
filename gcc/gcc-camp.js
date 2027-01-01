@@ -50,22 +50,29 @@ window.GHCamp=(()=>{
     const api=runtime();
     return people.map(p=>{
       const copy=p.c&&structuredClone(p.c), study=copy?api.spellsRested(copy):0;
+      const blocks=[];
       let rest=0,best=0,free=0,ready=false,remaining=study;
       for(let t=from;t<to;){
         const next=Math.min(to,t+240-t%240);
-        if(ids[slot(t)]===p.who)rest=0;
+        if(ids[slot(t)]===p.who){
+          rest=0;GHRestEffects.block(blocks,'watch',t,next);
+        }
         else{
           const n=next-t;free+=n;
           const quiet=Math.min(n,Math.max(0,api.REST_MIN-rest));
           rest+=n;best=Math.max(best,rest);
-          if(best>=api.REST_MIN){ready=true;remaining=Math.max(0,remaining-(n-quiet));}
+          const used=best>=api.REST_MIN?Math.min(remaining,n-quiet):0;
+          if(best>=api.REST_MIN){ready=true;remaining-=used;}
+          GHRestEffects.block(blocks,'rest',t,t+quiet);
+          GHRestEffects.block(blocks,'study',t+quiet,t+quiet+used);
+          GHRestEffects.block(blocks,'rest',t+quiet+used,next);
         }
         t=next;
       }
       // Off-duty minutes include meals and quiet activities. Only study and
       // watch have measured durations, so do not claim the rest was sleep.
       const studied=study-remaining;
-      return {...p,copy,study,studied,watch:to-from-free,rest:free-studied,ready:ready&&!remaining};
+      return {...p,copy,study,studied,blocks,watch:to-from-free,rest:free-studied,ready:ready&&!remaining};
     });
   }
   function record(text,j,at){
@@ -98,6 +105,17 @@ window.GHCamp=(()=>{
         interrupted,ready:!interrupted&&r.ready};
     }
     for(const [key,b] of books)if(!GHWild.save(b,key))throw Error('Camp record could not be saved.');
+    // Keep the two sides of a broken camp separate. The summary in the
+    // field book includes earlier blocks, but not time spent in combat.
+    const synced=new Set();
+    for(const r of rows){
+      const owner=String(r.pcId||activePcId());
+      GHRestEffects.history(owner,r.pcId||r.who,'Wilderness camp',r.blocks,interrupted);
+      if(!synced.has(owner)){
+        GHRestEffects.sync(owner,books.get(bookKey(r)),to);
+        synced.add(owner);
+      }
+    }
   }
   function finish(from,to,j=null){
     if(!(to>from))return;

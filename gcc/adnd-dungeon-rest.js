@@ -4,9 +4,9 @@ window.DungeonRest=(()=>{
   const key=()=>ADNDWhere.scoped('gh-field-book',CUR._id);
   const read=()=>JSON.parse(GHSave.getItem(key())||'{}')||{};
   function roster(){
-    const list=recovering()?[]:[{name:firstName(),ch:CUR}];
+    const list=recovering()?[]:[{name:firstName(),ch:CUR,actor:ME0}];
     for(const m of party())if(!m.dead&&walks(m)&&okPos(m)&&fitToFight(m)&&dist(m,tok)<=sq5(4)&&clearSight(tok,m.x,m.y))
-      list.push({name:aFirst(m),ch:m.ch});
+      list.push({name:aFirst(m),ch:m.ch,actor:m});
     return list;
   }
   function panel(){
@@ -220,6 +220,7 @@ window.DungeonRest=(()=>{
       const guard=guards.length?guards[Math.floor((elapsed-1)/120)%guards.length]:null;
       if(!exploring){
         addMinutes(CUR,elapsed);
+        if(activity==='Camp')logSceneRest(start,elapsed,guards,true);
         if(book?.track)consume(book,elapsed);
         logl(activity+' interrupted after '+elapsed+' minutes. '+(guard?ESC(guard.name)+' sounds the alarm.':'No lookout on duty.'));
       }else if(SC!=='dungeon')logl('Wandering encounter during '+activity.toLowerCase()+' · d6 rolled 1.');
@@ -272,7 +273,9 @@ window.DungeonRest=(()=>{
       const c=guards[t/120%guards.length].ch;
       duty.set(c,(duty.get(c)||0)+Math.min(120,minutes-t));
     }
-    return c=>minutes-(duty.get(c)||0)>=REST_MIN;
+    const slept=c=>minutes-(duty.get(c)||0)>=REST_MIN;
+    slept.guards=guards;
+    return slept;
   }
   return {here,panel,camp,check,explore,heard,noise};
 })();

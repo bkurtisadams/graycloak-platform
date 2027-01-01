@@ -11,10 +11,12 @@ window.GHMarch=(()=>{
   }
   const key=id=>ADNDWhere.scoped('gh-field-book',id);
   function book(id){return JSON.parse(GHSave.getItem(key(id))||'{}')}
-  function update(id,change){
+  function update(id,at,change,reason){
     const b=book(id);
+    const fx=window.GHRestEffects,was=fx?.active(b);
     change(b.march??={},b);
     GHSave.setItem(key(id),JSON.stringify(b));
+    if(was||fx?.active(b))fx.sync(String(id),b,at,reason);
   }
   const read=id=>book(id).march||{};
   const company=()=>ids().map(read);
@@ -51,7 +53,7 @@ window.GHMarch=(()=>{
   }
   function nightWatch(s,from,to){
     if(s.flight||s.autoCamp!==false)return;
-    for(const id of ids())update(id,(m,b)=>{
+    for(const id of ids())update(id,to,(m,b)=>{
       for(let dawn=Math.floor((from-480)/1440)*1440+1920;dawn-720<to;dawn+=1440){
         const start=Math.max(from,dawn-720),end=Math.min(to,dawn);
         if(end<=start)continue;
@@ -71,9 +73,10 @@ window.GHMarch=(()=>{
     if(!Number.isFinite(at))return [];
     const reports=new Map();
     for(const id of group){
-      const row=read(id).today;
+      const b=book(id),row=b.march?.today;
+      if(window.GHRestEffects?.active(b))GHRestEffects.sync(String(id),b,at);
       if(!row||row.day>=day(at))continue;
-      if(!row.roll){update(id,m=>{delete m.today});continue}
+      if(!row.roll){update(id,at,m=>{delete m.today});continue}
       const {roll,chance,exhausted}=osric(row.peak,row.roll);
       const report='Forced march · d100 '+roll+' vs '+chance+'% · '+(exhausted?'Exhausted · rest 24 hours':'No exhaustion');
       // A returning PC may now travel under another leader. Resolve only
@@ -81,7 +84,7 @@ window.GHMarch=(()=>{
       for(const member of new Set([id,...(row.group||[])])){
         const other=read(member).today;
         if(other?.day!==row.day||other.roll!==roll||other.peak!==row.peak)continue;
-        update(member,m=>{
+        update(member,(row.day+1)*1440,m=>{
           m.last={...other,exhausted,report,resolvedAt:(row.day+1)*1440};
           delete m.today;
           if(exhausted)m.exhausted=true;
@@ -121,7 +124,7 @@ window.GHMarch=(()=>{
         const peak=Math.max(valid(s.pace),previous?.peak||1);
         const roll=previous?.roll??(peak>1?1+Math.floor(Math.random()*100):null);
         const signature=[s.departure,from,end].join('/');
-        for(const id of due)update(id,m=>{
+        for(const id of due)update(id,end,m=>{
           const old=m.today?.day===date?m.today:null;
           if(old?.signature===signature)return;
           m.today={day:date,peak,roll,signature,group,minutes:(old?.minutes||0)+elapsed};
@@ -140,19 +143,24 @@ window.GHMarch=(()=>{
   function rest(from,to,group=ids(),slept=group){
     if(!(to>from))return;
     close(to,group);
-    for(const id of group)update(id,(m,b)=>{
-      if(slept.includes(id)){
-        delete m.nightStart;
-        if(b.sleepless)delete b.sleepless.pc;
-      }
-      if(!m.exhausted)return;
-      const start=m.rest?.end===from?m.rest.start:from;
-      m.rest={start,end:to};
-      if(to-start>=1440){
-        delete m.exhausted;delete m.rest;
-        m.recovered=to;
-      }
-    });
+    for(const id of group){
+      const recovering=read(id).exhausted;
+      update(id,to,(m,b)=>{
+        if(slept.includes(id)){
+          delete m.nightStart;
+          if(b.sleepless)delete b.sleepless.pc;
+        }
+        if(!m.exhausted)return;
+        const start=m.rest?.end===from?m.rest.start:from;
+        m.rest={start,end:to};
+        if(to-start>=1440){
+          delete m.exhausted;delete m.rest;
+          m.recovered=to;
+        }
+      });
+      if(recovering)window.GHRestEffects?.history(String(id),String(id),'Forced march',
+        [{key:'recovery',from,to}]);
+    }
   }
   function status(group=ids()){
     const all=group.map(read),t=all.find(m=>m.today)?.today;
@@ -188,11 +196,11 @@ window.GHMarch=(()=>{
     if(!canResolve())return;
     const note=window.prompt('Record the GM ruling for continuing while exhausted. Apply any changes on the relevant sheets.');
     if(!note?.trim())return;
-    for(const id of ids())update(id,m=>{
+    for(const id of ids())update(id,GHTime.latest([id]),m=>{
       if(!m.pending)return;
       m.ruling={...m.pending,note:note.trim()};
       delete m.pending;
-    });
+    },'GM ruling recorded');
   }
   function current(){return 1}
   function controls(pace,plan){

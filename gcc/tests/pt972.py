@@ -94,6 +94,11 @@ with sync_playwright() as pw:
     assert ev("[...'abcd'].every(id=>{const k=readClock(id);return k.year===571&&k.doy===0&&k.min===480})")
     assert ev("readClock('r').year===570&&!readRest('r')")
     assert ev("[...'abcd'].map(id=>{const r=readRest(id);return [r.rest,r.watch,r.study]})")==[[465,240,15],[705,0,15],[480,240,0],[465,240,15]]
+    assert ev("""()=>{
+      const total=(id,type)=>GHEffects.list(id,{type:'rest_'+type,history:true}).reduce((n,e)=>n+e.duration/10,0);
+      return [...'abcd'].every(id=>['rest','watch','study'].every(k=>total(id,k)===readRest(id)[k]))&&
+        !GHEffects.list('r',{history:true}).length;
+    }""")
     print('PASS independent study, watch, rest, reserve exclusion and year rollover')
     ev("""()=>{
       const at=pcClockAbs()+720;
@@ -122,6 +127,11 @@ with sync_playwright() as pw:
         return r.interrupted&&!r.ready&&r.rest+r.study+r.watch===680;
       })&&readRest('a').watch===200;
     }""")
+    assert ev("""()=>{
+      const from=startNight+1440;
+      return [...'abcd'].every(id=>GHEffects.list(id,{history:true}).filter(e=>e.category==='rest'&&e.startedAt>=from*10)
+        .reduce((n,e)=>n+e.duration/10,0)===680);
+    }""")
     print('PASS serialized overnight stop excludes 40 minutes of encounter time')
     ev("""()=>{
       const b=GHWild.read();b.watchIds=['pc:c','pc:c','pc:c'];GHWild.save(b);
@@ -134,6 +144,7 @@ with sync_playwright() as pw:
     }""")
     assert page.locator('[data-watch] option[value="pc:c"]').count()==0
     assert not errors,errors
+    assert ev("GHEffects.list('c',{type:'rest_missed'})[0].data.count===3")
     print('PASS per-PC sleepless history and unavailable guards')
     page.click('#gh-field[data-camp] button[type=button]')
     ev("""()=>{

@@ -116,7 +116,12 @@ with sync_playwright() as pw:
         assert all(r['today']['peak']==2 and not r.get('exhausted') for r in rows),rows
         assert len({r['today']['roll'] for r in rows})==1
         return rows[0]['today']
+    effect_ids={}
     def settled(row):
+        effects=ev("[...'abcd'].map(id=>GHEffects.list(id,{type:'rest_exhaustion'}))")
+        assert all(len(records)==1 and records[0]['startedAt']==(row['day']+1)*14400 for records in effects)
+        ids=[records[0]['id'] for records in effects]
+        assert len(set(ids))==4 and effect_ids.setdefault(row['day'],ids)==ids
         for b in books():
             assert 'today' not in b and b.get('exhausted'),b
             assert b['last']['roll']==row['roll'] and b['last']['resolvedAt']==(row['day']+1)*1440
@@ -169,6 +174,7 @@ with sync_playwright() as pw:
     page.click('#gh-field[data-camp] button:last-child')
     assert not ev('GHMarch.exhausted()')
     clocks('End of camp',camp_start+1440)
+    assert ev("[...'abcd'].every(id=>!GHEffects.list(id,{type:'rest_exhaustion'}).length&&GHEffects.list(id,{type:'rest_recovery',history:true}).some(e=>e.duration===14400))")
     camp_stamp=ev('at=>ADNDParty.dateText(at)+" · "+GHTime.format(at)',camp_start+1440)
     travel(-160,70)
     second=pending()

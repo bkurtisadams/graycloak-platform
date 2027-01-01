@@ -594,6 +594,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-time.js?v=ef2"></script>
 <script src="gcc-effects.js?v=ef5"></script>
 <script src="gcc-health.js?v=ef6"></script>
+<script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef3"></script>
 <script src="gcc-character-spells.js?v=ef5"></script>
 <script src="gcc-monster-effects.js?v=ef5"></script>
@@ -614,7 +615,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-wilderness.js?v=pt1"></script>
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
-<script src="gcc-march.js?v=pt995"></script>
+<script src="gcc-march.js?v=ef7"></script>
 <script src="adnd-combat-save.js?v=ef5"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
@@ -622,9 +623,9 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-party-loot.js?v=pt997"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
 <script src="adnd-economy.js?v=ef6"></script>
-<script src="adnd-dungeon-rest.js?v=pt995"></script>
+<script src="adnd-dungeon-rest.js?v=ef7"></script>
 <script src="adnd-barghest.js?v=ef5"></script>
-<script src="adnd-road.js?v=pt982"></script>
+<script src="adnd-road.js?v=ef7"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -5466,6 +5467,19 @@ function restAllowed(){
 }
 // A negative room index means camping. Null uses the inn's complimentary room
 // first and a dormitory bed thereafter. Explicit room choices retain their price.
+// Preserve actual duty boundaries without granting any extra recovery.
+function logSceneRest(start,minutes,guards=[],interrupted=false,kind='rest'){
+  const source=DungeonRest.here()?'Dungeon camp':SC==='road'?'Road camp':'Settlement';
+  const people=[ME0,...party().filter(m=>!m.dead&&!m.fallen&&!m.carried&&aHp(m)>0)];
+  for(const w of people){
+    const blocks=[],id=fxActorId(w),owner=String(w.personalPC?id:CUR._id);
+    for(let t=0;t<minutes;t+=120){
+      const guard=guards.length&&guards[t/120%guards.length];
+      GHRestEffects.block(blocks,guard&&guard.actor===w?'watch':kind,start+t,start+Math.min(minutes,t+120));
+    }
+    GHRestEffects.history(owner,id,source,blocks,interrupted);
+  }
+}
 function takeRest(mode,room){
   if(!restAllowed())return null;
   const inn=room!==-1,night=mode==='night',week=mode==='week';
@@ -5486,7 +5500,12 @@ function takeRest(mode,room){
     if(!slept)return null;
     if(free()){CUR.innNights--;credit++;}
     else if(inn){setPurse(CUR,ADNDPurse.deductGP(purse(CUR),price()).purse);paid+=Math.round(price()*10);}
-    if(night){addMinutes(CUR,minutes);if(minutes>=REST_MIN)restSpells(slept);}
+    if(night){
+      const start=nowAbs();
+      addMinutes(CUR,minutes);
+      logSceneRest(start,minutes,slept.guards,false,'sleep');
+      if(minutes>=REST_MIN)restSpells(slept);
+    }
     else gain+=restDays(1,slept);
     if(CB)return null;
     days++;
@@ -5522,6 +5541,7 @@ function restDays(n,slept=()=>true){
   const r=healing(before,+CUR.hpMax||before,+CUR.restStreak||0,ca,n);
   const from=nowAbs(),travellers=[String(CUR._id),...party().filter(m=>m.personalPC&&!m.fallen).map(m=>m.id)];
   addMinutes(CUR,n*1440);
+  logSceneRest(from,n*1440,slept.guards);
   GHMarch.rest(from,from+n*1440,travellers,travellers.filter(id=>slept(id===String(CUR._id)?CUR:party().find(m=>m.id===id)?.ch)));
   CUR.restStreak=r.streak;CUR.hpCurrent=r.hp;
   restAllies(n);restSpells(slept);return r.hp-before;
@@ -7985,11 +8005,27 @@ function restSpells(slept=()=>true){
   if(ready.length<casters.length)logl('Too little sleep to refresh spells for '+casters.filter(c=>c&&!slept(c)).map(c=>ESC(c.characterName)).join(', ')+'.');
   if(CUR.familiar)CUR.familiar.hp=CUR.familiar.hpMax;
   // Preview study time without spending or restoring any spell before an interruption.
-  const mx=Math.max(0,...ready.map(studyMinutes));
-  if(mx&&DungeonRest.here()&&DungeonRest.check(mx,[],'Spell study'))return;
+  const mx=Math.max(0,...ready.map(studyMinutes)),studies=[];
+  if(mx){
+    const start=nowAbs(),interrupted=!!(DungeonRest.here()&&DungeonRest.check(mx,[],'Spell study'));
+    for(const c of ready){
+      const minutes=Math.min(studyMinutes(c),interrupted?nowAbs()-start:mx);
+      if(!minutes)continue;
+      const w=c===CUR?ME0:party().find(m=>m.ch===c);
+      if(!w)continue;
+      const id=fxActorId(w);
+      studies.push([String(w.personalPC?id:CUR._id),id,'Spell preparation',
+        [{key:'study',from:start,to:start+minutes}],interrupted]);
+    }
+    if(interrupted){
+      for(const args of studies)GHRestEffects.history(...args);
+      return;
+    }
+  }
   ready.forEach(spellsRested);
   if(mx){addMinutes(CUR,mx);logl('Memorising again the spells cast since the last rest: '+mx+' minutes (15 a spell level).');}
   saveChar(CUR);saveRet();
+  for(const args of studies)GHRestEffects.history(...args);
 }
 function endPrepare(){if(CUR)CUR.canPrepare=false;party().forEach(m=>{if(m.kind==='henchman')m.ch.canPrepare=false;});}
 // The first spellbook, OSRIC 3.0 1.3.5.2 / 1.3.6.2: a magic-user has four first-level spells — two rolled on the table of
@@ -8093,6 +8129,7 @@ function effectsOf(t){
   (h.fx||[]).filter(e=>GHCharacterSpells.live(e,n)).forEach(e=>{const left=GHCharacterSpells.remaining(e,n),D=FX_DEF[e.k]||[cap(String(e.k)),''];R.push({grp:e.off?'off':'temp',id:'fx:'+e.k,k:e.k,name:D[0],does:typeof D[1]==='function'?D[1](e):D[1],src:e.src||'—',dur:e.open?'until broken':fxLeft(left),mins:left??1,instanceId:e.spellFx?.id||e.lightFx?.id,rec:true,on:!e.off});});
   {const z=prayerAt(t);if(z)R.push({grp:'temp',id:'c:prayer',name:'Prayer',does:'+1 to hit, damage and saves while in the area',src:z.src||'prayer',dur:fxLeft(z.to-CB.round+1)});}
   R.push(...GHHealth.rows(h,me?h:t,n));
+  R.push(...GHRestEffects.rows(String(me||!t.personalPC?CUR._id:h._id),me?String(CUR._id):String(t.id)));
   {const r=litRow(h);if(r){const lan=isLanternRow(r),left=lan?+r.st.fuel||0:+r.st.burn||0;
       R.push({grp:'temp',id:r.st.lightFx?.id||'c:lit',name:lan?'Lantern':'Torch',does:'light '+(r.st.lightFx?.data.beam||/bull'?s?-?eye/i.test(r.name||'')?'in an 80 ft beam':lan?'30 ft':'40 ft'),src:me?firstName():aFirst(t),dur:fuelText(left)+(lan?' of oil':'')});}
   }
@@ -9626,7 +9663,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=ef6"></script>
 <script src="adnd-items.js?v=ef3"></script>
 <script src="adnd-traps.js?v=ef6"></script>
-<script src="adnd-sheet-runtime.js?v=ef6"></script>
+<script src="adnd-sheet-runtime.js?v=ef7"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

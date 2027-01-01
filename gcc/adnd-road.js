@@ -691,6 +691,7 @@
     if(!store(next)){toast('Camp encounter could not be saved. Retry rest.');return}
     window.ROAD=null;
     addMinutes(CUR,t-now);
+    logSceneRest(now,t-now,[],true);
     for(const k of ['gcc-foes-road-', 'gcc-loot-road-', 'gcc-met-road-'])localStorage.removeItem(k+CUR._id);
     saveChar(CUR); closeWin();
     nar('Your rest is broken: something is coming on the camp.');

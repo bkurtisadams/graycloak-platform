@@ -2529,6 +2529,7 @@ function effectsOf(t) {
     if (z) R.push({ grp: "temp", id: "c:prayer", name: "Prayer", does: "+1 to hit, damage and saves while in the area", src: z.src || "prayer", dur: fxLeft(z.to - CB.round + 1) });
   }
   R.push(...GHHealth.rows(h,me?h:t,n));
+  R.push(...GHRestEffects.rows(String(me||!t.personalPC?CUR._id:h._id),me?String(CUR._id):String(t.id)));
   {
     const r = litRow(h);
     if (r) {
