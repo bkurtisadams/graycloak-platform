@@ -100,6 +100,36 @@ with sync_playwright() as pw:
  assert ev("db.doc('campaigns/camp/randomDungeons/'+site).get().then(d=>d.data().revision===0)")
  print('PASS clear, re-place and preserve original recipe')
  click('#md-close')
+ # Reproduce the original collision and exercise both GM decisions.
+ ev("MapDungeons.open(DungeonEntrances.cell({Q:-159,R:69}))")
+ click('#md-new')
+ assert 'Moathouse' in p.inner_text('#md-overlap')
+ p.fill('#md-name','The Copper Vault')
+ p.check('#md-share')
+ p.once('dialog',lambda d:d.dismiss())
+ click('#md-save')
+ assert p.is_visible('#md-form') and ev("db.collection('campaigns/camp/randomDungeons').get().then(s=>s.size)") == 1
+ p.once('dialog',lambda d:d.accept())
+ click('#md-save')
+ saved()
+ vault=p.locator('#md-list section').filter(has_text='Copper Vault')
+ assert 'Shares hex with the Moathouse' in vault.inner_text()
+ click('#md-close')
+ ev("MapDungeons.open(DungeonEntrances.cell({Q:-159,R:70}))")
+ vault.locator('button').click()
+ assert p.is_visible('#md-overlap')
+ click('#md-here')
+ assert not p.is_visible('#md-overlap')
+ click('#md-save')
+ saved()
+ assert 'Shares hex' not in vault.inner_text()
+ assert ev("""async()=>{
+   const doc=await db.doc('campaigns/camp/dungeonMarkers/site-the%20copper%20vault').get();
+   return doc.exists&&doc.data().cell.Q===-159&&doc.data().cell.R===70&&
+     siteAtCell(-159,69)?.scene==='moathouse'&&!siteAtCell(-159,70);
+ }""")
+ print('PASS warning, cancel, intentional overlap and correction of saved Vault entrance')
+ click('#md-close')
  ev("ADNDParty.useDb(db,'other');MapDungeons.sync()")
  assert not p.is_visible('#md-owner') and not p.locator('.md-pin').count()
  assert not errors,errors

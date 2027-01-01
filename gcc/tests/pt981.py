@@ -75,7 +75,7 @@ with sync_playwright() as pw:
           ADNDParty.useDb(testDB,'u');"""
         route.fulfill(body=(root/'adnd-party.js').read_text()+'\n'+sdk+'\n'+init,content_type='text/javascript')
     page.route('**/adnd-party.js*',reload_db)
-    site=ev("CampaignDungeons.create('The Copper Vault','PT8-95','crypt',15,2,{Q:-159,R:69,shared:true})")
+    site=ev("CampaignDungeons.create('The Copper Vault','PT8-95','crypt',15,2,{Q:-159,R:70,shared:true})")
     start=(570*364+7)*1440+1020
     def clocks(label,expected=None):
         values=ev("[...'abcd'].map(id=>GHTime.absolute(GHTime.read(id)))")
@@ -108,7 +108,7 @@ with sync_playwright() as pw:
     on_map()
     clocks('Road East',start)
     assert ev('pcClockAbs()')==start
-    travel(-159,69)
+    travel(-159,70)
     at=clocks('Copper Vault entrance')
     assert at>start
     ev("openPartyCard()")

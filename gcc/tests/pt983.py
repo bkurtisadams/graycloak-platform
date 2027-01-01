@@ -75,7 +75,7 @@ with sync_playwright() as pw:
           ADNDParty.useDb(testDB,'u');"""
         route.fulfill(body=(root/'adnd-party.js').read_text()+'\n'+sdk+'\n'+init,content_type='text/javascript')
     page.route('**/adnd-party.js*',reload_db)
-    site=ev("CampaignDungeons.create('The Copper Vault','PT8-95','crypt',15,2,{Q:-159,R:69,shared:true})")
+    site=ev("CampaignDungeons.create('The Copper Vault','PT8-95','crypt',15,2,{Q:-159,R:70,shared:true})")
     start=(570*364+7)*1440+1020
     def clocks(label,expected=None):
         values=ev("[...'abcd'].map(id=>GHTime.absolute(GHTime.read(id)))")
@@ -108,10 +108,14 @@ with sync_playwright() as pw:
     on_map()
     clocks('Road East',start)
     assert ev('pcClockAbs()')==start
-    travel(-159,69)
+    assert ev("siteAtCell(-159,69)?.scene==='moathouse'&&!siteAtCell(-159,70)")
+    travel(-159,70)
+    assert ev("partySub().Q===-159&&partySub().R===70")
+    print('PASS distinct Moathouse and Copper Vault subhexes')
     at=clocks('Copper Vault entrance')
     assert at>start
     ev("openPartyCard()")
+    assert not page.locator('[data-rc=enter][data-v=moathouse]').count()
     page.click('[data-rc=dungeons]')
     page.click('#md-sites button')
     page.wait_for_url('**/adnd-game.html*')
@@ -137,6 +141,7 @@ with sync_playwright() as pw:
     page.click('#leave-btn')
     on_map()
     clocks('Back on map',exit_time)
+    assert ev("[...'abcd'].every(id=>ADNDWhere.get(id).sub==='-159,70')")
     ev("campHere()")
     page.select_option('[name=until]','480')
     page.click('#gh-field[data-camp] button:last-child')

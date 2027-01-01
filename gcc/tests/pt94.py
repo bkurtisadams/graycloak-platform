@@ -75,17 +75,17 @@ with sync_playwright() as pw:
           ADNDParty.useDb(testDB,'u');"""
         route.fulfill(body=(root/'adnd-party.js').read_text()+'\n'+sdk+'\n'+init,content_type='text/javascript')
     page.route('**/adnd-party.js*',reload_db)
-    site=ev("CampaignDungeons.create('The Copper Vault','PT8-95','crypt',15,2,{Q:-159,R:69,shared:true})")
-    private=ev("CampaignDungeons.create('Private Vault','PT8-95','crypt',15,2,{Q:-159,R:69,shared:false})")
+    site=ev("CampaignDungeons.create('The Copper Vault','PT8-95','crypt',15,2,{Q:-159,R:70,shared:true})")
+    private=ev("CampaignDungeons.create('Private Vault','PT8-95','crypt',15,2,{Q:-159,R:70,shared:false})")
     url=ev("""()=>{
-      refreshTravelParty();ADNDWhere.setWorld('b',54,49,'N4-96',undefined,'-159,69');
+      refreshTravelParty();ADNDWhere.setWorld('b',54,49,'N4-96',undefined,'-159,70');
       return ADNDWhere.link('greyhawk-map.html','b');
     }""")
     print('Map',url,site)
     page.goto(origin+url)
     ev("async()=>{GHMapHost.setScale('local',true);await MapDungeons.sync()}")
     print(ev("[activePcId(),partySub(),ADNDWhere.get('b')]"))
-    page.wait_for_selector('[data-dungeon-cell="-159,69"]',state='attached')
+    page.wait_for_selector('[data-dungeon-cell="-159,70"]',state='attached')
     ev("openPartyCard()")
     page.click('[data-rc=dungeons]')
     assert page.locator('#md-sites button').count()==1
@@ -115,8 +115,8 @@ with sync_playwright() as pw:
     page.click('#leave-btn')
     page.wait_for_url('**/greyhawk-map.html*')
     wait("typeof partySub==='function'&&partySub()?.Q===-159")
-    assert ev("[...'abcd'].every(k=>{const p=ADNDWhere.get(k);return p.kind==='world'&&p.sub==='-159,69'&&p.col===54&&p.row===49})")
-    assert ev("partySub().R===69")
+    assert ev("[...'abcd'].every(k=>{const p=ADNDWhere.get(k);return p.kind==='world'&&p.sub==='-159,70'&&p.col===54&&p.row===49})")
+    assert ev("partySub().R===70")
     for target in (site,private):
       assert ev("""async s=>{
       const origin=ADNDWhere.get('b');

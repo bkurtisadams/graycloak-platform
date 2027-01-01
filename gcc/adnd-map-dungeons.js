@@ -112,6 +112,16 @@ window.MapDungeons=(()=>{
       if(dlg.open)el('error').textContent=error(e);
     }
   }
+  // Consult the resolved map, including scenes the GM moved, rather than
+  // assuming a fixed position for a particular dungeon or a particular name.
+  function occupants(c,except){
+    if(!c)return '';
+    const scene=siteAtCell(c.Q,c.R);
+    const names=rows.filter(r=>r.id!==except&&same(r.entry.cell,c))
+      .map(r=>r.entry.details?.label||r.data.name);
+    if(scene)names.unshift(scene.name||scene.scene||'a mapped site');
+    return names.join(', ');
+  }
   function list(message=''){
     frame('Campaign dungeons','<p id="md-spot"></p><div class="md-actions"><button class="md-main" id="md-new">+ New dungeon</button>'+
       '<button id="md-refresh">Refresh</button></div><p id="md-notice" role="status"></p><div id="md-list"></div>');
@@ -127,6 +137,8 @@ window.MapDungeons=(()=>{
       line.innerHTML='<div><strong></strong><small></small></div><button></button>';
       line.querySelector('strong').textContent=entry.details?.label||data.name;
       line.querySelector('small').textContent=(here(row)?'Here · ':'')+where(entry.cell)+(entry.cell?(entry.shared?' · Player maps':' · GM only'):'')+' · '+data.depth+' level'+(data.depth===1?'':'s');
+      const sharedWith=occupants(entry.cell,row.id);
+      if(sharedWith)line.querySelector('small').textContent+=' · Shares hex with '+sharedWith;
       const btn=line.querySelector('button');
       btn.textContent=entry.cell?'Edit':'Place';
       btn.onclick=()=>form(row,entry.cell||selected);
@@ -175,7 +187,7 @@ window.MapDungeons=(()=>{
     const create=!row;
     frame(create?'New campaign dungeon':'Edit entrance',
       '<form id="md-form"><fieldset><div id="md-location"><strong></strong><div class="md-actions">'+
-      '<button type="button" id="md-choose">Choose on map</button><button type="button" id="md-here">Use selected hex</button></div></div>'+
+      '<button type="button" id="md-choose">Choose on map</button><button type="button" id="md-here">Use selected hex</button></div></div><p id="md-overlap" role="status" hidden></p>'+
       (create?'<label>Dungeon name<input id="md-name" required maxlength="60" pattern=".*\\S.*" placeholder="The Old Burial Grounds"></label>'+
       '<label>Dungeon size<select id="md-size"></select></label><div class="md-pair">'+
       '<label>Levels<input id="md-depth" type="number"></label><label>Rooms per level<input id="md-rooms" type="number"></label></div>'+
@@ -188,6 +200,9 @@ window.MapDungeons=(()=>{
     const location=c=>{
       if(c)point=c;
       el('location').querySelector('strong').textContent=where(point);
+      const others=occupants(point,row?.id);
+      el('overlap').hidden=!others;
+      el('overlap').textContent=others?'This hex already contains '+others+'. Choose another hex to keep the entrances separate.':'';
       el('here').hidden=!selected||!!same(selected,point);
       el('save').textContent=!point?'Choose location':create?'Create & place':entry.cell&&!same(entry.cell,point)?'Move & save':'Save entrance';
     };
@@ -227,6 +242,10 @@ window.MapDungeons=(()=>{
       if(busy)return;
       if(!valid())return reset();
       if(!point&&!remove)return choose(location);
+      if(!remove&&!same(entry?.cell,point)){
+        const others=occupants(point,row?.id);
+        if(others&&!confirm('This hex already contains '+others+'. Place both here?'))return;
+      }
       const data={...point,shared:el('share').checked,details:{label:el('label')?.value||'',kind:el('kind').value,notes:el('notes').value}};
       const request=epoch;
       busy=true;f.querySelector('fieldset').disabled=true;el('close').disabled=true;
