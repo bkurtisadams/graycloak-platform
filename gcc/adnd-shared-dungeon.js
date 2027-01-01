@@ -1729,6 +1729,7 @@ function host(c){
 }
 async function send(c,order){
  if(!current(c)||c.pending||!c.state)return;
+ if(order.kind!=='leave'&&actionBlocked())return;
  const token=crypto.randomUUID(),revision=c.rev;
  c.pending=token;c.message='';render(c);
  try{

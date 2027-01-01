@@ -39,7 +39,7 @@ window.GHCamp=(()=>{
     return periods.map((_,i)=>{
       const matches=people.filter(p=>b.watchIds?p.who===b.watchIds[i]:p.name===b.watches?.[i]);
       const guard=matches.length===1?matches[0]:null;
-      return guard&&!mustSleep(guard,t)?guard.who:'';
+      return guard&&!globalThis.GHEligibility?.reason(guard.c||guard,t)&&!mustSleep(guard,t)?guard.who:'';
     });
   }
   function watcher(t){
@@ -54,18 +54,23 @@ window.GHCamp=(()=>{
       let rest=0,best=0,free=0,ready=false,remaining=study;
       for(let t=from;t<to;){
         const next=Math.min(to,t+240-t%240);
-        if(ids[slot(t)]===p.who){
+        if(ids[slot(t)]===p.who&&!globalThis.GHEligibility?.reason(p.c||p,t)){
           rest=0;GHRestEffects.block(blocks,'watch',t,next);
         }
         else{
           const n=next-t;free+=n;
           const quiet=Math.min(n,Math.max(0,api.REST_MIN-rest));
           rest+=n;best=Math.max(best,rest);
-          const used=best>=api.REST_MIN?Math.min(remaining,n-quiet):0;
-          if(best>=api.REST_MIN){ready=true;remaining-=used;}
-          GHRestEffects.block(blocks,'rest',t,t+quiet);
-          GHRestEffects.block(blocks,'study',t+quiet,t+quiet+used);
-          GHRestEffects.block(blocks,'rest',t+quiet+used,next);
+          // An effect may wear off partway through a watch period.
+          let start=t+quiet;
+          const eligible=()=>!globalThis.GHEligibility?.reason(p.c||p,start);
+          if(best>=api.REST_MIN)while(start<next&&!eligible())start++;
+          const canStudy=best>=api.REST_MIN&&eligible();
+          const used=canStudy?Math.min(remaining,next-start):0;
+          if(canStudy){ready=true;remaining-=used;}
+          GHRestEffects.block(blocks,'rest',t,start);
+          GHRestEffects.block(blocks,'study',start,start+used);
+          GHRestEffects.block(blocks,'rest',start+used,next);
         }
         t=next;
       }
@@ -192,7 +197,7 @@ window.GHCamp=(()=>{
       '<div class="pair"><button type="button">Cancel</button><button>Make Camp</button></div></form>';
     document.body.append(d);
     const form=d.querySelector('form'),selects=[...d.querySelectorAll('[data-watch]')];
-    selects.forEach((s,i)=>{people.filter(p=>!mustSleep(p,from)).forEach(p=>s.add(new Option(p.name,p.who)));s.value=ids[i]});
+    selects.forEach((s,i)=>{people.filter(p=>!mustSleep(p,from)&&!globalThis.GHEligibility?.reason(p.c||p,from)).forEach(p=>s.add(new Option(p.name,p.who)));s.value=ids[i]});
     function preview(){
       selects.forEach((s,i)=>ids[i]=s.value);
       const until=shared?from+1440:form.elements.until.value==='dawn'?from+1440-(from+960)%1440:from+Number(form.elements.until.value);

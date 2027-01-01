@@ -274,6 +274,7 @@ window.MapDungeons=(()=>{
       (party?'<br><button type="button" data-rc="dungeons">View entrances</button>':'')+'</div>':'';
   }
   async function enter(m,button){
+    if(unfitTraveller())return;
     const id=activePcId();
     const ready=()=>id&&activePcId()===id&&pins(m.cell).includes(m)&&same(partySub(),m.cell)&&
       !journeyBusy()&&mapPlayFree()&&!preview()&&dlg.open;

@@ -69,19 +69,23 @@ const Rescue=(()=>{
     $('fl-gear').onclick=()=>approach(m,()=>PartyLoot.manage(m.personalPC?m.ch:CUR));
     if(m.carried)$('fl-down').onclick=()=>{closeWin();setDown(m);open();};
     if($('fl-bind'))$('fl-bind').onclick=()=>approach(m,()=>{
+      if(!helpers().length)return toast('No one can bind wounds right now.');
       if(!bleeding(m))return;
       m.bound=true;saveRet();closeWin();addMinutes(CUR,1);
       nar('You bind '+m.name+'’s wounds. The bleeding stops.');hud();draw();
     });
     choices.forEach((c,i)=>$('fl-carry'+(i||'')).onclick=()=>approach(m,()=>{
-      if(!helpers().includes(c)||project(c,m).cat==='overloaded'||aHp(m)>0)return show(m);
+      if(!helpers().includes(c)||project(c,m).cat==='overloaded'||
+        (aHp(m)>0&&!disabledByMonster(m)))return show(m);
       m.carried=true;m.carrierId=String(c._id);m.fallen=null;delete m.stay;
       saveRet();savePos();closeWin();
       logl(ESC(c.characterName+' carries '+m.name)+' ('+lbs(weight(m))+').');hud();draw();
     }));
   }
   function status(m){
-    const condition=m.dead||aHp(m)<=-10?'Dead':bleeding(m)?'Bleeding':'Unconscious · bound';
+    const condition=m.dead||aHp(m)<=-10?'Dead':bleeding(m)?'Bleeding':
+      GHEligibility.condition(m,nowAbs())==='petrified'?'Petrified':
+      paralysed(m)?'Paralyzed':'Unconscious · bound';
     return condition+' · '+aHp(m)+' HP'+(m.carried?' · Carried by '+(carrier(m)?.name||CUR.characterName):'');
   }
   function route(){
@@ -95,6 +99,7 @@ const Rescue=(()=>{
     toast('No stairs up discovered on this floor yet.');
   }
   function open(){
+    if(!busy())fallenCheck();
     if(busy())return toast('Stop moving and finish combat first.');
     const ms=[...fallenHere(),...party().filter(m=>m.carried)];
     const rows=ms.map((m,i)=>'<div class="row"><span class="nm">'+ESC(m.name)+'<br><small>'+

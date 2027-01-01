@@ -547,6 +547,7 @@ function inLightSource(x, y) {
   return (S.lights || []).some((L) => Math.hypot(L.x - x, L.y - y) <= L.r);
 }
 function toggleTorch() {
+  const blocked=GHEligibility.message(CUR,nowAbs());if(blocked)return toast(blocked);
   const c = CUR;
   if (torchLit || litRow(c)) {
     const keep = shieldUp(), r2 = lightOut(true), nm2 = r2 && isLanternRow(r2) ? "lantern" : "torch";
@@ -826,6 +827,7 @@ function curWeapon(i) {
 function ammoCount(type){return ammoFor(CUR,type).count;}
 var AMMO_WORD = { arrow: "arrows", bolt: "bolts", heavy_bolt: "heavy bolts", light_bolt: "light bolts", sling_bullet: "sling bullets and stones" };
 function setWield(i) {
+  const blocked=GHEligibility.message(CUR,nowAbs());if(blocked)return toast(blocked);
   toggleWpick(false);
   const sw = HT() ? HT().a : ME0;
   if (CB && CB.phase !== "declare" && declK(sw) === "set") {
@@ -1205,7 +1207,17 @@ function gearLb(m) {
 }
 var packLb = (m) => gearLb(m) + holdW(String(m.id)) / 10;
 function carriedW() {
-  return party().filter((m) => m.carried).reduce((s, m) => s + (bodyLb(m) + packLb(m)) * 10, 0);
+  const id=String(CUR._id),leader=String(ADNDWhere.pc||id);
+  const members=ADNDWhere.company(leader);
+  let total=party().filter(m=>m.carried&&String(m.carrierId??id)===id)
+    .reduce((s,m)=>s+Math.round((bodyLb(m)+packLb(m))*10),0);
+  if(members.length)for(const raw of allChars()){
+    const state=raw.personalHommlet;
+    if(!members.includes(String(raw._id))||!state?.carried||String(state.carrierId??leader)!==id)continue;
+    const patient=ActorInventory.view(raw);
+    total+=Math.round((parseFloat(patient.weight)||0)*10)+carriedCoins(patient)+holdW(String(patient._id));
+  }
+  return total;
 }
 function bleeding(m) {
   return aHp(m) <= 0 && !m.dead && !m.bound;
@@ -4565,6 +4577,7 @@ function weaponNote(c,r,def){
   return notes.join(' · ');
 }
 function gStateMenu(btn, r) {
+  const blocked=GHEligibility.message(CUR,nowAbs());if(blocked)return toast(blocked);
   const c = CUR, st = gState(c, r)[0], gm = isGM(), re = () => charWin("inv"), dot = (k) => st === k ? "\u25CF " : "\u25CB ", its2 = [];
   its2.push(...weaponChoices(c,r));
   if (CB) {
@@ -5017,7 +5030,7 @@ function gearBody(c) {
     pk += gBandHtml({ col: GC.loose, drop: "loose", tickall: ids.length ? "loose" : "", allOn: ids.length > 0 && ids.every((i) => GEAR.tick.has(i)), name: "Loose", kind: "Carried", note: "", fill: lbText(w, "0") + " lb" }) + '<div data-drop="loose">' + gSort(lr).map((r) => gRow(c, r, 18)).join("") + (plan._spill ? '<div class="gr-row" style="padding-left:28px"><span></span><span>Coins <small style="color:var(--foe);font-size:13px">no room for these</small></span><span></span><span></span><span></span><span class="q">' + plan._spill.toLocaleString() + '</span><span class="w">' + lbText(plan._spill) + "</span><span></span></div>" : "") + "</div>";
   }
   const cb = party().filter((m) => m.carried);
-  if (cb.length) pk += gBandHtml({ col: GC.carry, name: "Carrying", kind: "Company", note: "unconscious companions on your shoulders", fill: lbText(carriedW(), "0") + " lb" }) + cb.map((m) => '<div class="gr-row" style="padding-left:28px"><span></span><span>' + ESC(m.name) + ' <small style="color:var(--tx3);font-size:13px">unconscious, ' + aHp(m) + ' hp</small></span><span></span><span></span><span></span><span class="q">1</span><span class="w">' + Math.round(bodyLb(m) + packLb(m)) + '</span><button type="button" class="gr-dots" data-setdown="' + ESC(m.id) + '" aria-label="Set ' + ESC(m.name) + ' down">\u22EE</button></div>').join("");
+  if (cb.length) pk += gBandHtml({ col: GC.carry, name: "Carrying", kind: "Company", note: "companions you are carrying", fill: lbText(carriedW(), "0") + " lb" }) + cb.map((m) => '<div class="gr-row" style="padding-left:28px"><span></span><span>' + ESC(m.name) + ' <small style="color:var(--tx3);font-size:13px">'+(GHEligibility.condition(m,nowAbs())||'unconscious')+', ' + aHp(m) + ' hp</small></span><span></span><span></span><span></span><span class="q">1</span><span class="w">' + Math.round(bodyLb(m) + packLb(m)) + '</span><button type="button" class="gr-dots" data-setdown="' + ESC(m.id) + '" aria-label="Set ' + ESC(m.name) + ' down">\u22EE</button></div>').join("");
   if (G2.mount.length) pk += gBandHtml({ col: GC.carry, name: "Mounts and wagons", kind: "Not on you", note: "left outside a dungeon or building", fill: G2.mount.length + (G2.mount.length === 1 ? " thing" : " things") }) + G2.mount.map((r) => gRow(c, r, 18)).join("");
   const places = {};
   (G2.away || []).filter((r) => !r.away.hold).forEach((r) => {

@@ -106,6 +106,7 @@ function lightOut(quiet) {
   return r;
 }
 function toggleTorch() {
+  if(actionBlocked())return;
   const c = CUR;
   if (torchLit || litRow(c)) {
     const keep = shieldUp(), r = lightOut(true), nm = r && isLanternRow(r) ? 'lantern' : 'torch';

@@ -21,7 +21,7 @@ const TreasureTraps=(()=>{
   const actor=m=>m?m.ch:CUR;
   const who=m=>m?m.name:CUR.characterName;
   const id=m=>JSON.stringify(m&&!m.personalPC?[CUR._id,m.id]:[actor(m)._id]);
-  const people=()=>searchers().filter(m=>!m||fitToFight(m)&&!disabledByMonster(m));
+  const people=()=>searchers().filter(m=>!actionReason(m));
   const known=c=>c.ward?.foundBy?.some(k=>people().some(m=>id(m)===k));
   const used=(c,m,action)=>c.ward?.attempts?.some(a=>a.actor===id(m)&&a.action===action);
   function record(c,change){
@@ -197,7 +197,9 @@ const TreasureTraps=(()=>{
     if(!nearby(c))return toast('Move next to the container to examine it.');
     if(ready(c))return PartyLoot.edit(c);
     const group=people(),w=c.ward||{},pending=w.pending,found=known(c);
-    const m=group.includes(selected)?selected:group.find(x=>ADNDTraps.thiefTraps(actor(x),true))??null;
+    if(!group.length&&!pending)return toast('No one nearby can examine the treasure.');
+    const thief=group.find(x=>ADNDTraps.thiefTraps(actor(x),true));
+    const m=group.includes(selected)?selected:thief!==undefined?thief:group[0]??null;
     const skill=ADNDTraps.thiefTraps(actor(m),true),tried=used(c,m,'inspect');
     let body='',foot='';
     if(pending){

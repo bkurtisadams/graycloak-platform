@@ -15,7 +15,7 @@
       const sheets=GCC.load(GCC.KEYS.add1eChars)||[];
       for(const id of ids){
         const member=sheets.find(pc=>String(pc._id)===id);
-        if(!member)continue;
+        if(!member||member.personalHommlet?.carried)continue;
         const equipment=JSON.parse(localStorage.getItem('gcc-retinue-'+id)||'{}');
         const ride=ADNDRiding.selected(member,equipment,'',member._load);
         followers.push({name:member.characterName,move:ride?.move??member._footPace??(parseInt(member.moveBase,10)||12),hp:member.hpCurrent});

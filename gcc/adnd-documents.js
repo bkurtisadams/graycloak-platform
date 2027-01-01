@@ -945,6 +945,8 @@ window.ADNDUses=(()=>{
     return x&&!x.on20&&!x.perAttack&&Number.isInteger(x.charges)?'charge':'';
   }
   function reason(c,r,minute){
+    const why=globalThis.GHEligibility?.message(c,minute);
+    if(why)return why;
     if(!kind(r)||!c.items?.includes(r)||!(Number(r.qty??1)>0))return 'Item unavailable.';
     const seen=new Set();
     for(let t=r;t;){

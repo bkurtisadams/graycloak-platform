@@ -45,9 +45,9 @@ window.DungeonCouncil=(()=>{
     };
   }
   function speakers(){
-    const pcs=party().filter(m=>m.personalPC&&m.ch&&!m.dead&&!m.carried&&!m.stay&&aHp(m)>0&&
+    const pcs=party().filter(m=>m.personalPC&&m.ch&&!m.dead&&!m.carried&&!m.stay&&!actionReason(m)&&
       (!CB||CB.allies.includes(m)&&allyUp(m))).map(m=>m.ch);
-    if(curHp()>0)pcs.unshift(CUR);
+    if(!actionReason())pcs.unshift(CUR);
     return pcs;
   }
   function reaction(c,modifier=0,random=Math.random){

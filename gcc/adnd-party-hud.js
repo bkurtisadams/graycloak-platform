@@ -747,6 +747,7 @@ body.phud #phud-sheet.on { display:flex; }
   }
 
   async function bar(b, v){
+    if((b==='enter'||b==='ready'&&!myCard()?.ready)&&unfitTraveller())return;
     const me = myCard() || {}, nm = first(pc.characterName) || 'Someone';
     try {
       if (b === 'ready'){

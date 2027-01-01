@@ -1059,6 +1059,7 @@
 <script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef10"></script>
 <script src="gcc-character-spells.js?v=ef10"></script>
+<script src="gcc-eligibility.js?v=ef12"></script>
 <script src="gcc-travel-lights.js?v=ef8"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
@@ -1100,7 +1101,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 </script>
 <script src="adnd-transfers.js?v=ef8"></script>
 <script src="adnd-inventories.js?v=199917"></script>
-<script src="adnd-documents.js?v=1100107"></script>
+<script src="adnd-documents.js?v=ef12"></script>
 <script src="gcc-equipment-effects.js?v=ef8"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-geography.js?v=1884"></script>
@@ -1139,7 +1140,7 @@ window.addEventListener('storage',e=>{if(e.key==='gcc-campaigns'||e.key==='gcc-a
 <script src="gcc-weather.js?v=62f0aaa1"></script>
 <script src="gcc-weather-tables.js?v=1902"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
-<script src="gcc-camp.js?v=ef7"></script>
+<script src="gcc-camp.js?v=ef12"></script>
 <script src="gcc-climate.js?v=193800"></script>
 <script src="gcc-wilderness-travel.js?v=pt981"></script>
 <style>
@@ -3125,6 +3126,7 @@ function openDestAt(cx, cy, more, exact){
   return openHexDest(hit.col, hit.row);
 }
 function enterPlaceFromMap(scene,entrance){
+  if(unfitTraveller())return;
   if(window.GCCMapOwner)return GCCMapOwner.arrive(scene,entrance);
   const id = activePcId(); if (!id) return showToast('Choose a character first');
   if(!ADNDWhere.arrive(id,scene,entrance))return showToast('Could not save your location. You are still on the map.');
@@ -6347,13 +6349,10 @@ function unfitTraveller(){
   if(!id||!c||String(c._id)!==String(id))return false;
   const now=pcClockAbs(),ids=ADNDWhere.company(id);
   const sheets=ids.length?GCC.load(GCC.KEYS.add1eChars)||[]:[];
-  const waiting=[c,...sheets.filter(m=>ids.includes(String(m._id)))].find(m=>{
-    const until=m.recoverUntil??m.personalHommlet?.recoverUntil;
-    const hp=Number(m.hpCurrent??m.hpMax);
-    return hp>-10&&(hp<=0||until&&(now==null||now<until));
-  });
-  if(!waiting)return false;
-  showToast((waiting.characterName||'A party member')+' is still recovering. Rest until fit before travelling.');return true;
+  const group=[c,...sheets.filter(m=>ids.includes(String(m._id)))];
+  const why=GHEligibility.travel(group,now??GHTime.startAbs);
+  if(!why)return false;
+  showToast(why);return true;
 }
 function startSubJourney(Q, R, o){
   if(unfitTraveller())return false;
@@ -6700,6 +6699,9 @@ function tickJourney(){
   if(GHSave.conflict())return;
   const j = state.journey;
   if (!j || j.status !== 'active') return;
+  if(unfitTraveller()){
+    j.status='paused';j.pauseReason='unfit';saveActiveJourney();renderTrek();return;
+  }
   const tl = j.timeline;
   const offset = journeyElapsed(j);
   if(j.sub && !j.sub.flight && GHWild.navigate(j)){ saveActiveJourney(); renderJourneyLog(); return; }
@@ -8863,8 +8865,8 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 <script src="osric-dungeon.js?v=pt92" data-plan-only></script>
 <script src="adnd-campaign-dungeons.js?v=pt991"></script>
 <link rel="stylesheet" href="adnd-map-dungeons.css?v=pt93">
-<script src="adnd-map-dungeons.js?v=pt985"></script>
-<script src="adnd-party-hud.js?v=ef11"></script>
+<script src="adnd-map-dungeons.js?v=ef12"></script>
+<script src="adnd-party-hud.js?v=ef12"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-company-panel.js?v=192200"></script>
@@ -8966,6 +8968,7 @@ window.GHMapHost = {
     recomputeJourneyPlan(); refreshJourneyOverlay();
   },
   setOff: (c, r, abs, move) => {
+    if(unfitTraveller())return false;
     const j = state.journey;
     if (!(j && j.status === 'planning' && j.destination.col === c && j.destination.row === r)){
       buildJourneyPlan(c, r); setJourneyPlanMode('straight');
@@ -9032,8 +9035,8 @@ else document.write('<script src="gcc-sync.js?v=ef2"><\/script>');
 <script src="adnd-henchmen.js?v=192300"></script>
 <script src="adnd-relationships.js?v=193500"></script>
 <script src="adnd-quests.js?v=199700"></script>
-<script src="gcc-travel-tools.js?v=partytravel1"></script>
-<script src="adnd-sheet-runtime.js?v=ef10"></script>
+<script src="gcc-travel-tools.js?v=ef12"></script>
+<script src="adnd-sheet-runtime.js?v=ef12"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

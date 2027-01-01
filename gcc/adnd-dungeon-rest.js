@@ -4,8 +4,8 @@ window.DungeonRest=(()=>{
   const key=()=>ADNDWhere.scoped('gh-field-book',CUR._id);
   const read=()=>JSON.parse(GHSave.getItem(key())||'{}')||{};
   function roster(){
-    const list=recovering()?[]:[{name:firstName(),ch:CUR,actor:ME0}];
-    for(const m of party())if(!m.dead&&walks(m)&&okPos(m)&&fitToFight(m)&&dist(m,tok)<=sq5(4)&&clearSight(tok,m.x,m.y))
+    const list=actionReason()?[]:[{name:firstName(),ch:CUR,actor:ME0}];
+    for(const m of party())if(!m.dead&&walks(m)&&okPos(m)&&!actionReason(m)&&dist(m,tok)<=sq5(4)&&clearSight(tok,m.x,m.y))
       list.push({name:aFirst(m),ch:m.ch,actor:m});
     return list;
   }

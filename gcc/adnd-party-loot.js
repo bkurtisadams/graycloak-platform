@@ -1,7 +1,7 @@
 // Personal parties share a settlement, but every load belongs to one sheet.
 const PartyLoot=(()=>{
-  const walkers=()=>party().filter(m=>m.personalPC&&walks(m)&&!m.dead&&aHp(m)>0);
-  const carriers=()=>[CUR,...walkers().map(m=>m.ch)];
+  const walkers=()=>party().filter(m=>m.personalPC&&walks(m)&&!actionReason(m));
+  const carriers=()=>[...(actionReason()?[]:[CUR]),...walkers().map(m=>m.ch)];
   const sources=()=>carriers().concat(party().filter(m=>m.personalPC&&Rescue.accessible(m)).map(m=>m.ch));
   const returning=()=>[CUR,...party().filter(m=>m.personalPC&&(m.carried||!m.fallen&&!m.stay)).map(m=>m.ch)];
   const name=c=>c.characterName||'Unnamed';
@@ -164,7 +164,8 @@ const PartyLoot=(()=>{
   function manage(from){
     if(CB||dungeonStep||path?.length||stairBusy||exitingDungeon||SC==='road')return toast('Stop moving and finish combat first.');
     const cs=sources();
-    from=cs.includes(from)?from:cs.find(c=>load(c).cat==='overloaded'||value([c]))||CUR;
+    if(!carriers().length)return toast("No one can move equipment right now.");
+    from=cs.includes(from)?from:cs.find(c=>load(c).cat==='overloaded'||value([c]))||cs[0];
     gearSetup(from);
     const pile={name:'Party loads',coins:purse(from),items:movable(from)};
     edit(pile,from);
@@ -310,6 +311,7 @@ const PartyLoot=(()=>{
   }
   function edit(pile,from=null,selection=null){
     if(!from&&!TreasureTraps.ready(pile))return TreasureTraps.show(pile);
+    if(!carriers().length)return toast('No one can carry treasure right now.');
     const cs=carriers(),targets=cs.filter(c=>c!==from),items=pile.items;
     // Moving equipment from a patient into their carrier's pack adds no weight.
     const alreadyHeld=to=>from&&Rescue.assigned(to).some(m=>m.ch===from);

@@ -107,6 +107,30 @@ with sync_playwright() as pw:
     page.click('#go-map')
     on_map()
     clocks('Road East',start)
+    assert ev("""()=>{
+      const leader=GCC_ACTIVE_PC,old=leader.fx,t=pcClockAbs();
+      try{
+        leader.fx=[{k:'paralysis',monster:true,until:t+3}];
+        if(!unfitTraveller()||startSubJourney(-159,70,{})!==false||pcClockAbs()!==t)return false;
+        leader.fx[0].off=true;
+        if(unfitTraveller())return false;
+        const list=GCC.load(GCC.KEYS.add1eChars),patient=list.find(c=>c._id==='d');
+        const backup=JSON.stringify(list);
+        try{
+          patient.fx=[{k:'petrified',monster:true,until:Number.MAX_SAFE_INTEGER}];
+          GCC.save(GCC.KEYS.add1eChars,list);
+          if(!unfitTraveller())return false;
+          const runtime=GCCSheetRuntime(null,null,{}),copy=structuredClone(leader);
+          runtime.measure(copy,true);
+          const before=copy._load;
+          patient.weight=60;patient.personalHommlet={carried:true,carrierId:'b'};
+          GCC.save(GCC.KEYS.add1eChars,list);
+          runtime.measure(copy,true);
+          return !unfitTraveller()&&copy._load>=before+600&&!GHTravel.card().followers.some(c=>c.name===patient.characterName);
+        }finally{GCC.save(GCC.KEYS.add1eChars,JSON.parse(backup))}
+      }finally{leader.fx=old}
+    }""")
+    print('PASS EF12 map departure, suppression, carried member weight and walking roster')
     assert ev('pcClockAbs()')==start
     assert ev("siteAtCell(-159,69)?.scene==='moathouse'&&!siteAtCell(-159,70)")
     travel(-159,70)
