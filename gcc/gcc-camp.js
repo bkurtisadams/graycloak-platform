@@ -68,13 +68,13 @@ window.GHCamp=(()=>{
       return {...p,copy,study,studied,watch:to-from-free,rest:free-studied,ready:ready&&!remaining};
     });
   }
-  function record(text,j){
+  function record(text,j,at){
     const b=GHWild.read();b.campReport=text;GHWild.save(b);
     if(j)j.log.push({day:j.currentDay,date:{...j.currentDate},type:'road-encounter',message:text});
     const key='gcc-feed-'+activePcId();
     try{
       const feed=JSON.parse(localStorage.getItem(key)||'{}');
-      feed.log=[...(feed.log||[]),GCCChat.mark('<div>'+rcEsc(text)+'</div>','activity')].slice(-200);
+      feed.log=[...(feed.log||[]),GCCChat.mark('<div>'+rcEsc(text)+'</div>','activity',at)].slice(-200);
       localStorage.setItem(key,JSON.stringify(feed));
     }catch{}
   }
@@ -118,7 +118,7 @@ window.GHCamp=(()=>{
       try{window.GCCSidebar?.campUpdate?.(changes)}catch(e){console.warn('Camp sidebar refresh',e)}
       try{window.GHBadge?.()}catch(e){console.warn('Camp badge refresh',e)}
     }
-    record('Camp · '+rows.map(r=>describe(r)+(r.ready?(r.study?' · spells restored ('+r.study+' min)':''):' · insufficient rest or study')).join(' / '),j);
+    record('Camp · '+rows.map(r=>describe(r)+(r.ready?(r.study?' · spells restored ('+r.study+' min)':''):' · insufficient rest or study')).join(' / '),j,to);
   }
   // Persist elapsed blocks with the journey so a reload can finish a broken
   // night without treating time spent resolving an encounter as sleep.
@@ -144,13 +144,13 @@ window.GHCamp=(()=>{
   }
   function resumeRest(j,dawn){
     const rows=brokenRest(j.campResumeAt,dawn,j);
-    if(rows.length)record('Interrupted night · '+rows.map(describe).join(' / ')+' · no spell recovery',j);
+    if(rows.length)record('Interrupted night · '+rows.map(describe).join(' / ')+' · no spell recovery',j,dawn);
     delete j.campTotals;delete j.campResumeAt;
   }
   function interrupt(t,j,from){
     const name=watcher(t),rows=brokenRest(from,t,j);
     record('Camp interrupted at '+time(t)+' · '+(name?name+' on watch':'No watch assigned')+' · no spell recovery'+
-      (rows.length?' · '+rows.map(describe).join(' / '):''),j);
+      (rows.length?' · '+rows.map(describe).join(' / '):''),j,t);
     return name;
   }
   function open(){

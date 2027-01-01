@@ -167,7 +167,7 @@ window.DungeonRest=(()=>{
     if(!nearest)return visitor(map,at);
     const g=grp(nearest.gid),scouts=advance(g,map,30,20);
     if(scouts.some(f=>inLOS(f.x,f.y)&&dist(tok,f)*ftSq()<=60))return g;
-    logl('A patrol passes beyond sight.');draw();
+    logl('A patrol passes beyond sight.',at);draw();
     return null;
   }
   // Search outward through connected open cells. Never cross a closed door to place a patrol.
@@ -205,7 +205,7 @@ window.DungeonRest=(()=>{
     const start=nowAbs()-(exploring?minutes:0);
     for(let elapsed=untilCheck(start);elapsed<=minutes;elapsed+=30){
       const roll=d(6);
-      if(SC==='dungeon')logl('Wandering check · '+activity+' · d6 '+roll+(roll===1?' · checking approaches.':' · quiet.'));
+      if(SC==='dungeon')logl('Wandering check · '+activity+' · d6 '+roll+(roll===1?' · checking approaches.':' · quiet.'),start+elapsed);
       if(roll!==1)continue;
       let group;
       try{group=SC==='dungeon'?wander(start+elapsed):patrol();}
@@ -214,7 +214,7 @@ window.DungeonRest=(()=>{
         return !exploring;
       }
       if(!group){
-        if(SC==='dungeon')logl('No contact on this floor.');
+        if(SC==='dungeon')logl('No contact on this floor.',start+elapsed);
         continue;
       }
       const guard=guards.length?guards[Math.floor((elapsed-1)/120)%guards.length]:null;

@@ -583,7 +583,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=pt982"></script>
-<script src="adnd-chat.js?v=197900"></script>
+<script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=196100"></script>
 <script src="adnd-where.js?v=rd2"></script>
@@ -600,7 +600,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-wilderness.js?v=pt1"></script>
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
-<script src="gcc-march.js?v=pt993"></script>
+<script src="gcc-march.js?v=pt995"></script>
 <script src="adnd-combat-save.js?v=pt11"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
@@ -608,7 +608,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-party-loot.js?v=pt994"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
 <script src="adnd-economy.js?v=pt982"></script>
-<script src="adnd-dungeon-rest.js?v=pt982"></script>
+<script src="adnd-dungeon-rest.js?v=pt995"></script>
 <script src="adnd-barghest.js?v=pt4"></script>
 <script src="adnd-road.js?v=pt982"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
@@ -2106,7 +2106,7 @@ function ptyFollow(){
   logl('A day in camp with the party: you and your company heal '+days+' hp.');hud();
 }
 function ptyFeed(){
-  FEED.party=PTY.log.map(x=>{const d=Number.isFinite(x.abs)?'<span style="color:var(--tx4)">'+ESC(ADNDParty.dayText(x.abs))+'</span> · ':'';
+  FEED.party=PTY.log.map(x=>{const time=x.kind==='chat'?GCCChat.timeTag(null,x.ts):GCCChat.timeTag(x.abs),d=time?time+' · ':'';
     return x.kind==='chat'?'<div>'+d+'<b style="color:var(--gold)">'+ESC(pFirst(x.name)||'Someone')+':</b> '+ESC(x.text)+'</div>':'<div class="sys">'+d+ESC(x.text)+'</div>';});
   renderFeed();
 }
@@ -2237,9 +2237,9 @@ function hud(){
 
 // ── feed ──
 const FEED={local:[],party:[],log:[]};
-function say(tab,html,type){
-  if(SceneEconomy.current){SceneEconomy.current.messages.push([tab,html,type]);return;}
-  FEED[tab].push(GCCChat.mark(html,type||GCCChat.kind(tab,html)));
+function say(tab,html,type,at=CUR?nowAbs():null){
+  if(SceneEconomy.current){SceneEconomy.current.messages.push([tab,html,type,at]);return;}
+  FEED[tab].push(GCCChat.mark(html,type||GCCChat.kind(tab,html),at));
   if(FEED[tab].length>200)FEED[tab].shift();
   renderFeed();
   if(CUR){
@@ -2255,7 +2255,7 @@ function renderFeed(){
   queueMicrotask(()=>{feedQueued=false;window.dispatchEvent(new Event('gcc-chat-refresh'))});
 }
 const nar=t=>say('local','<div class="nar">'+ESC(t)+'</div>');
-const logl=t=>say('log','<div class="sys">'+t+'</div>');
+const logl=(t,at)=>say('log','<div class="sys">'+t+'</div>',undefined,at);
 let toastT;function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>el.style.display='none',2200);}
 
 // ── movement ──
@@ -7589,7 +7589,7 @@ function openWin(kind,focusQuest=null){
   }
   if(kind==='journal'||kind==='quests'||kind==='journal-log'){const Q=window.ADNDQuests,qt=kind==='quests'||(JW_TAB==='quests'&&kind!=='journal-log');JW_TAB=qt&&Q?'quests':'log';
     const tabs=Q?'<div class="win-tabs"><button data-jt="quests"'+(JW_TAB==='quests'?' class="on"':'')+'>Quests</button><button data-jt="log"'+(JW_TAB==='log'?' class="on"':'')+'>Log</button></div>':'';
-    winShell('Journal',JW_TAB==='quests'?'Work '+(c.characterName||'you')+' has taken on':'Everything that has happened to '+(c.characterName||'you'),JW_TAB==='quests'?Q.journalBody():FEED.log.length?FEED.log.slice().reverse().join(''):'<div class="empty">Nothing recorded yet.</div>','',tabs,420);
+    winShell('Journal',JW_TAB==='quests'?'Work '+(c.characterName||'you')+' has taken on':'Everything that has happened to '+(c.characterName||'you'),JW_TAB==='quests'?Q.journalBody():FEED.log.length?FEED.log.slice().reverse().map(GCCChat.journal).join(''):'<div class="empty">Nothing recorded yet.</div>','',tabs,420);
     if(window.GCCSidebar&&win.querySelector('.win-tabs')){
       const voyages=document.createElement('button');
       voyages.textContent='Voyages';
@@ -9506,12 +9506,12 @@ async function boot(){
 <script src="gcc-campaign-ships.js?v=9503e646"></script>
 <script src="adnd-ships.js?v=12287bcf"></script>
 <script src="gcc-voyage-journal.js?v=4cb1a2f4"></script>
-<script src="adnd-travel-panel.js?v=pt992"></script>
+<script src="adnd-travel-panel.js?v=pt995"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
 <link rel="stylesheet" href="gcc-weather-ui.css?v=1905">
-<script src="gcc-weather-ui.js?v=199915"></script>
+<script src="gcc-weather-ui.js?v=pt995"></script>
 <script>
 // All classic scene scripts, including the sheet and transfer integrations, are now installed.
 boot();

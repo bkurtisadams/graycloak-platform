@@ -131,6 +131,21 @@ with sync_playwright() as pw:
     wait("typeof CUR!=='undefined'&&SC==='dungeon'&&!!S&&ADNDWhere.get('b')?.site")
     clocks('Dungeon',at)
     assert pending()==first
+    # PT9.9.5. A batch of wandering checks must keep each event's own minute.
+    ev("""()=>{
+      const random=Math.random;
+      try {
+        Math.random=()=>0.8;
+        addMinutes(CUR,60);
+        DungeonRest.check(60,[],'Walk');
+      } finally { Math.random=random }
+    }""")
+    page.click('[data-page=chat]')
+    checks=page.locator('.feed-list article').filter(has_text='Wandering check · Walk')
+    checks.last.wait_for()
+    times=checks.locator('time').all_inner_texts()
+    print('Wandering checks',times)
+    assert times[-2:]==['Fireseek 1, 570 CY · 6:00 PM','Fireseek 1, 570 CY · 6:30 PM'],times
     ev('()=>{addMinutes(CUR,1439-getClock(CUR).min);savePos()}')
     assert pending()==first
     assert 'risk at midnight' in ev('GHMarch.status()')
@@ -139,6 +154,7 @@ with sync_playwright() as pw:
     clocks('Midnight', (first['day']+1)*1440)
     assert ev("GHMarch.close(nowAbs()).length===0")
     assert ev("document.body.innerText.includes('Midnight · Forced march')||JSON.stringify(FEED.log).includes('Midnight · Forced march')")
+    assert ev("FEED.log.map(GCCChat.journal).some(t=>t.includes('Midnight · Forced march')&&t.includes('Fireseek 2, 570 CY · 12:00 AM'))")
     print('PASS inside dungeon before any map handoff')
     if not ev('!!surfaceHere()'):
         page.click('#leave-btn')
@@ -146,10 +162,14 @@ with sync_playwright() as pw:
     page.click('#leave-btn')
     on_map()
     settled(first)
+    # Walking to the exit can take additional minutes after midnight.
+    camp_start=clocks('Camp start')
     ev("campHere()")
     assert page.input_value('[name=until]')=='1440'
     page.click('#gh-field[data-camp] button:last-child')
     assert not ev('GHMarch.exhausted()')
+    clocks('End of camp',camp_start+1440)
+    camp_stamp=ev('at=>ADNDParty.dateText(at)+" · "+GHTime.format(at)',camp_start+1440)
     travel(-160,70)
     second=pending()
     assert second['day']>first['day']
@@ -179,8 +199,14 @@ with sync_playwright() as pw:
     check_rows(['Exhausted']*4)
     print('PASS Sleep until morning resolves the group check in Hommlet')
     page.reload(wait_until='commit')
-    wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3")
+    wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3&&!!S&&FEED.log.length>0")
     clocks('Reload',morning)
+    ev("openWin('journal-log')")
+    journal=page.locator('.win-b').inner_text()
+    assert 'Fireseek 1, 570 CY · 6:30 PM' in journal and camp_stamp+'\nCamp · ' in journal,journal[:650]
+    assert 'Fireseek 4, 570 CY · 12:00 AM' in journal
+    ev('closeWin()')
+    print('PASS campsite, wandering and midnight times after reload')
     settled(second)
     assert ev("GHMarch.close(nowAbs()).length===0")
     page.keyboard.press('6')

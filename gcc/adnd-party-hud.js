@@ -467,7 +467,8 @@ body.phud #phud-sheet.on { display:flex; }
     if (!rows.length){ box.innerHTML = `<div class="d">${tab === 'chat' ? 'Nothing said yet.' : 'Nothing yet.'}</div>`; return; }
     const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
     box.innerHTML = rows.map(x => {
-      const d = Number.isFinite(x.abs) ? `<span class="d">${esc(P().dayText(x.abs))}</span> · ` : '';
+      const time = x.kind==='chat' ? GCCChat.timeTag(null,x.ts) : GCCChat.timeTag(x.abs);
+      const d = time ? time+' · ' : '';
       return tab === 'chat' ? `<div>${d}<b>${esc(first(x.name) || 'Someone')}:</b> ${esc(x.text)}</div>` : `<div>${d}${esc(x.text)}</div>`;
     }).join('');
     if (stick) box.scrollTop = box.scrollHeight;

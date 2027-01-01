@@ -282,7 +282,7 @@
         (goal?'<div>'+ESC(townLabel(goal.p))+'</div><button type="button" class="tool" data-town-goal="'+ESC(id)+'">Show on map</button>':'')+'</div>';
     }).join('');
     const tools=(map||window.GCCLocalPilot?.controls)?cmd('history','Journey log')+cmd('wild','Field book & discoveries'):cmd('quests','Quest details')+cmd('journal-log','Full log');
-    return (voyageInbox?.html()||'')+tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().join('');
+    return (voyageInbox?.html()||'')+tools+'<section>Active quests</section>'+(quests||'<small>No active quests</small>')+'<section>Recent activity</section>'+(feed().log||[]).slice(-30).reverse().map(GCCChat.journal).join('');
   }
   // The map editor without an active character still needs its toolbar gear.
   if(map)byId('btn-settings')?.remove();

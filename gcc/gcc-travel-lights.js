@@ -74,7 +74,7 @@ globalThis.GHTravelLights=(()=>{
     try{globalThis.GCCSidebar?.fuelUpdate?.(changes);globalThis.GHBadge?.()}
     catch(e){console.warn('Could not refresh travel gear',e)}
     if(notes.length)try{
-      GCCChat.append(activePcId(),rcEsc(notes.join(' ')));
+      GCCChat.append(activePcId(),rcEsc(notes.join(' ')),'log',to);
       showToast(notes.join(' '));
     }catch(e){console.warn('Light report unavailable',e)}
   }

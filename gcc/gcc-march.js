@@ -69,7 +69,7 @@ window.GHMarch=(()=>{
   const day=t=>Math.floor(t/1440);
   function close(at,group=ids(),j=null){
     if(!Number.isFinite(at))return [];
-    const reports=new Set();
+    const reports=new Map();
     for(const id of group){
       const row=read(id).today;
       if(!row||row.day>=day(at))continue;
@@ -87,15 +87,15 @@ window.GHMarch=(()=>{
           if(exhausted)m.exhausted=true;
         });
       }
-      reports.add(report);
+      reports.set(report,(row.day+1)*1440);
     }
-    for(const message of reports){
+    for(const [message,midnight] of reports){
       if(j)j.log.push({type:'road-encounter',day:j.currentDay,date:{...j.currentDate},message});
       if(typeof showToast==='function')showToast(message);
       else if(typeof logl==='function'&&typeof CUR!=='undefined'&&CUR&&group.includes(String(CUR._id)))
-        logl('Midnight · '+message);
+        logl('Midnight · '+message,midnight);
     }
-    return [...reports];
+    return [...reports.keys()];
   }
   function record(j,to){
     const s=j.sub;

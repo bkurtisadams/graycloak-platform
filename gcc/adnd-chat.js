@@ -1,7 +1,7 @@
 // Shared scene and wilderness feed. Keep the existing HTML strings readable
 // by the journal and older saves. Only new records have an ordering stamp.
 window.GCCChat=(()=>{
-  const stamp=/<!--gcc:(\d+):(\w+)-->$/;
+  const stamp=/<!--gcc:(\d+):(\w+)(?::(\d+))?-->$/;
   const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
   let lastTime=0;
   const text=h=>h.replace(/<[^>]*>/g,'').trim();
@@ -9,15 +9,28 @@ window.GCCChat=(()=>{
     if(channel==='local')return /class="nar"/.test(html)?'activity':'talk';
     return /\b\d*d(?:4|6|8|10|12|20|100)\b|\b(?:initiative|surprise|morale|saving throw|attack roll)\b/i.test(html.replace(/<[^>]*>/g,' '))?'rolls':'activity';
   }
-  function mark(html,category){
-    lastTime=Math.max(Date.now(),lastTime+1);
-    return html+'<!--gcc:'+lastTime+':'+category+'-->';
+  // Wall time orders the merged streams. Never infer a campaign date from it.
+  const valid=at=>Number.isSafeInteger(at)&&at>=364*1440;
+  function timeTag(abs,local){
+    if(valid(abs))return '<time title="Campaign time">'+ADNDParty.dateText(abs)+' · '+GHTime.format(abs)+'</time>';
+    if(local&&Number.isFinite(new Date(local).getTime()))return '<time title="Local time">'+clock.format(local)+' local</time>';
+    return '';
   }
-  function append(id,html,channel='log'){
+  function journal(html){
+    const m=html.match(stamp),time=timeTag(Number(m?.[3]));
+    return (time?'<div><small>'+time+'</small></div>':'')+html.replace(stamp,'');
+  }
+  function mark(html,category,abs){
+    if(abs===undefined)try{abs=window.GCCSession?.minute()}catch{abs=null}
+    if(category==='talk'&&/^You:?\s/.test(text(html)))abs=null;
+    lastTime=Math.max(Date.now(),lastTime+1);
+    return html+'<!--gcc:'+lastTime+':'+category+(valid(abs)?':'+abs:'')+'-->';
+  }
+  function append(id,html,channel='log',abs){
     if(!id)return false;
     try{
       const key='gcc-feed-'+id,feed=JSON.parse(localStorage.getItem(key)||'{}');
-      feed[channel]=[...(feed[channel]||[]),mark(html,kind(channel,html))].slice(channel==='local'?-60:-200);
+      feed[channel]=[...(feed[channel]||[]),mark(html,kind(channel,html),abs)].slice(channel==='local'?-60:-200);
       localStorage.setItem(key,JSON.stringify(feed));
       return true;
     }catch{return false}
@@ -30,13 +43,13 @@ window.GCCChat=(()=>{
         const m=html.match(stamp),body=html.replace(stamp,'');
         if(channel==='log'&&/^Walked [\d,.]+ ft \([\d.]+ min\)\.$/.test(text(body)))continue;
         const type=channel==='log'&&body.includes('class="d">d20 ')?'rolls':m?.[2]||kind(channel,body);
-        out.push({channel,type,body,at:Number(m?.[1]||0),source:channel==='local'&&type==='talk'?(/^You:?\s/.test(text(body))?'Local':'Nearby'):''});
+        out.push({channel,type,body,abs:Number(m?.[3]),at:Number(m?.[1]||0),source:channel==='local'&&type==='talk'?(/^You:?\s/.test(text(body))?'Local':'Nearby'):''});
       }
     }
     for(const x of party?.rows||[]){
       const talk=x.kind==='chat',message=escape(String(x.text||''));
       const body=talk?'<b>'+escape(String(x.name||'Someone'))+':</b> '+message:message;
-      out.push({body,type:talk?'talk':kind('log',message),at:Number(x.ts)||0,source:'Party'});
+      out.push({body,abs:talk?null:x.abs,type:talk?'talk':kind('log',message),at:Number(x.ts)||0,source:'Party'});
     }
     out.sort((a,b)=>a.at-b.at);
     // Legacy saves wrote a narrative immediately before its system record.
@@ -44,11 +57,11 @@ window.GCCChat=(()=>{
     return out.filter((r,i)=>{
       const next=out[i+1];
       if(r.channel!=='local'||!r.body.startsWith('<div class="nar">'))return true;
-      if(next?.channel==='log'&&r.at&&next.at-r.at<1000&&next.body.startsWith('<div class="sys">')){
+      if(next?.channel==='log'&&r.at&&next.at-r.at<1000&&Object.is(r.abs,next.abs)&&next.body.startsWith('<div class="sys">')){
         const story=text(r.body),entry=text(next.body);
         if(story===entry||(/^You (slept|rested) /.test(story)&&entry.replace(/ \+\d+ hp\.$/,'')===story))return false;
       }
-      return !i||r.body!==out[i-1].body;
+      return !i||r.body!==out[i-1].body||!Object.is(r.abs,out[i-1].abs);
     });
   }
   // Reuse the original, already escaped nodes. A saved attack may predate roll stamps.
@@ -189,9 +202,9 @@ window.GCCChat=(()=>{
       }
       const shown=all.filter(r=>filter==='all'||r.type===filter);
       const html=shown.map(r=>{
-        const time=r.at&&Number.isFinite(new Date(r.at).getTime())?'<time title="Local time">'+clock.format(r.at)+'</time>':'';
+        const time=timeTag(r.abs,r.type==='talk'&&r.source!=='Nearby'?r.at:null);
         const label=r.source||(r.type==='rolls'?'Roll':'');
-        return '<article class="msg feed-'+r.type+'">'+(label?'<header>'+label+time+'</header>':'')+r.body+'</article>';
+        return '<article class="msg feed-'+r.type+'">'+(label||time?'<header>'+label+time+'</header>':'')+r.body+'</article>';
       });
       if(!html.length)html.push('<p class="feed-empty">No '+(filter==='all'?'messages':labels[filter].toLowerCase())+' yet.</p>');
       const follow=first||follows(),old=list.scrollTop;
@@ -232,5 +245,5 @@ window.GCCChat=(()=>{
     }
     return update;
   }
-  return {mark,kind,append,mount};
+  return {mark,kind,append,mount,timeTag,journal};
 })();

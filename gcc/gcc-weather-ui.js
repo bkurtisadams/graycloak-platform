@@ -57,7 +57,7 @@
     const key='gcc-feed-'+x.id;
     try{
       const feed=JSON.parse(localStorage.getItem(key)||'{}');
-      feed.log=[...(feed.log||[]),'<div>'+rcEsc(text)+'</div>'].slice(-200);
+      feed.log=[...(feed.log||[]),GCCChat.mark('<div>'+rcEsc(text)+'</div>','activity',x.at)].slice(-200);
       localStorage.setItem(key,JSON.stringify(feed));
     }catch(e){console.warn('Weather note',e)}
   }
@@ -122,7 +122,7 @@
     sky.hidden=false;stamp=key;
     const change=[t,w.radius,rate(w,false),rate(w,true),w.wind.speed>=40].join('/');
     if(previous?.id===id&&previous.change!==change&&at>=previous.at){
-      announce(x,clock(at)+' — '+c.region+' · '+t+' · '+wind+' · '+(effect||'Normal movement'));
+      announce(x,c.region+' · '+t+' · '+wind+' · '+(effect||'Normal movement'));
     }
     previous={id,at,change};
     if(panel.hidden)return;

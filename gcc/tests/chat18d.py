@@ -13,6 +13,7 @@ async def run(p):
    for(let i=0;i<10;i++)finishWalk(36);
    if(absMin(getClock(CUR))<=before||FEED.log.length!==count)throw Error('walk regression');
    FEED.log.push('<div class="sys">Walked 37 ft (0.4 min).</div>');
+   FEED.log.push('<div>Legacy entry</div><!--gcc:1700000000000:rolls-->');
    logl('Found a secret door.');
    card('<div><b>Val</b> attacks a bandit</div><div class="d">d20 <b>17</b> · needs 12 vs AC 7 · <b class="hit">HIT</b></div><div class="d">Damage 1d6 + 1 = 5</div>');
    line('Bandit strikes Val: miss. <span class="sys">d20 4 vs 12</span>');
@@ -26,15 +27,21 @@ async def run(p):
    for v in yes:assert v in text,text
    for v in no+['Walked 37']:assert v not in text,text
   await check('rolls',['Val','HIT','5 damage','Bandit strikes Val: miss'],['secret door','Meet at','Damage 1d6','Roll details'])
+  assert await panel.locator('.attack-roll time[title="Campaign time"]').count()
+  assert not await panel.locator('article').filter(has_text='Legacy entry').locator('time').count()
   await panel.locator('summary').first.click()
   assert 'Damage 1d6' in await panel.locator('.feed-list').inner_text()
   await check('activity',['secret door'],['Meet at','d20'])
   await check('talk',['Meet at the inn <map>'],['secret door','d20'])
   await check('all',['Meet at the inn','secret door','HIT'],[])
-  await page.evaluate("""()=>{PTY.pid='demo';PTY.log=[{kind:'chat',ts:Date.now(),name:'Kris',text:'Meet at the gate'},{kind:'note',ts:Date.now()+1,text:'Kris joined the party.'}];ptyFeed()}""")
+  assert (await panel.locator('article').filter(has_text='Meet at the inn').locator('time').inner_text()).endswith(' local')
+  assert '570 CY' in await panel.locator('article').filter(has_text='secret door').locator('time').inner_text()
+  await page.evaluate("""()=>{PTY.pid='demo';PTY.log=[{kind:'chat',abs:GHTime.startAbs,ts:Date.now(),name:'Kris',text:'Meet at the gate'},{kind:'note',abs:GHTime.startAbs,ts:Date.now()+1,text:'Kris joined the party.'}];ptyFeed()}""")
   await check('talk',['Kris:','Meet at the gate','Meet at the inn'],['joined the party'])
   await check('activity',['Kris joined the party.'],['Meet at the gate'])
   await check('all',['Meet at the gate'],[])
+  assert (await panel.locator('article').filter(has_text='Meet at the gate').locator('time').inner_text()).endswith(' local')
+  assert await panel.locator('article').filter(has_text='joined the party').locator('time').inner_text()=='Fireseek 1, 570 CY · 5:00 PM'
   await panel.locator('select').select_option('party')
   await page.evaluate("void (ADNDParty.say=async(...args)=>{window.delivered=args[4]})")
   await panel.locator('input').fill('Shared only')
@@ -68,10 +75,11 @@ async def run(p):
   await page.click('[data-page=chat]',button='right')
   await check('rolls',['HIT'],['east road'])
   await page.evaluate('''()=>{
-    archiveJourney({status:'arrived',destination:{col:54,row:49},route:[],sub:{to:{Q:-158,R:68},toName:'Hommlet',miles:3,departure:480,endAbs:495,T:[0,1],riding:'Comet'},log:[]})
+    archiveJourney({status:'arrived',destination:{col:54,row:49},route:[],sub:{to:{Q:-158,R:68},toName:'Hommlet',miles:3,departure:GHTime.startAbs,endAbs:GHTime.startAbs+15,T:[0,1],riding:'Comet'},log:[]})
   }''')
   await check('activity',['Arrived at Hommlet','3 mi','15m'],['east road'])
   assert not errors,errors
+  assert await panel.locator('article').filter(has_text='Arrived at Hommlet').locator('time').inner_text()=='Fireseek 1, 570 CY · 5:15 PM'
   print('PASS map handoff, local note, detached filters')
  finally:await b.close()
 
