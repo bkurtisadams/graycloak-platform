@@ -100,6 +100,49 @@ window.CampaignDungeons = (() => {
     const db=firebase.firestore();
     return {camp,uid,db,sites:db.collection('campaigns').doc(camp).collection('randomDungeons')};
   }
+  // Only the departing document issues a handoff. A tab opened while playing
+  // must not inherit a live credential from its opener's sessionStorage.
+  const handoffKey=s=>'gcc-dungeon-refresh:'+JSON.stringify([s.camp,s.uid,s.ref.id,String(s.pc._id)]);
+  // A duplicated tab can copy sessionStorage during a reload. Serialize
+  // handoffs in this browser as well as checking ownership on the server.
+  function claim(s){
+    if(!globalThis.navigator?.locks?.request)return;
+    return new Promise((resolve,reject)=>{
+      navigator.locks.request(handoffKey(s),{ifAvailable:true},lock=>{
+        if(!lock)throw Error('Another expedition is inside. Return to the active dungeon tab.');
+        return new Promise(release=>{s.unlock=release;resolve();});
+      }).catch(reject);
+    });
+  }
+  function floorData(l,payload){
+    const data=JSON.parse(payload);
+    if(!/^L([1-9]|10)$/.test(l)||!Array.isArray(data?.loot)||!data.foes||
+       !data.traps||!data.doors||!data.unlocked)throw Error('Invalid dungeon floor. Entry stopped.');
+    return data;
+  }
+  function leavePage(){
+    const s=active;
+    if(!s)return;
+    const key=handoffKey(s);
+    try{
+      // Unload can interrupt the debounced save as well as the lease release.
+      sessionStorage.setItem(key,JSON.stringify({token:s.token,rev:s.rev,dirty:[...s.dirty]}));
+    }catch(e){console.warn('Could not checkpoint the dungeon for refresh',e);}
+    s.unlock?.();
+    close().catch(console.warn);
+  }
+  function handoff(s,resume){
+    const loc=ADNDWhere.get(s.pc._id);
+    if(!resume||loc?.scene!=='dungeon'||loc.site!==s.ref.id)return null;
+    try{
+      const h=JSON.parse(sessionStorage.getItem(handoffKey(s)));
+      if(h&&Number.isSafeInteger(h.rev)&&Array.isArray(h.dirty)&&/^[a-f0-9]{32}$/.test(h.token))return h;
+    }catch(e){console.warn('Could not read the dungeon checkpoint',e);}
+    return null;
+  }
+  function forget(s){
+    try{sessionStorage.removeItem(handoffKey(s));}catch{}
+  }
   function config(id,d){
     if(d.version!==1 || typeof d.name!=='string' || /[<>&"]/.test(d.name) || !/^[a-zA-Z0-9_-]{1,64}$/.test(d.seed))throw Error('Unsupported campaign dungeon.');
     const plan=OSRICDungeon.plan(d.seed,d.size,d.rooms||null,d.rolledDepth?null:d.depth);
@@ -193,6 +236,7 @@ window.CampaignDungeons = (() => {
       }
       while(s.dirty.size)await commit(s,false);
       await commit(s,true);
+      forget(s);s.unlock?.();
       clearInterval(s.timer);clearTimeout(s.delay);s.warning?.remove();
       active=null;
     });
@@ -200,11 +244,14 @@ window.CampaignDungeons = (() => {
   async function open(id,pc,resume=false,origin=null){
     if(active || opening)throw Error('An expedition is already open.');
     opening=true;
+    let s;
     try{
       if(!/^site-[^/]+$/.test(id))throw Error('Invalid dungeon ID.');
       const ctx=await context(),ref=ctx.sites.doc(id);
       const token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-      const s={...ctx,ref,pc,token,resumeFloor:resume?ADNDWhere.get(pc._id)?.level:null,dirty:new Map(),queue:Promise.resolve(),last:Date.now(),renewal:{},state:fresh(),saved:new Map()};
+      s={...ctx,ref,pc,token,resumeFloor:resume?ADNDWhere.get(pc._id)?.level:null,dirty:new Map(),queue:Promise.resolve(),last:Date.now(),renewal:{},state:fresh(),saved:new Map()};
+      await claim(s);
+      const previous=handoff(s,resume&&!origin);
       await ctx.db.runTransaction(async tx=>{
         // Read the public marker in the lease transaction. Moving or hiding
         // it during entry invalidates the read and Firestore retries the check.
@@ -218,20 +265,36 @@ window.CampaignDungeons = (() => {
         const snap=await tx.get(ref);
         if(!snap.exists)throw Error('Campaign dungeon missing.');
         const d=snap.data();
-        if(d.holder && Date.now()-d.touched.toMillis()<120000)throw Error('Another expedition is inside. Try again after it leaves or after two minutes of inactivity.');
+        const live=d.holder && Date.now()-d.touched.toMillis()<120000;
+        // A final flush may have landed between pagehide and this read.
+        // Never reclaim by uid alone or replay a checkpoint from another lease.
+        const reconnect=live && previous && d.holder===s.uid && d.token===previous.token &&
+          (d.revision===previous.rev || d.revision===previous.rev+1);
+        if(live&&!reconnect)throw Error('Another expedition is inside. Try again after it leaves or after two minutes of inactivity.');
         s.now=DungeonRenewal.clock((await tx.get(ctx.sites.parent)).data(),pc);
         s.cfg=config(id,d);s.rev=d.revision+1;
-        tx.update(ref,{holder:s.uid,token,revision:s.rev,touched:stamp()});
+        // Firestore requires the live token to stay unchanged. Advancing the
+        // revision fences off late writes and releases from the outgoing page.
+        s.token=reconnect?previous.token:token;
+        tx.update(ref,{holder:s.uid,token:s.token,revision:s.rev,touched:stamp()});
+        s.replayed=new Set();
+        if(reconnect)for(const [floor,payload] of previous.dirty){
+          if(typeof payload!=='string'||new TextEncoder().encode(payload).length>800000)
+            throw Error('Invalid dungeon refresh checkpoint.');
+          floorData(floor,payload);
+          s.replayed.add(floor);
+          tx.set(ref.collection('floors').doc(floor),{revision:s.rev,payload});
+        }
       });
+      forget(s);
       active=s;
       if(CUR!==pc)throw Error('Character changed during entry.');
       const docs=await ref.collection('floors').get({source:'server'});
       check(s);
       if(active!==s || CUR!==pc)throw Error('Dungeon entry cancelled.');
       for(const doc of docs.docs){
-        const l=doc.id,d=doc.data(),data=JSON.parse(d.payload);
-        if(!/^L([1-9]|10)$/.test(l) || +l.slice(1)>s.cfg.plan.targets.length || d.revision>=s.rev ||
-           !Array.isArray(data.loot) || !data.foes || !data.traps || !data.doors || !data.unlocked)
+        const l=doc.id,d=doc.data(),data=floorData(l,d.payload);
+        if(d.revision>s.rev || (d.revision===s.rev&&!s.replayed.has(l)))
           throw Error('Invalid dungeon floor. Entry stopped.');
         s.renewal[l]=DungeonRenewal.arrive(data.renewal,s.now,resume);
         DungeonFactions.archive(s.renewal[l]);
@@ -255,6 +318,7 @@ window.CampaignDungeons = (() => {
       return s.cfg;
     }catch(e){
       if(active?.pc===pc)await close().catch(()=>{active=null;});
+      s?.unlock?.();
       throw e;
     }finally{opening=false;}
   }
@@ -323,7 +387,7 @@ window.CampaignDungeons = (() => {
     else if(Date.now()-s.last>100000)warn(s,Error('Verify the session after being away.'));
   });
   addEventListener('beforeunload',e=>{if(active?.dirty.size){e.preventDefault();e.returnValue='';}});
-  addEventListener('pagehide',()=>close().catch(console.warn));
+  addEventListener('pagehide',leavePage);
   addEventListener('pageshow',e=>{if(e.persisted&&ADNDDungeon.on?.site)location.reload();});
   function savePolitics(){
     check(active);
