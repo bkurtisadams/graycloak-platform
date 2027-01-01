@@ -145,7 +145,146 @@ const PartyLoot=(()=>{
     const pile={name:'Party loads',coins:purse(from),items:movable(from)};
     edit(pile,from);
   }
-  function edit(pile,from=null){
+  function transfer(pile,from,to,got,picked){
+    const drop=!to,items=pile.items;
+    const source=from?purse(from):pile.coins,dest=drop?groundPile():null;
+    const out=drop?dest.coins:purse(to),pending={};
+    for(const [k,n] of Object.entries(got)){
+      if(!(source[k]>=n))throw Error('Coin amount changed.');
+      if(from){
+        pending[k]=Math.min(n,tracked(from,k,source));
+        if(pending[k])from.pendingCoins[k]-=pending[k];
+      }
+      source[k]-=n;out[k]=(out[k]||0)+n;
+    }
+    if(from)setPurse(from,source);
+    if(drop){
+      dest.unbanked??={};
+      for(const [k,n] of Object.entries(pending))dest.unbanked[k]=(dest.unbanked[k]||0)+n;
+    }else{
+      setPurse(to,out);
+      bankPending(from?pending:got,picked,from?null:pile,to);
+    }
+    for(const r of picked){
+      const src=from?from.items:items,index=src.indexOf(r);
+      if(index<0||from&&!movable(from).includes(r))throw Error('Item changed.');
+      src.splice(index,1);
+      if(from){
+        removeWeapon(from,r);r.in=null;
+        if(drop)dest.items.push({kind:'gear',name:r.name,value:r.value||0,rows:[r]});
+        else restoreRows([r],to);
+      }else stowTreasure(r,to);
+    }
+    if(from)deriveGear(from);
+    if(to)deriveGear(to);
+    const what=[...Object.keys(got).map(k=>got[k]+' '+k),...picked.map(r=>r.name)].join(', ');
+    logl(ESC(drop?name(from)+' dropped '+what:name(to)+' received '+what+(from?' from '+name(from):''))+'.');
+  }
+  // A proposed load, not a settlement. Pack indivisible items first, then
+  // split each denomination in rounds, skipping carriers who are full.
+  function suggest(cs,coins,items){
+    const rows=cs.map(c=>({c,free:room(c),coins:ADNDPurse.empty()}));
+    const owners=items.map(()=>-1);
+    const byRoom=(a,b)=>b.free-a.free;
+    const order=items.map((r,i)=>({i,w:lootW(r)})).sort((a,b)=>b.w-a.w);
+    for(const {i,w} of order){
+      const best=rows.slice().sort(byRoom)[0];
+      if(best.free<w)continue;
+      owners[i]=rows.indexOf(best);
+      best.free-=w;
+    }
+    for(const k of COIN_K){
+      let left=coins[k]||0;
+      while(left>0){
+        const open=rows.filter(r=>r.free>=1).sort(byRoom);
+        if(!open.length)break;
+        const share=Math.max(1,Math.floor(left/open.length));
+        for(const r of open){
+          const n=Math.min(left,share,r.free);
+          r.coins[k]+=n;r.free-=n;left-=n;
+        }
+      }
+    }
+    return {rows,owners};
+  }
+  function split(pile,cs,coins,items,first){
+    const snapshot=JSON.stringify(pile);
+    const keys=COIN_K.filter(k=>coins[k]);
+    const {rows,owners}=suggest(cs,coins,items);
+    const options=selected=>cs.map((c,i)=>'<option value="'+i+'"'+(i===selected?' selected':'')+'>'+ESC(name(c))+'</option>').join('');
+    const lines=rows.map(({c,coins:given},i)=>
+      '<section class="haul-row"><b>'+ESC(name(c))+'</b><div class="haul-fields">'+keys.map(k=>
+        '<label>'+k+' <input class="gm-in" type="number" min="0" max="'+coins[k]+'" step="1" value="'+given[k]+'" data-haul="'+i+'" data-kind="'+k+'" aria-label="'+ESC(name(c))+' '+k+'"></label>').join('')+
+      '</div><div data-load="'+i+'"></div></section>').join('');
+    const goods=items.map((r,i)=>'<label class="row"><span class="nm">'+ESC(r.name)+' · '+weight(lootW(r))+(r.value?' · '+Number(r.value).toLocaleString()+' gp':'')+'</span>'+
+      '<select class="gm-in" data-owner="'+i+'"><option value="-1">Leave here</option>'+options(owners[i])+'</select></label>').join('');
+    winShell('Distribute among party',pile.name+' · '+ADNDTreasure.gpValue({coins,items}).toLocaleString()+' gp selected',
+      '<div id="haul"><div class="note">Choose who carries the treasure. Shares and XP are settled in Hommlet.</div>'+
+      (keys.length?'<div class="cat">'+describe(coins)+'</div>':'')+lines+goods+
+      '<label class="row">First to handle the treasure <select class="gm-in" id="haul-first">'+options(cs.indexOf(first))+'</select></label>'+
+      '<div id="haul-left"></div></div>',
+      '<div class="note" id="haul-pace" role="status"></div><div class="win-f"><button class="buy" id="haul-save">Confirm distribution</button>'+
+      '<button class="btn" id="haul-back">Back</button><button class="btn" data-close>Cancel</button></div>','',560);
+    bindClose();
+    const form=$('haul'),save=$('haul-save'),handler=$('haul-first');
+    const fields=[...form.querySelectorAll('[data-haul]')],choices=[...form.querySelectorAll('[data-owner]')];
+    function preview(){
+      const plan=cs.map(c=>({c,got:{},picked:[],w:0}));
+      const left={...pile.coins},remaining=new Set(pile.items);
+      let error='';
+      for(const field of fields){
+        const r=plan[+field.dataset.haul],k=field.dataset.kind,n=field.valueAsNumber;
+        if(!Number.isSafeInteger(n)||n<0){error='Enter whole, nonnegative coin amounts.';continue;}
+        if(n){r.got[k]=n;r.w+=n;left[k]-=n;}
+        if(pile.coins[k]-left[k]>coins[k])error='Only '+coins[k].toLocaleString()+' '+k+' selected.';
+      }
+      for(const choice of choices){
+        const r=plan[+choice.value],item=items[+choice.dataset.owner];
+        if(r){r.picked.push(item);r.w+=lootW(item);remaining.delete(item);}
+      }
+      const loads=plan.map((r,i)=>{
+        const current=load(r.c),after=load(r.c,r.w);
+        form.querySelector('[data-load="'+i+'"]').textContent=weight(current.w)+' → '+weight(after.w)+' / '+weight(after.th?.maximum??1500)+' · '+LOAD_WORD[after.cat]+' · '+speed(after);
+        handler.options[i].disabled=!r.picked.length&&!Object.keys(r.got).length;
+        return after;
+      });
+      const taking=plan.filter((_,i)=>!handler.options[i].disabled);
+      if(handler.selectedIndex<0||handler.options[handler.selectedIndex].disabled)
+        handler.selectedIndex=plan.indexOf(taking[0]);
+      const slow=loads.some(L=>L.cat==='overloaded')?'Cannot move':Math.min(...loads.map(L=>L.move))+'″';
+      $('haul-left').textContent=error?'':'Left here · '+([describe(left),...[...remaining].map(r=>r.name)].filter(Boolean).join(', ')||'Nothing');
+      $('haul-pace').textContent=error||'Party movement · '+slow+' · '+taking.length+' of '+cs.length+' carrying treasure';
+      save.disabled=!!error||!taking.length;
+      return {taking,over:plan.filter((r,i)=>taking.includes(r)&&loads[i].cat==='overloaded')};
+    }
+    form.oninput=form.onchange=preview;
+    preview();
+    $('haul-back').onclick=()=>edit(pile,null,{coins,items,first});
+    save.onclick=()=>{
+      if(!form.isConnected||!win.classList.contains('on'))return;
+      const active=carriers();
+      if(CB||dungeonStep||path?.length||stairBusy||exitingDungeon||curHp()<=0||
+        !lootHere().includes(pile)||Math.hypot(pile.x-tok.x,pile.y-tok.y)>1.6||
+        active.length!==cs.length||cs.some((c,i)=>active[i]!==c)||snapshot!==JSON.stringify(pile)||
+        items.some(r=>!pile.items.includes(r))||!TreasureTraps.ready(pile)){
+        closeWin();return toast('The party or treasure changed. Reopen the treasure window.');
+      }
+      const {taking,over}=preview();
+      if(save.disabled)return;
+      if(over.length&&!confirm('Overloaded: '+over.map(r=>name(r.c)).join(', ')+'. The party cannot move. Continue anyway?'))return;
+      const who=cs[handler.selectedIndex];
+      if(!taking.some(r=>r.c===who)||!TreasureTraps.allowTake(pile,who))return;
+      const ok=SceneEconomy.run(()=>{
+        for(const {c,got,picked} of taking)transfer(pile,null,c,got,picked);
+        saveLoot();saveChar(CUR);
+        return true;
+      },true);
+      if(!ok){if(LOOT.includes(pile))edit(pile);return;}
+      closeWin();hud();draw();
+      if(!isEmptyLoot(pile))edit(pile);
+    };
+  }
+  function edit(pile,from=null,selection=null){
     if(!from&&!TreasureTraps.ready(pile))return TreasureTraps.show(pile);
     const cs=carriers(),targets=cs.filter(c=>c!==from),items=pile.items;
     // Moving equipment from a patient into their carrier's pack adds no weight.
@@ -166,6 +305,7 @@ const PartyLoot=(()=>{
       (rows||'<div class="empty">No transferable equipment or coins.</div>'),
       '<div class="note" id="loot-load" aria-live="polite"></div><div class="win-f" style="flex-wrap:wrap">'+
       (targets.length?'<button class="buy" id="loot-take">'+(from?'Give selected':'Take selected')+'</button><button class="btn" id="loot-fit">Fit to carrier</button>':'')+
+      (!from&&cs.length>1?'<button class="buy" id="loot-split">Distribute among party</button>':'')+
       (from?'<button class="btn" id="loot-drop">Drop selected</button><button class="btn" id="loot-rescue">Rescue</button>':'')+
       '<button class="btn" data-close>'+(from?'Done':'Leave the rest')+'</button></div>','',520);
     bindClose();
@@ -173,6 +313,11 @@ const PartyLoot=(()=>{
     const panel=$('loot-load');
     const target=()=>targets[+$('loot-carrier')?.value];
     const fields=[...win.querySelectorAll('[data-coin]')],checks=[...win.querySelectorAll('[data-it]')];
+    if(selection){
+      for(const field of fields)field.value=selection.coins[field.dataset.coin]??0;
+      for(const b of checks)b.checked=selection.items.includes(items[+b.dataset.it]);
+      if(targets.includes(selection.first))$('loot-carrier').value=targets.indexOf(selection.first);
+    }
     const count=i=>Math.min(+i.max,Math.max(0,Math.floor(+i.value||0)));
     const chosen=()=>checks.filter(b=>b.checked).map(b=>items[+b.dataset.it]);
     function update(){
@@ -184,9 +329,12 @@ const PartyLoot=(()=>{
       $('loot-load').textContent=name(to)+' · '+weight(load(to).w)+' → '+weight(after.w)+' · '+speed(after)+
         (after.cat==='overloaded'?' · Reduce the amount or fit to carrier.':' · '+LOAD_WORD[after.cat]);
       $('loot-take').disabled=!any;
+      if($('loot-split'))$('loot-split').disabled=!any;
     }
     for(const el of [...fields,...checks,$('loot-carrier')])if(el)el.oninput=el.onchange=update;
     update();
+    if($('loot-split'))$('loot-split').onclick=()=>split(pile,cs,
+      Object.fromEntries(fields.map(i=>[i.dataset.coin,count(i)])),chosen(),target());
     if(targets.length)$('loot-fit').onclick=()=>{
       let space=alreadyHeld(target())?Infinity:room(target());
       for(const b of checks){const n=itemWeight(items[+b.dataset.it]);b.checked=n<=space;if(b.checked)space-=n;}
@@ -204,40 +352,9 @@ const PartyLoot=(()=>{
       if(cs.length>1&&to&&preview(to,added).cat==='overloaded'&&!confirm(name(to)+' will be overloaded and cannot move. Continue anyway?'))return;
       if(!from&&!TreasureTraps.allowTake(pile,to))return;
       const ok=SceneEconomy.run(()=>{
-        const source=from?purse(from):pile.coins,dest=drop?groundPile():null;
-        const out=drop?dest.coins:purse(to),pending={};
-        for(const [k,n] of Object.entries(got)){
-          if(!(source[k]>=n))throw Error('Coin amount changed.');
-          if(from){
-            pending[k]=Math.min(n,tracked(from,k,source));
-            if(pending[k])from.pendingCoins[k]-=pending[k];
-          }
-          source[k]-=n;out[k]=(out[k]||0)+n;
-        }
-        if(from)setPurse(from,source);
-        if(drop){
-          dest.unbanked??={};
-          for(const [k,n] of Object.entries(pending))dest.unbanked[k]=(dest.unbanked[k]||0)+n;
-        }else{
-          setPurse(to,out);
-          bankPending(from?pending:got,picked,from?null:pile,to);
-        }
-        for(const r of picked){
-          const src=from?from.items:items,index=src.indexOf(r);
-          if(index<0||from&&!movable(from).includes(r))throw Error('Item changed.');
-          src.splice(index,1);
-          if(from){
-            removeWeapon(from,r);r.in=null;
-            if(drop)dest.items.push({kind:'gear',name:r.name,value:r.value||0,rows:[r]});
-            else restoreRows([r],to);
-          }else stowTreasure(r,to);
-        }
-        if(from)deriveGear(from);
-        if(to)deriveGear(to);
+        transfer(pile,from,to,got,picked);
         if(!from||drop)saveLoot();
         saveChar(CUR);
-        const what=[...Object.keys(got).map(k=>got[k]+' '+k),...picked.map(r=>r.name)].join(', ');
-        logl(ESC(drop?name(from)+' dropped '+what:name(to)+' received '+what+(from?' from '+name(from):''))+'.');
         return true;
       },true);
       if(!ok){

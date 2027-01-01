@@ -146,8 +146,11 @@ with sync_playwright() as pw:
     assert ev("!$('ward-remove')&&!c83.ward.pending")
     ev("fixture('Contact poison on treasure','touch')")
     click('#ward-open')
-    page.select_option('#loot-carrier','3')
-    click('#loot-take')
+    click('#loot-split')
+    for i,n in enumerate([1,0,0,1]):
+        page.fill('[data-haul="'+str(i)+'"]',str(n))
+    page.select_option('#haul-first','3')
+    click('#haul-save')
     assert ev("c83.coins.gp===2&&c83.ward.pending.name==='Dena'&&pendingValue()===2")
     print('PASS disarm, failed find, no reroll, opening, magic and touch')
     ev("CampaignDungeons.flush()")

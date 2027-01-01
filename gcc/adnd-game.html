@@ -161,6 +161,15 @@ select.cc-bt,input.cc-bt{font-family:Alegreya,serif}
 /* windows */
 .win{position:absolute;background:linear-gradient(180deg,#2b2117,#1d1711);border:1px solid #8a6a3a;border-radius:4px;box-shadow:0 14px 40px rgba(0,0,0,.7);display:none;flex-direction:column;z-index:5;max-height:calc(100% - 40px)}
 .win.on{display:flex}
+#win:has(#haul),#win:has(#loot-split){max-width:calc(100% - 52px)}
+#haul .haul-row{padding:8px 0;border-bottom:1px solid var(--brd3)}
+#haul .haul-fields{display:flex;gap:5px 10px;flex-wrap:wrap;margin:4px 0}
+#haul .haul-fields input{width:74px}
+#haul select{max-width:50%}
+#haul [data-load]{color:var(--tx2);font-size:14px}
+#haul-left,#haul-pace{color:var(--gold);padding:6px 0;overflow-wrap:anywhere}
+#win:has(#haul) .win-f{flex-wrap:wrap}
+#win:has(#haul) #haul-pace{padding:6px 16px}
 #win:has(#road-east){z-index:15;max-width:calc(100% - 52px)}
 #road-east{line-height:1.4;overflow-wrap:anywhere}
 #road-east p{margin:10px 0}
@@ -605,7 +614,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=pt83"></script>
-<script src="adnd-party-loot.js?v=pt994"></script>
+<script src="adnd-party-loot.js?v=pt996"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
 <script src="adnd-economy.js?v=pt982"></script>
 <script src="adnd-dungeon-rest.js?v=pt995"></script>

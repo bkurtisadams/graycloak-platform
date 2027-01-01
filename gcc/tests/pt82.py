@@ -74,6 +74,30 @@ with sync_playwright() as pw:
         coins:{cp:1900,sp:1700,ep:0,gp:0,pp:0},items:[{kind:'gem',name:'Quartz',grade:'Small',value:11}]};
       LOOT.push(c);saveLoot();openLoot(c)
     }""")
+    # PT9.9.6 — validate without mutating, then force a failed group save.
+    click('#loot-split')
+    assert page.locator('[data-load]').count()==4
+    field='[data-haul="0"][data-kind="sp"]'
+    page.fill(field,'1701')
+    assert page.is_disabled('#haul-save')
+    page.fill(field,'-1')
+    assert page.is_disabled('#haul-save')
+    page.fill(field,'0')
+    assert 'sp' in page.inner_text('#haul-left')
+    page.select_option('[data-owner="0"]','-1')
+    assert 'Quartz' in page.inner_text('#haul-left')
+    click('#haul-back')
+    assert ev("!pendingValue()")
+    click('#loot-split')
+    assert ev('''()=>{
+      const put=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(k,v){if(k===CHARS_KEY)throw Error('Quota test');return put.call(this,k,v)};
+      try{$('haul-save').click()}finally{Storage.prototype.setItem=put}
+      const c=LOOT.find(x=>x.id==='test82');
+      return c.coins.sp===1700&&c.coins.cp===1900&&c.items.length===1&&!pendingValue()&&
+        [CUR,...party().map(m=>m.ch)].every(c=>!purse(c).cp&&!purse(c).sp&&!c.items.some(r=>r.name.startsWith('Quartz')));
+    }'''),errors
+    print('PASS multi-carrier validation, cancellation and failed-save rollback')
     def recipient(n):page.select_option('#loot-carrier',str(n))
     def amount(k,n):page.fill('[data-coin='+k+']',str(n))
     # A failed commit must leave both the companion sheet and chest intact.
@@ -159,10 +183,35 @@ with sync_playwright() as pw:
     click('#loot-drop')
     click('#win [data-close]')
     ev("openLoot(lootHere().find(c=>c.kind==='pile'&&c.items.length))")
-    recipient(1)
-    click('#loot-take')
+    click('#loot-split')
+    page.select_option('[data-owner="0"]','1')
+    click('#haul-save')
     assert ev("pendingValue()===0&&party()[0].ch.items.some(i=>i.treasure==='gem'&&!i.pendingXP)")
     print('PASS settled coin and gem recovery earns no second award')
+    ev("""()=>{
+      window.pile996={id:'mixed',x:tok.x,y:tok.y,kind:'chest',name:'Cache',
+        coins:{...ADNDPurse.empty(),cp:20000,ep:10},items:[{kind:'gem',grade:'Small',name:'Opal',value:20}]};
+      LOOT.push(pile996);saveLoot();openLoot(pile996);
+    }""")
+    click('#loot-split')
+    assert 'cp' in page.inner_text('#haul-left') and 'Cannot move' not in page.inner_text('#haul-pace')
+    click('#haul-back')
+    amount('cp',20)
+    amount('ep',4)
+    recipient(2)
+    click('#loot-split')
+    click('#haul-back')
+    assert page.input_value('[data-coin=cp]')=='20' and page.input_value('#loot-carrier')=='2'
+    click('#loot-split')
+    page.select_option('[data-owner="0"]','3')
+    click('#haul-save')
+    assert ev("""pile996.coins.cp===19980&&pile996.coins.ep===6&&!pile996.items.length&&
+      party()[2].ch.items.some(i=>i.name.startsWith('Opal')&&i.pendingXP)&&pendingValue()===22.2""")
+    click('#loot-split')
+    ev("pile996.coins.cp--")
+    click('#haul-save')
+    assert ev("pile996.coins.cp===19979&&pendingValue()===22.2&&!win.classList.contains('on')")
+    print('PASS capacity limit, back, partial pickup, item assignment and stale pile')
     assert not errors,errors
     print('PASS pooled one-time settlement and reload')
     browser.close()

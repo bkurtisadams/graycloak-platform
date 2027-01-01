@@ -126,14 +126,23 @@ with sync_playwright() as pw:
     if not ev('!!surfaceHere()'):
         page.click('#leave-btn')
         wait("!!surfaceHere()&&!dungeonStep")
-    # Replay the two recovered lots just before leaving the vault.
-    ev("""()=>SceneEconomy.run(()=>{
-      [CUR,...party().map(m=>m.ch)].forEach((c,i)=>{
-        const cp=[600,950,950,600][i];
-        setPurse(c,{...purse(c),cp});bankPending({cp},[],null,c);
-      });
-      saveRet();saveChar(CUR);return true;
-    })""")
+    # PT9.9.6 — collect both lots from one controlled pile in a single save.
+    ev("""()=>{
+      window.haul={id:'pt996',name:'Copper Vault',kind:'hoard',ward:{opened:true},
+        level:LV,x:tok.x,y:tok.y,items:[],coins:{...ADNDPurse.empty(),cp:3100}};
+      LOOT.push(haul);saveLoot();openLoot(haul);
+    }""")
+    page.click('#loot-split')
+    assert page.locator('[data-haul]').count()==4
+    assert ev("[...win.querySelectorAll('[data-haul]')].every(i=>i.value==='775')")
+    assert 'Nothing' in page.inner_text('#haul-left')
+    print('Suggested',page.inner_text('#haul-pace'))
+    for i,n in enumerate([600,950,950,600]):
+        page.fill('[data-haul="'+str(i)+'"]',str(n))
+    assert ev('!pendingValue()&&haul.coins.cp===3100')
+    page.click('#haul-save')
+    assert ev("isEmptyLoot(haul)&&!win.classList.contains('on')")
+    print('PASS preview and pickup for four PCs')
     state="[CUR,...party().map(m=>m.ch)].map(c=>[purse(c).cp,purse(c).gp,carriedCoins(c),xpTotal(c)])"
     print('Vault',ev(state))
     assert ev('pendingValue()===31')
