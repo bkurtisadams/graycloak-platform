@@ -39,3 +39,31 @@ ctx.bankTreasure();ctx.bankTreasure();
 assert.deepEqual([CUR.wealthGP,other.wealthGP,away.wealthGP,hire.wealthGP],[30,30,30,20]);
 assert.deepEqual([CUR.xp,other.xp,away.xp,hire.xp],[28,28,22,10]);
 console.log('PASS NPC half share and no duplicate payout');
+
+// PT9.9.4 — keep copper precision through the UI without fractional XP.
+ctx.window=ctx;
+vm.runInContext(read('adnd-treasure.js'),ctx);
+const {gpValue}=ctx.ADNDTreasure;
+assert.equal(ADNDPurse.equivGP({gp:10,cp:775}),17.75);
+assert.equal(gpValue({coins:{cp:950}}),9.5);
+assert.equal(gpValue({coins:{pp:4,gp:4,ep:4,sp:6,cp:5}}),26.65);
+assert.equal(gpValue({coins:{cp:1},items:[{value:0.28}]}),0.29);
+const sheet=read('adnd-sheet-runtime.js');
+vm.runInContext(sheet.slice(sheet.indexOf('function pendingValue()'),sheet.indexOf('function lootWin(')),ctx);
+members.length=0;
+let summary='';
+ctx.card=html=>{summary=html};
+for(const cp of [1,99,100,950]){
+  CUR.cp=cp;
+  CUR.pendingCoins={cp};
+  const before=CUR.xp;
+  assert.equal(ctx.pendingValue(),cp/100);
+  assert.equal(vm.runInContext('PartyLoot.value()',ctx),cp/100);
+  ctx.bankTreasure();
+  assert.ok(summary.includes('>'+cp/100+' gp in coin'),summary);
+  assert.ok(summary.includes('<b>'+Math.floor(cp/100)+' XP</b>'),summary);
+  assert.equal(CUR.xp,before+Math.floor(cp/100));
+  assert.equal(CUR.cp,cp);
+  assert.equal(ctx.pendingValue(),0);
+}
+console.log('PASS exact purse, loot, sheet, pending and settled values with whole XP');

@@ -34,10 +34,11 @@ const PartyLoot=(()=>{
       for(const k of COIN_K)cp+=tracked(c,k,p)*rates[k];
       for(const r of c.items||[])if(r.pendingXP&&!awayOf(c,r))cp+=Math.round((+r.value||0)*rates.gp);
     }
-    return Math.floor(cp/rates.gp);
+    return cp/rates.gp;
   }
   function plan(){
-    const sheets=returning(),v=value(sheets),coins=ADNDPurse.empty();
+    // Only the existing XP and NPC share calculations use whole GP.
+    const sheets=returning(),gp=value(sheets),v=Math.floor(gp),coins=ADNDPurse.empty();
     const members=party().filter(m=>!m.personalPC||sheets.includes(m.ch));
     const T=4+members.reduce((n,m)=>n+memberShares(m),0);
     const inputs=sheets.map(c=>{
@@ -64,8 +65,8 @@ const PartyLoot=(()=>{
       each[k]=Math.floor(coins[k]/sheets.length);
       for(let i=0;i<coins[k]%sheets.length;i++)extras.push(k);
     }
-    const key=JSON.stringify([inputs,v,T,coins,members.map(m=>m.id)]);
-    return {sheets,members,v,T,inputs,credits,each,extras,key};
+    const key=JSON.stringify([inputs,gp,T,coins,members.map(m=>m.id)]);
+    return {sheets,members,gp,v,T,inputs,credits,each,extras,key};
   }
   function distribute(p,choices){
     const {sheets,inputs,each,extras}=p;

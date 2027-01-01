@@ -1421,15 +1421,7 @@ function bankPending(coins, items, pile) {
   CUR.pendingCoins = P;
 }
 function pendingValue() {
-  const P = CUR.pendingCoins || {};
-  let v = 0;
-  Object.keys(ADNDTreasure.COIN_GP).forEach((k) => {
-    v += (P[k] || 0) * ADNDTreasure.COIN_GP[k];
-  });
-  (CUR.items || []).forEach((i) => {
-    if (i.pendingXP) v += +(i.value || 0);
-  });
-  return Math.floor(v);
+  return ADNDTreasure.gpValue({ coins: CUR.pendingCoins, items: (CUR.items || []).filter(i => i.pendingXP) });
 }
 function lootWin(c) {
   const coins = ["pp", "gp", "ep", "sp", "cp"].filter((k) => c.coins[k]);

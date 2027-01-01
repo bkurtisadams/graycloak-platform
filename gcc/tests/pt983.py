@@ -137,6 +137,8 @@ with sync_playwright() as pw:
     state="[CUR,...party().map(m=>m.ch)].map(c=>[purse(c).cp,purse(c).gp,carriedCoins(c),xpTotal(c)])"
     print('Vault',ev(state))
     assert ev('pendingValue()===31')
+    assert ev("ADNDTreasure.gpValue({coins:{cp:950}})===9.5")
+    assert ev("PartyLoot.value([party()[0].ch])===9.5")
     exit_time=clocks('At stairs')
     page.click('#leave-btn')
     on_map()
@@ -156,12 +158,15 @@ with sync_playwright() as pw:
     clocks('Home',home)
     wait('pendingValue()===0')
     assert ev(state)==[[775,10,855,7]]*4
+    assert ev("[CUR,...party().map(m=>m.ch)].every(c=>gpText(c)==='17.75')")
+    assert page.inner_text('#w-gp')=='17.75'
     print('Settlement',ev(state))
     assert ev("dateText(getClock(CUR))")=='Fireseek 2, 570 CY'
     page.reload(wait_until='commit')
     wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3")
     clocks('Reload',home)
     assert ev(state)==[[775,10,855,7]]*4
+    assert page.inner_text('#w-gp')=='17.75'
     print('Reload',ev(state))
     print('PASS 775 cp per PC, 77.5 lb each plus starting gear, no double award')
     ev("""()=>{
@@ -176,7 +181,7 @@ with sync_playwright() as pw:
     assert dialog.locator('select').count()==3
     page.reload(wait_until='commit')
     dialog.wait_for()
-    assert ev("pendingValue()===26")
+    assert ev("pendingValue()===26.65")
     for i,target in enumerate(['1','2','3']):
         dialog.locator('select').nth(i).select_option(target)
     # Simulate a failed save. No XP, lost coins or partial writes.
@@ -186,7 +191,7 @@ with sync_playwright() as pw:
       Storage.prototype.setItem=function(k,v){if(k===CHARS_KEY)throw Error('Quota test');return put.call(this,k,v)};
       try{document.querySelector('#loot-remainder button').click()}finally{Storage.prototype.setItem=put}
     }""")
-    assert ev(state)==before and ev('pendingValue()===26')
+    assert ev(state)==before and ev('pendingValue()===26.65')
     dialog.locator('button').click()
     dialog.wait_for(state='detached')
     check="[CUR,...party().map(m=>m.ch)].map(c=>[...ADNDPurse.COIN_TYPES.map(k=>purse(c)[k]),xpTotal(c)])"

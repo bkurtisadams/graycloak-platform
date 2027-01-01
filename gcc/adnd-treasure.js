@@ -294,10 +294,13 @@
     return out;
   }
   function gpValue(t) {
-    let v = 0;
-    Object.keys(COIN_GP).forEach((k) => { v += (t.coins && t.coins[k] || 0) * COIN_GP[k]; });
-    (t.items || []).forEach((i) => { v += i.value || 0; });
-    return Math.floor(v);
+    // Sum in copper, including when using the standalone coin table.
+    const perGP = 1 / COIN_GP.cp;
+    let cp = 0;
+    for (const k of Object.keys(COIN_GP))
+      cp += (t.coins?.[k] || 0) * Math.round(COIN_GP[k] * perGP);
+    for (const item of t.items || []) cp += Math.round((+item.value || 0) * perGP);
+    return cp / perGP;
   }
   function coinCount(t) { return Object.keys(COIN_GP).reduce((a, k) => a + (t.coins && t.coins[k] || 0), 0); }
 

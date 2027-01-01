@@ -153,9 +153,9 @@ function fromGold(goldAmount) {
   return normalize({ cp: 0, sp: 0, ep: 0, gp: goldAmount || 0, pp: 0 });
 }
 
-// "Equivalent GP" — for display/comparison, rounded
+// Display and compare the full purse value, including copper.
 function equivGP(purse) {
-  return Math.floor(toCP(purse) / GP);
+  return toGP(purse);
 }
 
 const ADNDPurse = {
