@@ -74,30 +74,17 @@ globalThis.GHCharacterSpells=(()=>{
   // assign the target as the caster when their identities are unknown.
   function sync(holder,owner,target,minute,reason='removed'){
     const scope='character-spells:'+target,records=[];
-    const previous=reason==='restore'?new Map(E.list(owner,{history:true,targetId:target})
-      .filter(f=>f.data.scope===scope).map(f=>[f.id,f])):null;
+    if(reason==='restore')E.restoreSpells(holder,owner,target,scope,'spellFx',tracked,minute);
     for(const e of holder.fx||[]){
       if(!tracked(e))continue;
       if(e.k==='shadowDrain')e.expiries=e.expiries||[];
       if(!e.spellFx){
         if(!(e.until>minute)&&!(e.open&&e.until==null))continue;
         const sourceId=e.casterId||(e.src==='the GM'?'gm':'unknown');
-        // A map sheet may have indexed this legacy row before its next actor save.
-        const indexed=previous&&Array.from(previous.values()).find(f=>
-          f.type===defs.get(e.k)&&f.sourceId===sourceId&&f.data.source===(e.src||'')&&
-          f.expiresAt===(e.open?null:E.tick(e.until))&&
-          (f.status==='active'||f.status==='suppressed'));
-        e.spellFx=indexed||E.instance(owner,{type:defs.get(e.k),targetId:target,sourceId,
+        e.spellFx=E.instance(owner,{type:defs.get(e.k),targetId:target,sourceId,
           duration:e.open?null:E.tick(e.until-minute),
           data:{scope,key:e.k,source:e.src||'',level:e.lvl??null}
         },E.tick(minute));
-      }
-      const prior=previous?.get(e.spellFx.id);
-      if(prior){
-        e.spellFx=prior;
-        e.off=prior.status==='suppressed';
-        if(e.k==='str')e.n=prior.data.bonus;
-        if(e.k==='mirror')e.n=prior.data.images;
       }
       const fx=e.spellFx;
       if(!live(e,minute))continue;

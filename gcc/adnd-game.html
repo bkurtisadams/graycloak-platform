@@ -592,18 +592,18 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="gcc-time.js?v=ef10"></script>
-<script src="gcc-effects.js?v=ef11"></script>
+<script src="gcc-time.js?v=ef15"></script>
+<script src="gcc-effects.js?v=ef15"></script>
 <script src="gcc-party-effects.js?v=ef13"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
 <script src="gcc-effects-panel.js?v=ef10"></script>
-<script src="gcc-health.js?v=ef6"></script>
+<script src="gcc-health.js?v=ef15"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
-<script src="gcc-lighting.js?v=ef10"></script>
-<script src="gcc-character-spells.js?v=ef10"></script>
+<script src="gcc-lighting.js?v=ef15"></script>
+<script src="gcc-character-spells.js?v=ef15"></script>
 <script src="gcc-eligibility.js?v=ef12"></script>
-<script src="gcc-monster-effects.js?v=ef5"></script>
-<script src="gcc-area-effects.js?v=ef9"></script>
+<script src="gcc-monster-effects.js?v=ef15"></script>
+<script src="gcc-area-effects.js?v=ef15"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=ef2"></script>
@@ -7953,7 +7953,7 @@ async function enterReadyWorld(id){
     }
     location.href=ADNDWhere.link('greyhawk-map.html',c._id);return;
   }
-  CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);if(syncReady(CUR))saveChar(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();
+  CUR=c;RET=c.inventoryVersion?{members:[],mounts:[],...lj(retKey(c))}:null;gearSetup(CUR);const readyChanged=syncReady(CUR);torchLit=!!(window.litRow&&litRow(CUR));show('world');loadRet();
   history.replaceState(null,'',ADNDWhere.link(location.pathname+'?enter=1'+(personalMode()?'&personal=1':''),c._id));
   CB=null;
   if(window.ADNDDungeon){try{await ADNDDungeon.restore(c,entry);}catch(e){console.warn('dungeon did not rebuild',e);show('lobby');renderLobby();toast(CampaignDungeons.message(e));return false;}}
@@ -7963,13 +7963,15 @@ async function enterReadyWorld(id){
   buildSegs();stairHold=true;
   // Account for legacy weapon and armour rows before projecting a rescue load.
   for(const m of personalMembers)gearSetup(m.ch);
-  // Include casualties left on other floors when restoring wound records.
+  // A single saveRet publishes every member. Restore the entire roster
+  // first, including casualties left on other floors.
+  let saveLeader=readyChanged,saveCompany=false;
   for(const w of [ME0,...companyRoster()]){
     const h=fxHolder(w),m=w===ME0?h:w;
     if(!h)continue;
     const owner=String(w.personalPC?h._id:CUR._id);
     if(GHHealth.prepare(h,m,nowAbs(),owner)){
-      if(w===ME0)saveChar(h);else saveRet();
+      if(w===ME0)saveLeader=true;else saveCompany=true;
     }else GHHealth.publish(h,m,owner,nowAbs());
   }
   // Adopt the remaining time from legacy saves once, including companions.
@@ -7982,9 +7984,11 @@ async function enterReadyWorld(id){
       GHLighting.burn(h,nowAbs(),nowAbs(),[],[]);
       GHLighting.publish(h,nowAbs());
     }
-    if(h.fx)syncActorSpells(w,'restore');
-    if(before!==JSON.stringify([h.fx,h.items])){if(w===ME0)saveChar(h);else saveRet()}
+    syncActorSpells(w,'restore');
+    if(before!==JSON.stringify([h.fx,h.items])){if(w===ME0)saveLeader=true;else saveCompany=true}
   }
+  if(saveLeader)saveChar(CUR);
+  if(saveCompany)saveRet();
   torchLit=!!litRow(CUR);
   syncGearEffects();for(const m of companyRoster())syncGearEffects(m);
   if(RET&&!lj('gcc-fight-'+c._id))for(const m of companyRoster()){
@@ -8250,7 +8254,7 @@ function addFx(t,k,mins,src,x){
 function syncActorSpells(t,reason){
   const h=fxHolder(t),owner=String(t===ME0||!t.personalPC?CUR._id:h._id);
   const target=fxActorId(t),n=nowAbs();
-  GHLighting.magic(h,owner,target,n);
+  GHLighting.magic(h,owner,target,n,reason);
   GHCharacterSpells.sync(h,owner,target,n,reason);
 }
 function fxSave(t,reason){
@@ -9831,7 +9835,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=ef12"></script>
 <script src="adnd-items.js?v=ef12"></script>
 <script src="adnd-traps.js?v=ef6"></script>
-<script src="adnd-sheet-runtime.js?v=ef12"></script>
+<script src="adnd-sheet-runtime.js?v=ef15"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

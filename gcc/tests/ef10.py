@@ -78,9 +78,19 @@ with sync_playwright() as pw:
     btn('add').click()
     page.select_option('#fx-new','bless')
     btn('addgo').click()
-    assert page.evaluate("!!fxOn(ME0,'bless')")
+    spell=page.evaluate("""()=>{
+      const id=fxOn(ME0,'bless').spellFx.id;
+      const key='gcc-add1e-chars',sheets=JSON.parse(localStorage[key]);
+      const b=sheets.find(c=>c._id==='b');
+      delete b.fx;
+      localStorage[key]=JSON.stringify(sheets);
+      localStorage[clockKey(b)]=JSON.stringify(GHTime.start);
+      return id;
+    }""")
     page.reload()
     page.wait_for_function("typeof CUR!=='undefined'&&CUR?._id==='b'&&!!S&&FOES.length>0")
+    assert page.evaluate("id=>nowAbs()===GHTime.startAbs+90&&fxOn(ME0,'bless')?.spellFx.id===id",spell)
+    print('PASS EF15 reload rebuilds missing Bless with original ID and restores clock')
     page.evaluate("()=>{localStorage.removeItem(GM_KEY);charWin('fx')}")
     assert not btn('toggle').count()
     assert 'Guard duty' in page.inner_text('.ef-panel')

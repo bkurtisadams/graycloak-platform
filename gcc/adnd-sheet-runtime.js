@@ -2516,7 +2516,7 @@ function addFx(t, k, mins, src, x) {
 function syncActorSpells(t, reason) {
   const h = fxHolder(t), owner = String(t === ME0 || !t.personalPC ? CUR._id : h._id);
   const target = fxActorId(t), n = nowAbs();
-  GHLighting.magic(h, owner, target, n);
+  GHLighting.magic(h, owner, target, n, reason);
   GHCharacterSpells.sync(h, owner, target, n, reason);
 }
 function fxSave(t, reason) {
@@ -6105,18 +6105,19 @@ var api = {
     loadLoot();
     if (ret) RET = ret;
     else loadRet();
-    GHHealth.prepare(CUR,CUR,nowAbs(),String(CUR._id));
-    GHHealth.publish(CUR,CUR,String(CUR._id),nowAbs());
-    if(CUR.fx?.some(GHCharacterSpells.tracked))
-      GHCharacterSpells.sync(CUR,String(CUR._id),String(CUR._id),nowAbs(),'restore');
+    const owner=String(CUR._id);
+    const floor=GHEffects.lastMinute(owner,[CUR,...(RET.members||[]).map(m=>m.ch||m)]);
+    GHTime.sync([owner],null,floor);
+    GHHealth.prepare(CUR,CUR,nowAbs(),owner);
+    GHHealth.publish(CUR,CUR,owner,nowAbs());
+    syncActorSpells(ME0,'restore');
     for(const m of RET.members||[]){
       const h=fxHolder(m);
-      if(h){
-        GHHealth.prepare(h,m,nowAbs(),String(CUR._id));
-        GHHealth.publish(h,m,String(CUR._id),nowAbs());
-      }
-      if(h?.fx?.some(GHCharacterSpells.tracked))
-        GHCharacterSpells.sync(h,String(CUR._id),fxActorId(m),nowAbs(),'restore');
+      if(!h)continue;
+      const actorOwner=m.personalPC?String(h._id):owner;
+      GHHealth.prepare(h,m,nowAbs(),actorOwner);
+      GHHealth.publish(h,m,actorOwner,nowAbs());
+      syncActorSpells(m,'restore');
     }
     GEAR.who = member || "";
     RULES = window.GraycloakOSRIC3 || RULES;

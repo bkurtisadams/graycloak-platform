@@ -78,8 +78,9 @@ globalThis.GHLighting=(()=>{
     }
     E.reconcile(String(c._id),'equipment-light',records,minute);
   }
-  function magic(holder,owner,target,minute){
+  function magic(holder,owner,target,minute,reason){
     const scope='spell-light:'+target,records=[];
+    if(reason==='restore')E.restoreSpells(holder,owner,target,scope,'lightFx',e=>e.k==='light',minute);
     for(const e of holder.fx||[]){
       if(e.k!=='light'||e.until<=minute)continue;
       if(!e.lightFx)e.lightFx=E.instance(owner,{
@@ -92,7 +93,7 @@ globalThis.GHLighting=(()=>{
       fx.status=e.off?'suppressed':'active';
       records.push(fx);
     }
-    E.reconcile(owner,scope,records,minute);
+    E.reconcile(owner,scope,records,minute,reason);
   }
   return Object.freeze({ignite,burn,publish,magic,carried,lit});
 })();

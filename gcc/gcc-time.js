@@ -24,11 +24,17 @@ globalThis.GHTime = (()=>{
     if(absolute(k)===null)throw Error('Invalid saved character clock. Check the save before travelling.');
     return k;
   }
+  // Only committed observations count. Future deadlines never set the clock.
+  function observed(id,k){
+    const floor=globalThis.GHEffects?.lastMinute?.(String(id))||0;
+    const saved=absolute(k);
+    return floor>=364*1440?Math.max(floor,saved??0):saved;
+  }
   // The starting date is a fallback, never a lower bound for old campaigns.
   function latest(ids){
     let at=null;
     for(const id of ids){
-      const n=absolute(read(id));
+      const n=observed(id,read(id));
       if(n!==null&&(at===null||n>at))at=n;
     }
     return at??startAbs;
@@ -40,7 +46,8 @@ globalThis.GHTime = (()=>{
     globalThis.GHEffects?.advance(effectIds,at);
   }
   function saved(id){
-    const at=absolute(read(id));
+    const k=read(id),at=observed(id,k);
+    if(at!==absolute(k))GHSave.setItem(ADNDWhere.clockKey(id),JSON.stringify({...k,...parts(at)}));
     // Use travelling companions only for effects. March has its own group logic.
     const owners=[String(id)];
     if(globalThis.GHEffects)owners.push(...ADNDWhere.company(id));
@@ -50,8 +57,8 @@ globalThis.GHTime = (()=>{
     const rows=[...new Set(ids)].map(id=>[id,read(id)]);
     const requested=at;
     let departure=null;
-    for(const [,k] of rows){
-      const n=absolute(k);
+    for(const [id,k] of rows){
+      const n=observed(id,k);
       if(n!==null&&(departure===null||n>departure))departure=n;
       if(n!==null&&(at===null||n>at))at=n;
     }
@@ -60,7 +67,7 @@ globalThis.GHTime = (()=>{
     at??=startAbs;
     const clock=parts(at);
     // Only explicit map advances spend fuel. Aligning older party clocks is free.
-    if(requested!==null)globalThis.GHTravelLights?.advance(rows.map(([id])=>id),departure,requested);
+    if(requested!==null&&requested>departure)globalThis.GHTravelLights?.advance(rows.map(([id])=>id),departure,requested);
     for(const [id,k] of rows){
       if(absolute(k)===at){
         const raw=JSON.parse(GHSave.getItem(ADNDWhere.clockKey(id)));

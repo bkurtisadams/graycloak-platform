@@ -28,17 +28,22 @@ globalThis.GHHealth=(()=>{
   }
   function prepare(h,m,minute,restoreOwner){
     const {hp,max,until,keys}=desired(h,m,minute);
-    if(!h.healthFx&&!keys.length)return false;
+    if(!restoreOwner&&!h.healthFx&&!keys.length)return false;
     const old=h.healthFx||[],before=JSON.stringify(old),id=target(h,m);
     const prior=restoreOwner?E.list(restoreOwner,{history:true,targetId:id})
       .filter(e=>e.data.scope===scope(id)):[];
     const ended=new Set(prior.filter(e=>e.endedAt!==null).map(e=>e.id));
-    const rows=old.filter(e=>e.data.key==='disease'&&!ended.has(e.id));
+    const diseases=new Map();
+    for(const e of [...old,...prior]){
+      if(e.data.key==='disease'&&e.endedAt===null&&!ended.has(e.id))diseases.set(e.id,e);
+    }
+    const rows=[...diseases.values()];
+    if(!rows.length&&!keys.length&&!h.healthFx)return false;
     for(const k of keys){
       const matches=e=>e.data.key===k&&e.endedAt===null&&!ended.has(e.id)&&
         (e.expiresAt===null||e.expiresAt>E.tick(minute));
       const end=k==='recovery'?until:null;
-      const fx=old.find(matches)||prior.find(matches)||make(h,m,k,minute,id,'Wounds',end);
+      const fx=prior.find(matches)||old.find(matches)||make(h,m,k,minute,id,'Wounds',end);
       if(end!==null){
         fx.expiresAt=E.tick(end);
         fx.duration=fx.expiresAt-fx.startedAt;

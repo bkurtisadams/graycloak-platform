@@ -69,19 +69,23 @@ globalThis.GHEffects=(()=>{
   }
   // Reconnect before any character or inventory write. The local clock can
   // lag behind a restored effect book or the copy attached to a synced actor.
-  function lastMinute(owner,actors){
+  function lastMinute(owner,actors=[]){
     let at=load(owner).book.through;
     for(const h of actors){
       if(!h)continue;
       const records=[...(h.healthFx||[])];
       for(const row of h.fx||[])records.push(row.spellFx,row.lightFx);
-      for(const item of h.items||[])records.push(item?.st?.lightFx);
+      for(const item of h.items||[]){
+        const st=item?.st;
+        records.push(st?.lightFx);
+        if(st?.lightFx&&validTick(st.travelThrough))at=Math.max(at,tick(st.travelThrough));
+      }
       const seen=new Set();
       for(const e of records)if(e!=null){
         check(e);
         if(seen.has(e.id))throw Error('Duplicate embedded effect '+e.id);
         seen.add(e.id);
-        if(active(e))at=Math.max(at,e.startedAt);
+        at=Math.max(at,e.startedAt,e.endedAt??0);
       }
     }
     return Math.floor(at/10);
@@ -102,11 +106,14 @@ globalThis.GHEffects=(()=>{
   // Each record and its end receipt share one save. Retry and reload see the
   // terminal state even if the clock committed before the effects write.
   function advance(ids,minute,segment=0){
-    const until=tick(minute,segment),events=[];
+    const requested=tick(minute,segment),events=[];
     try{
       for(const owner of new Set(ids)){
         const row=load(owner),b=row.book,due=[];
-        if(!b.records.some(active)||until<=b.through&&!b.records.some(e=>active(e)&&e.expiresAt!==null&&e.expiresAt<=until))continue;
+        const until=Math.max(requested,b.through);
+        if(!b.records.length||until<=b.through&&!b.records.some(e=>active(e)&&(
+          e.expiresAt!==null&&e.expiresAt<=until||
+          e.category==='equipment'&&e.data.changes?.[0]?.at<=until)))continue;
         b.through=Math.max(b.through,until);
         for(const e of b.records){
           if(active(e)&&e.category==="equipment")globalThis.GHEquipmentEffects?.advance(e,until,owner,due);
@@ -194,16 +201,24 @@ globalThis.GHEffects=(()=>{
   // Catch-up may include entire intervals which began and ended between saves.
   function reconcile(owner,scope,records,minute,reason='source ended',segment=0){
     writable();
-    const row=load(owner),b=row.book,at=tick(minute,segment),events=[];
+    const row=load(owner),b=row.book,observed=tick(minute,segment),events=[];
+    // A whole-minute projection may run after initiative resets in that
+    // minute. Do not rewind the segment cursor or accept older snapshots.
+    const at=Math.max(observed,b.through);
+    const stale=minute<Math.floor(b.through/10)||segment>0&&observed<b.through;
     const before=JSON.stringify(b.records),seen=new Set();
     for(const source of records){
       const e=check(copy(source));
-      if(e.data.scope!==scope||seen.has(e.id)||e.startedAt>at)throw Error('Invalid effect snapshot');
+      if(e.data.scope!==scope||seen.has(e.id)||e.startedAt>observed||e.endedAt>observed)throw Error('Invalid effect snapshot');
       seen.add(e.id);
       const old=b.records.find(r=>r.id===e.id);
+      if(old&&(old.data.scope!==scope||old.type!==e.type||old.startedAt!==e.startedAt))
+        throw Error('Conflicting effect identity');
+      // Sleep and fuel can publish completed intervals after clock settlement.
+      if(stale&&(old||active(e)&&(e.expiresAt===null||e.expiresAt>observed)))continue;
       if(old&&!active(old))continue;
       if(!old)events.push({owner,kind:'created',at:e.startedAt,effect:copy(e)});
-      if(e.expiresAt!==null&&e.expiresAt<=at){
+      if(active(e)&&e.expiresAt!==null&&e.expiresAt<=at){
         Object.assign(e,{status:'expired',endedAt:e.expiresAt,endReason:'expired'});
         events.push({owner,kind:'expired',at:e.endedAt,effect:e});
       }else if(old&&old.status!==e.status){
@@ -215,23 +230,63 @@ globalThis.GHEffects=(()=>{
       else b.records.push(e);
     }
     for(const e of b.records){
-      if(e.data.scope!==scope||!active(e)||seen.has(e.id)||e.startedAt>at)continue;
+      if(stale||e.data.scope!==scope||!active(e)||seen.has(e.id)||e.startedAt>observed)continue;
       const expired=e.expiresAt!==null&&e.expiresAt<=at;
       Object.assign(e,{status:expired?'expired':'removed',endedAt:expired?e.expiresAt:at,
         endReason:expired?'expired':text(reason)});
       events.push({owner,kind:expired?'expired':'remove',at:e.endedAt,effect:e});
     }
-    if(before===JSON.stringify(b.records))return;
+    if(before===JSON.stringify(b.records)&&(at===b.through||!b.records.length))return;
     b.through=Math.max(b.through,at);
     save(row);
     emit(events);
+  }
+  // A character can have only one current cast per spell key. Reconstruct
+  // missing projections before publishing a full snapshot. A known ending
+  // wins over a replayed row, including pre-ID rows with the same deadline.
+  function restoreSpells(holder,owner,target,scope,field,accept,minute){
+    const history=list(owner,{history:true,targetId:target}).filter(f=>f.data.scope===scope);
+    const key=f=>field==='lightFx'?'light':f.data.key;
+    const live=new Map(history.filter(active).map(f=>[key(f),f]));
+    const seen=new Set(),rows=[];
+    function project(row,f){
+      const k=key(f),d=f.data;
+      Object.assign(row,{k,[field]:f,src:d.source||'',lvl:d.level,off:f.status==='suppressed',
+        until:f.expiresAt===null?null:f.expiresAt/10,open:f.expiresAt===null});
+      if(f.sourceId!=='unknown')row.casterId=f.sourceId;
+      if(f.category==='monster')row.monster=true;
+      if(k==='str')row.n=d.bonus;
+      if(k==='mirror')row.n=d.images;
+      if(k==='shadowDrain'){row.expiries=d.expiries?.slice()||[];row.sources=d.sources?.slice()}
+      return row;
+    }
+    for(const row of holder.fx||[]){
+      if(!accept(row)){rows.push(row);continue}
+      if(seen.has(row.k))continue;
+      const indexed=live.get(row.k),embedded=row[field];
+      if(indexed)rows.push(project(row,indexed));
+      else if(embedded){
+        if(embedded.targetId!==target||embedded.data.scope!==scope||key(embedded)!==row.k)
+          throw Error('Conflicting spell target or scope');
+        if(!active(embedded)||history.some(f=>f.id===embedded.id)||
+           embedded.expiresAt!==null&&embedded.expiresAt<=tick(minute))continue;
+        rows.push(project(row,embedded));
+      }else{
+        if(history.some(f=>key(f)===row.k&&f.data.source===(row.src||'')&&
+          f.expiresAt===(row.open?null:row.until*10)))continue;
+        rows.push(row);
+      }
+      seen.add(row.k);
+    }
+    for(const [k,f] of live)if(!seen.has(k))rows.push(project({},f));
+    if(holder.fx||rows.length)holder.fx=rows;
   }
   function subscribe(fn){
     if(typeof fn!=='function')throw Error('Missing effect listener');
     listeners.add(fn);
     return ()=>listeners.delete(fn);
   }
-  return Object.freeze({tick,time,newId,lastMinute,define,instance,reconcile,create,list,advance,subscribe,
+  return Object.freeze({tick,time,newId,lastMinute,restoreSpells,define,instance,reconcile,create,list,advance,subscribe,
     remove:(o,id,reason='removed')=>change(o,id,'remove',reason),
     suppress:(o,id)=>change(o,id,'suppress'),resume:(o,id)=>change(o,id,'resume'),
     update:(o,id,details)=>change(o,id,'update',details),

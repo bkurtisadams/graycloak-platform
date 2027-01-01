@@ -66,6 +66,17 @@ globalThis.GHAreaEffects=(()=>{
   function restore(b,c,foes){
     const s=scope(c);
     const existing=E.list(c.owner,{history:true,targetId:c.place}).filter(e=>e.data.scope===s);
+    // Keep a live zone when its checkpoint arrived before the local index.
+    const known=new Set(existing.map(e=>e.id));
+    let recovered=false;
+    for(const z of b.zones||[]){
+      const fx=z.areaFx;
+      if(!fx||known.has(fx.id)||fx.targetId!==c.place||fx.data.scope!==s||
+         fx.endedAt!==null||fx.expiresAt<=tick(c))continue;
+      known.add(fx.id);
+      existing.push(fx);
+      recovered=true;
+    }
     // Old checkpoints predate IDs. Adopt once, even when the checkpoint
     // is replayed after a successful dispel or a later clock advance.
     const legacy=(b.zones||[]).filter(z=>!z.areaFx&&z.to>=c.round&&Object.hasOwn(names,z.k));
@@ -86,7 +97,7 @@ globalThis.GHAreaEffects=(()=>{
       if(existing.some(e=>e.data.legacy===tag))continue;
       make(z,c);z.areaFx.data.legacy=tag;b.zones.push(z);
     }
-    if(legacy.length)publish(b,c);
+    if(legacy.length||recovered)publish(b,c);
   }
   // Map and door saves own the GM settings. Reconcile only committed
   // changes, preserving a light's identity while it is extinguished.
