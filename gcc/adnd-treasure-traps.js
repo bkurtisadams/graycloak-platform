@@ -137,9 +137,17 @@ const TreasureTraps=(()=>{
       (event.effect?'<br>'+ESC(event.effect):'')+
       (event.damage!=null?'<br>Damage rolled · '+event.damage+' HP':'')+(event.save?'<br>'+ESC(event.save.message):'');
   }
+  function logExposure(c,m){
+    const event=c.ward.pending;
+    if(!event?.save)return;
+    const h=actor(m);
+    GHHealth.poison(String(m?.personalPC?h._id:CUR._id),String(h._id||m.id),event.at,
+      'treasure:'+String(c.id||c.name),c.guard,event.save.ok,event.effect);
+  }
   function activate(c,m,reason){
     if(c.ward?.pending||safe(c)||needsEffect(c))return false;
     if(!record(c,w=>{w.pending=incident(c,m,reason);} ))return false;
+    logExposure(c,m);
     logl(describe(c.ward.pending)+' · GM ruling required.');
     show(c,m);
     return true;
@@ -162,7 +170,7 @@ const TreasureTraps=(()=>{
     const message=remove?(success?'disabled the mechanism.':'triggered the trap while attempting removal.'):
       (found?'found a mechanism.':'found no mechanical trap. This does not guarantee safety.');
     logl(ESC(who(m))+' '+message+' · 1 round');
-    if(c.ward.pending)logl(describe(c.ward.pending));
+    if(c.ward.pending){logExposure(c,m);logl(describe(c.ward.pending));}
     addMinutes(CUR,1);
     hud();draw();
     if(!DungeonRest.explore(1,'Search')&&nearby(c))show(c,m);

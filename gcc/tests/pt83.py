@@ -174,6 +174,10 @@ with sync_playwright() as pw:
     assert ev("c83.ward.pending.name==='Cal'&&c83.ward.pending.save.need===13&&c83.ward.pending.save.ok===false")
     ev("fixture('Poisoned needles in handles','goodneedle');tryRoll('ward-find',1);tryRoll('ward-remove',98)")
     assert ev("c83.ward.pending.save.ok===true")
+    assert ev("""['badneedle','goodneedle'].every((key,i)=>{
+      const records=GHEffects.list('c',{type:'health_poison',history:true}).filter(e=>e.sourceId==='treasure:'+key);
+      return records.length===1&&records[0].data.result===(i?'saved':'failed save')&&records[0].targetId==='c';
+    })""")
     print('PASS failed removal uses the acting thief poison save, pass and fail')
     ev("fixture('Blade scything across inside','blade')")
     click('#ward-gm')

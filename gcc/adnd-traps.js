@@ -141,20 +141,23 @@
   function hurt(n, why) { if (n <= 0) return; hurtTotal += n; setHp(curHp() - n); sys(why + ': <b>' + n + '</b> damage.'); }
   const dead = () => curHp() <= -10;
   function items(kind, times, how) { if (dead()) return; const lost = itemSaves(CUR, kind, times); if (lost.length) nar(itemSaveText(lost, how)); }
-  function poison() { if (!save('PPD')) { setHp(-10); nar('The poison is deadly.'); return true; } return false; }
+  function poison(t) {
+    const saved=save('PPD');
+    GHHealth.poison(String(CUR._id),String(CUR._id),nowAbs(),'trap:'+t.id,t.name,saved,'Deadly poison');
+    if (!saved) { setHp(-10); nar('The poison is deadly.'); return true; } return false; }
   function strTurns(what) {
     const s = +CUR.str || 10; let n = 0, ok = false;
     while (!ok && n < 30) { n++; ok = d(20) <= s; }
     addMinutes(CUR, n * 10);
     nar(ok ? 'It takes ' + n + ' turn' + (n > 1 ? 's' : '') + ' of heaving and levering to ' + what + '.' : 'Hours pass before you ' + what + '.');
   }
-  function attack(f) {
+  function attack(f,t) {
     let need = 19 - acNow(); try { need = RULES.linearToMatrixTarget(19 - acNow()); } catch (e) {}
     const r = d(20); sys('The trap attacks as a 1-HD monster: d20 <b>' + r + '</b>, needs ' + need + '.');
     if (r < need) { nar('It misses you.'); return false; }
     hurt(roll(f.dmg) * (f.x2 ? 2 : 1), 'It hits' + (f.x2 ? ' (double damage)' : ''));
     if (f.crush) items('crush', 1, 'Smashed by the blow');
-    if (f.poison && !dead()) poison();
+    if (f.poison && !dead()) poison(t);
     return true;
   }
   // These dungeon jets and gas bursts are single-segment 2d6 exposures.
@@ -189,13 +192,13 @@
       if (save(f.save || 'PP')) nar('You throw yourself back from the edge in time.');
       else {
         await fall(f.fall, 'The fall');
-        if (f.spike && !dead()) { hurt(roll('1d6'), 'The spikes'); if (f.poison && !dead()) poison(); }
+        if (f.spike && !dead()) { hurt(roll('1d6'), 'The spikes'); if (f.poison && !dead()) poison(t); }
         if (f.oil && !dead()) fireTrap(true);
         if (f.block && !dead()) blockHit(tier);
         if (!dead()) { if (f.lid) strTurns('force the trap door open and climb out'); else { addMinutes(CUR, 10); nar('It takes you a turn to climb out of the pit.'); } }
       }
     } else if (f.k === 'block') blockHit(tier);
-    else if (f.k === 'hit') attack(f);
+    else if (f.k === 'hit') attack(f,t);
     else if (f.k === 'half' && f.item==='fire') fireTrap();
     else if (f.k === 'half') {
       const n = roll(f.dmg);

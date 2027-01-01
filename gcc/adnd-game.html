@@ -593,6 +593,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef2"></script>
 <script src="gcc-effects.js?v=ef5"></script>
+<script src="gcc-health.js?v=ef6"></script>
 <script src="gcc-lighting.js?v=ef3"></script>
 <script src="gcc-character-spells.js?v=ef5"></script>
 <script src="gcc-monster-effects.js?v=ef5"></script>
@@ -617,10 +618,10 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-combat-save.js?v=ef5"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
-<script src="adnd-treasure-traps.js?v=pt83"></script>
+<script src="adnd-treasure-traps.js?v=ef6"></script>
 <script src="adnd-party-loot.js?v=pt997"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
-<script src="adnd-economy.js?v=ef3"></script>
+<script src="adnd-economy.js?v=ef6"></script>
 <script src="adnd-dungeon-rest.js?v=pt995"></script>
 <script src="adnd-barghest.js?v=ef5"></script>
 <script src="adnd-road.js?v=pt982"></script>
@@ -1197,6 +1198,8 @@ function saveChar(c,prepare=false){
   if(i>=0&&list[i].actorInventories&&!c.inventoryVersion&&!c.actorInventories){
     toast('Inventory converted in another window. Reload before saving.');return;
   }
+  const healthAt=absMin(getClock(c));
+  if(c._id)GHHealth.prepare(c,c,healthAt);
   let record=c;
   if(c.inventoryVersion===1){
     for(const r of c.items)if(!r._id)r._id=newGid();
@@ -1207,6 +1210,7 @@ function saveChar(c,prepare=false){
   if(i>=0)list[i]=record;else list.push(record);
   if(prepare===true)return list;
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
+  if(c._id)GHHealth.publish(c,c,String(c._id),healthAt);
   if(c===CUR&&c.items)GHLighting.publish(c,nowAbs());
   if(c===CUR&&win?.querySelector('[data-cwtab=inv].on,#iw-save'))window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(c._id),source:win}}));
 }
@@ -3178,7 +3182,7 @@ function drawFoes(z){
 }
 // ── the character's numbers ──
 function curHp(){return (CUR.hpCurrent!==''&&CUR.hpCurrent!=null)?+CUR.hpCurrent:+(CUR.hpMax||0);}
-function setHp(v){if(CB&&v<=0&&curHp()>0&&!invuln())CB.pcDownAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}if(CB&&v<curHp())disruptCast(ME0);if(CB&&CB.pcOut&&v<curHp())v=Math.min(v,-10);if(CB&&curHp()!==v)CombatFeedback.solo(ME0,curHp()-v);CUR.hpCurrent=v;saveChar(CUR);hud();}
+function setHp(v){if(CB&&v<=0&&curHp()>0&&!invuln())CB.pcDownAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}if(CB&&v<curHp())disruptCast(ME0);if(CB&&CB.pcOut&&v<curHp())v=Math.min(v,-10);if(CB&&curHp()!==v)CombatFeedback.solo(ME0,curHp()-v);if(v<=0&&curHp()>0)CUR.bound=false;CUR.hpCurrent=v;saveChar(CUR);hud();}
 function classThac0(){
   const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-'));
   const lv=String(CUR.level||1).split('/').map(x=>parseInt(x,10)||1);
@@ -4710,7 +4714,10 @@ function woundEffect(f,attack,target,save,iv,pf){
     }
   }
   if(attack.poison==='death'){
-    if(monsterSave(target,c?c.savePPD:save,'poison',iv,pf,attack.poisonSave||0,true)===false){
+    const saved=monsterSave(target,c?c.savePPD:save,'poison',iv,pf,attack.poisonSave||0,true);
+    GHHealth.poison(String(target.personalPC?c._id:CUR._id),fxActorId(target),nowAbs(),
+      GHMonsterEffects.id(f),f.name,saved,'Deadly venom');
+    if(saved===false){
       if(pc)setHp(-10);else setAHp(target,-10);
       line('<b class="foe">The venom is deadly.</b>');
     }
@@ -4721,6 +4728,11 @@ function woundEffect(f,attack,target,save,iv,pf){
   const result=ADNDProtection.save(d(20),save,protectionOf(c),{
     Stalwart:ADNDChargen.stalwartBonus(c||target),invisibility:iv,prayer:prayMod(target),
     protection:pf,familiar:pc?famSaveBonus():0});
+  if(!result.ok){
+    const h=fxHolder(target);
+    GHHealth.infection(h,pc?h:target,nowAbs(),GHMonsterEffects.id(f),f.name+' bite');
+    if(pc)saveChar(CUR);else saveRet();
+  }
   sys(ESC(pc?firstName():aFirst(target))+' · Rat bite · save vs poison '+result.text+
     (result.ok?' · no infection.':' · serious disease — GM resolution required.'));
 }
@@ -5359,9 +5371,11 @@ function transferRescue(){
       (m.carried||!m.fallen||fallenHere().includes(m)));
     const admit=()=>{
       if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
-      delete CUR.pendingRescue;
       CUR.bound=true;
       for(const m of patients)m.bound=true;
+      // Record stabilization at admission before advancing through bed rest.
+      saveChar(CUR);saveRet();
+      delete CUR.pendingRescue;
       addMinutes(CUR,(days+pen)*1440+coma*10);
       CUR.hpCurrent=1;CUR.restStreak=0;CUR.recoverUntil=nowAbs()+7*1440;
       restAllies(days+pen);
@@ -5761,6 +5775,7 @@ function personalRecords(list){
     m.ch.recoverUntil=m.recoverUntil||null;
     m.ch.restStreak=+m.restStreak||0;
     m.ch.bound=!!m.bound;
+    GHHealth.prepare(m.ch,m,nowAbs());
     const load=loadInfo(0,m.ch);
     m.ch._footPace=load.move;m.ch._load=load.w;
     const record=ActorInventory.pack(m.ch,lj(retKey(m.ch))||{},old.actorInventories);
@@ -5804,7 +5819,24 @@ function loadRet(){
   RET.members.forEach(m=>{if(m.kind!=='henchman'&&!m.align)m.align=R9.rollAlignment([]);if(m.kind!=='henchman'&&m.hp==null)m.hp=m.hpMax;if(!okPos(m)){m.x=null;m.y=null;}defM(m);});
   holdSweep();
 }
-function saveRet(){if(CUR&&RET){if(SceneEconomy.stale(CUR))return;Rescue.check();holdSweep();savePersonal();sj(retKey(CUR),RET);}if(!SceneEconomy.current)henchSoon();}
+function rosterHealth(publish=false,roster=companyRoster()){
+  const n=nowAbs();
+  for(const m of roster){
+    const h=fxHolder(m);
+    if(!h)continue;
+    if(publish)GHHealth.publish(h,m,String(m.personalPC?h._id:CUR._id),n);
+    else GHHealth.prepare(h,m,n);
+  }
+}
+function saveRet(){
+  if(CUR&&RET){
+    if(SceneEconomy.stale(CUR))return;
+    Rescue.check();holdSweep();
+    rosterHealth();savePersonal();sj(retKey(CUR),RET);
+    if(!SceneEconomy.current)rosterHealth(true);
+  }
+  if(!SceneEconomy.current)henchSoon();
+}
 function uniqueName(m){const used=new Set(party().filter(x=>x!==m).map(x=>x.name));let k=0;while(used.has(m.name)&&k++<40){const nm=R9.nameFor(m.race||'human',m.sex);m.name=nm;if(m.ch)m.ch.characterName=nm;}return m;}
 function defM(m){if(!Object.getOwnPropertyDescriptor(m,'M'))Object.defineProperty(m,'M',{value:{size:'M'},enumerable:false,configurable:true});return m;}
 const nowAbs=()=>absMin(getClock(CUR));
@@ -5844,7 +5876,7 @@ function party(){
 }
 function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
 function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
-function setAHp(m,v){if(CB&&v<=0&&aHp(m)>0&&!invulnCo())m.downAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(CB&&aHp(m)!==v)CombatFeedback.solo(m,aHp(m)-v);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
+function setAHp(m,v){if(CB&&v<=0&&aHp(m)>0&&!invulnCo())m.downAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(CB&&aHp(m)!==v)CombatFeedback.solo(m,aHp(m)-v);if(v<=0&&aHp(m)>0)m.bound=false;if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
   if(m.personalPC)return 'Companion · '+m.ch.characterClass+' '+m.ch.level;
@@ -5936,7 +5968,10 @@ function bleedOut(n){
   RET.bleedAcc=(+RET.bleedAcc||0)+n;const k=Math.floor(RET.bleedAcc);if(k<1)return;RET.bleedAcc-=k;
   const died=bleedParty(k);
   died.forEach(m=>{nar(m.name+' has bled to death.');logl(ESC(m.name)+' bled to death.');});
-  if(died.length)RET.members=RET.members.filter(a=>!died.includes(a));
+  if(died.length){
+    rosterHealth(false,died);rosterHealth(true,died);
+    RET.members=RET.members.filter(a=>!died.includes(a));
+  }
   saveRet();if(died.length){try{hud();draw();}catch(e){}}
 }
 function downAt(x,y,not){
@@ -6460,7 +6495,7 @@ function partyMoraleNow(){
 function pcFalls(){
   const h=curHp();
   if(h<=-10||!CB.allies.some(allyFights)){pcDown();return true;}
-  CB.pcOut=true;CUR.bound=false;if(CB.allies.some(a=>allyFights(a)&&commanded(a)))sys('A henchman within 10 ft can bind your wounds on his turn: click your body.');card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding. Your company fights on.</div>');
+  CB.pcOut=true;CUR.bound=false;saveChar(CUR);if(CB.allies.some(a=>allyFights(a)&&commanded(a)))sys('A henchman within 10 ft can bind your wounds on his turn: click your body.');card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding. Your company fights on.</div>');
   nar('The world spins and goes dark…');CB.target=null;partyMorale('leader');renderInit();barState();return false;
 }
 function settleAfterFight(){
@@ -6481,6 +6516,8 @@ function settleAfterFight(){
     RET.casualties=RET.casualties||[];
     RET.casualties.push({member:a,where:CUR.lastDefeat?.where,when:CUR.lastDefeat?.when});
   }
+  const casualties=lost.filter(a=>a.dead);
+  rosterHealth(false,casualties);rosterHealth(true,casualties);
   RET.members=RET.members.filter(a=>!lost.includes(a));saveRet();
   party().forEach(a=>{if(aHp(a)<=0&&!a.carried&&!a.fallen)a.fallen=fallenLocation();});saveRet();
   if(lost.length)nar(lost.map(a=>a.name+(a.dead?' is dead.':a._to?' has run back to '+a._to+'.':' has deserted you.')).join(' '));
@@ -7774,6 +7811,15 @@ async function enterWorld(id){
   buildSegs();stairHold=true;
   // Account for legacy weapon and armour rows before projecting a rescue load.
   for(const m of personalMembers)gearSetup(m.ch);
+  // Include casualties left on other floors when restoring wound records.
+  for(const w of [ME0,...companyRoster()]){
+    const h=fxHolder(w),m=w===ME0?h:w;
+    if(!h)continue;
+    const owner=String(w.personalPC?h._id:CUR._id);
+    if(GHHealth.prepare(h,m,nowAbs(),owner)){
+      if(w===ME0)saveChar(h);else saveRet();
+    }else GHHealth.publish(h,m,owner,nowAbs());
+  }
   // Adopt the remaining time from legacy saves once, including companions.
   for(const w of [ME0,...party()]){
     const h=fxHolder(w);
@@ -8046,9 +8092,7 @@ function effectsOf(t){
   const h=fxHolder(t),n=nowAbs(),me=t===ME0,R=[];if(!h)return R;
   (h.fx||[]).filter(e=>GHCharacterSpells.live(e,n)).forEach(e=>{const left=GHCharacterSpells.remaining(e,n),D=FX_DEF[e.k]||[cap(String(e.k)),''];R.push({grp:e.off?'off':'temp',id:'fx:'+e.k,k:e.k,name:D[0],does:typeof D[1]==='function'?D[1](e):D[1],src:e.src||'—',dur:e.open?'until broken':fxLeft(left),mins:left??1,instanceId:e.spellFx?.id||e.lightFx?.id,rec:true,on:!e.off});});
   {const z=prayerAt(t);if(z)R.push({grp:'temp',id:'c:prayer',name:'Prayer',does:'+1 to hit, damage and saves while in the area',src:z.src||'prayer',dur:fxLeft(z.to-CB.round+1)});}
-  const hp=me?curHp():aHp(t);
-  if(hp<=0&&hp>-10){const bound=me?!!CUR.bound:!!t.bound;R.push({grp:'temp',id:'c:out',name:'Unconscious',does:'helpless; cannot act',src:'wounds',dur:'until healed'});
-    R.push(bound?{grp:'temp',id:'c:bound',name:'Wounds bound',does:'the bleeding is stopped',src:'wounds',dur:'—'}:{grp:'temp',id:'c:bleed',name:'Bleeding',does:'losing blood until the wounds are bound',src:'wounds',dur:'until bound'});}
+  R.push(...GHHealth.rows(h,me?h:t,n));
   {const r=litRow(h);if(r){const lan=isLanternRow(r),left=lan?+r.st.fuel||0:+r.st.burn||0;
       R.push({grp:'temp',id:r.st.lightFx?.id||'c:lit',name:lan?'Lantern':'Torch',does:'light '+(r.st.lightFx?.data.beam||/bull'?s?-?eye/i.test(r.name||'')?'in an 80 ft beam':lan?'30 ft':'40 ft'),src:me?firstName():aFirst(t),dur:fuelText(left)+(lan?' of oil':'')});}
   }
@@ -9579,10 +9623,10 @@ async function boot(){
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=rd8"></script>
-<script src="adnd-charwin.js?v=ef3"></script>
+<script src="adnd-charwin.js?v=ef6"></script>
 <script src="adnd-items.js?v=ef3"></script>
-<script src="adnd-traps.js?v=pt83"></script>
-<script src="adnd-sheet-runtime.js?v=ef4"></script>
+<script src="adnd-traps.js?v=ef6"></script>
+<script src="adnd-sheet-runtime.js?v=ef6"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

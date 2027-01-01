@@ -196,6 +196,7 @@ function saveChar(c) {
     toast("Inventory converted in another window. Reload before saving.");
     return;
   }
+  if(c===CUR)GHHealth.prepare(c,c,nowAbs());
   let record = c;
   if (c.inventoryVersion === 1) {
     for (const r of c.items) if (!r._id) r._id = newGid();
@@ -211,6 +212,7 @@ function saveChar(c) {
   else list.push(record);
   if (GCC.save) GCC.save(CHARS_KEY, list);
   else sj(CHARS_KEY, list);
+  if(c===CUR)GHHealth.publish(c,c,String(c._id),nowAbs());
   if(c===CUR&&c.items)GHLighting.publish(c,nowAbs());
   if (c === CUR && win?.querySelector("[data-cwtab=inv].on,#iw-save")) window.dispatchEvent(new CustomEvent("gcc-gear-change", { detail: { id: String(c._id), source: win } }));
 }
@@ -1032,7 +1034,9 @@ function saveRet() {
     const old=allChars().find(c=>String(c._id)===String(CUR._id));
     if(old&&old._payment!==CUR._payment)return;
     holdSweep();
+    for(const m of RET.members||[])GHHealth.prepare(fxHolder(m),m,nowAbs());
     sj(retKey(CUR), RET);
+    for(const m of RET.members||[])GHHealth.publish(fxHolder(m),m,String(CUR._id),nowAbs());
   }
   henchSoon();
 }
@@ -2524,12 +2528,7 @@ function effectsOf(t) {
     const z = prayerAt(t);
     if (z) R.push({ grp: "temp", id: "c:prayer", name: "Prayer", does: "+1 to hit, damage and saves while in the area", src: z.src || "prayer", dur: fxLeft(z.to - CB.round + 1) });
   }
-  const hp = me ? curHp() : aHp(t);
-  if (hp <= 0 && hp > -10) {
-    const bound = me ? !!CUR.bound : !!t.bound;
-    R.push({ grp: "temp", id: "c:out", name: "Unconscious", does: "helpless; cannot act", src: "wounds", dur: "until healed" });
-    R.push(bound ? { grp: "temp", id: "c:bound", name: "Wounds bound", does: "the bleeding is stopped", src: "wounds", dur: "\u2014" } : { grp: "temp", id: "c:bleed", name: "Bleeding", does: "losing blood until the wounds are bound", src: "wounds", dur: "until bound" });
-  }
+  R.push(...GHHealth.rows(h,me?h:t,n));
   {
     const r = litRow(h);
     if (r) {
@@ -3171,7 +3170,7 @@ function fxBody(w) {
   const btn = (a, id, ch, tip) => '<button type="button" data-fx="' + a + '" data-id="' + ESC(id) + '" title="' + tip + '" aria-label="' + tip + '" style="min-width:34px;min-height:34px;background:none;border:1px solid var(--brd3);border-radius:6px;color:var(--tx1);font-size:16px;cursor:pointer">' + ch + "</button>";
   const row = (e) => {
     const ed = FX_UI.edit === e.id && e.rec && gm;
-    return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:start;padding:8px 6px;border-top:1px solid var(--brd3)"><div><span aria-hidden="true" style="color:' + (e.on === false ? "var(--tx3)" : "var(--gold2)") + '">' + (e.on === false ? "\u25CB" : "\u25CF") + "</span> " + (e.k && FX_SPELL[e.k] && spellRefByKey("", FX_SPELL[e.k]) ? '<button type="button" data-fx="card" data-id="' + ESC(e.id) + '" title="Open the spell card" style="background:none;border:0;padding:0;color:var(--tx1);font:inherit;font-size:16px;font-weight:700;cursor:pointer">' + ESC(e.name) + "</button>" : '<b style="font-size:16px">' + ESC(e.name) + "</b>") + (e.does ? '<div style="font-size:14px;color:var(--tx2);padding-left:18px">' + ESC(e.does) + "</div>" : "") + '</div><div style="font-size:15px;color:var(--tx2)">' + ESC(e.src) + '</div><div style="font-size:15px">' + (ed ? '<input type="number" id="fx-min" min="1" value="' + e.mins + '" style="width:64px;min-height:34px"> min <button type="button" class="buy" data-fx="save" data-id="' + ESC(e.id) + '" style="min-height:34px;padding:2px 10px">Save</button>' : ESC(e.dur)) + '</div><div style="display:flex;gap:6px;justify-content:flex-end">' + (gm && e.rec ? btn("toggle", e.id, e.on ? "\u25C9" : "\u25CB", e.on ? "Switch off" : "Switch on") + btn("edit", e.id, "\u270E", "Change the time left") + btn("del", e.id, "\u{1F5D1}", "Remove") : "") + "</div></div>";
+    return '<div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:start;padding:8px 6px;border-top:1px solid var(--brd3)"><div><span aria-hidden="true" style="color:' + (e.on === false ? "var(--tx3)" : "var(--gold2)") + '">' + (e.on === false ? "\u25CB" : "\u25CF") + "</span> " + (e.k && FX_SPELL[e.k] && spellRefByKey("", FX_SPELL[e.k]) ? '<button type="button" data-fx="card" data-id="' + ESC(e.id) + '" title="Open the spell card" style="background:none;border:0;padding:0;color:var(--tx1);font:inherit;font-size:16px;font-weight:700;cursor:pointer">' + ESC(e.name) + "</button>" : '<b style="font-size:16px">' + ESC(e.name) + "</b>") + (e.does ? '<div style="font-size:14px;color:var(--tx2);padding-left:18px">' + ESC(e.does) + "</div>" : "") + '</div><div style="font-size:15px;color:var(--tx2)">' + ESC(e.src) + '</div><div style="font-size:15px">' + (ed ? '<input type="number" id="fx-min" min="1" value="' + e.mins + '" style="width:64px;min-height:34px"> min <button type="button" class="buy" data-fx="save" data-id="' + ESC(e.id) + '" style="min-height:34px;padding:2px 10px">Save</button>' : ESC(e.dur)) + '</div><div style="display:flex;gap:6px;justify-content:flex-end">' + (gm && e.diagnosis ? btn("resolve",e.id,"✓","Resolve disease") : gm && e.rec ? btn("toggle", e.id, e.on ? "\u25C9" : "\u25CB", e.on ? "Switch off" : "Switch on") + btn("edit", e.id, "\u270E", "Change the time left") + btn("del", e.id, "\u{1F5D1}", "Remove") : "") + "</div></div>";
   };
   const add = FX_UI.add && gm ? '<div style="display:flex;gap:8px;align-items:center;padding:8px 6px;border-top:1px solid var(--brd3)"><select id="fx-new" style="min-height:36px">' + Object.keys(FX_DEF).map((k) => '<option value="' + k + '">' + ESC(FX_DEF[k][0]) + "</option>").join("") + '</select><input type="number" id="fx-newmin" min="1" value="10" style="width:70px;min-height:36px"> min <button type="button" class="buy" data-fx="addgo" data-id="" style="min-height:36px;padding:4px 14px">Add</button></div>' : "";
   const body = G2.map(([k, label, first]) => {
@@ -3203,6 +3202,7 @@ function fxBind(w) {
     if (a === "fold") FX_UI.open[id] = !FX_UI.open[id];
     else if (a === "card") FX_UI.card = FX_UI.card === k ? "" : k;
     else if (!isGM()) return;
+    else if(a==="resolve"){if(GHHealth.resolve(fxHolder(w),id)){if(w===ME0)saveChar(CUR);else saveRet();}}
     else if (a === "toggle") fxToggle(w, k);
     else if (a === "del") fxDrop(w, k);
     else if (a === "edit") FX_UI.edit = FX_UI.edit === id ? "" : id;
@@ -6095,10 +6095,16 @@ var api = {
     loadLoot();
     if (ret) RET = ret;
     else loadRet();
+    GHHealth.prepare(CUR,CUR,nowAbs(),String(CUR._id));
+    GHHealth.publish(CUR,CUR,String(CUR._id),nowAbs());
     if(CUR.fx?.some(GHCharacterSpells.tracked))
       GHCharacterSpells.sync(CUR,String(CUR._id),String(CUR._id),nowAbs(),'restore');
     for(const m of RET.members||[]){
       const h=fxHolder(m);
+      if(h){
+        GHHealth.prepare(h,m,nowAbs(),String(CUR._id));
+        GHHealth.publish(h,m,String(CUR._id),nowAbs());
+      }
       if(h?.fx?.some(GHCharacterSpells.tracked))
         GHCharacterSpells.sync(h,String(CUR._id),fxActorId(m),nowAbs(),'restore');
     }

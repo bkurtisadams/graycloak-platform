@@ -62,6 +62,16 @@ with sync_playwright() as pw:
     }""")
     page.wait_for_selector('#decl-go')
     # EF5. The scene save may be older than the combat checkpoint.
+    disease=page.evaluate("""()=>{
+      const f=CB.foes[0],random=Math.random;
+      try{
+        Math.random=()=>0;
+        woundEffect(f,{name:'bite'},ME0,20,0,0);
+        const fx=CUR.healthFx.find(e=>e.type==='health_disease');
+        if(fx.sourceId!==f.effectTargetId||fx.expiresAt!==null)throw Error('Bite source or duration');
+        return fx.id;
+      }finally{Math.random=random}
+    }""")
     ids=page.evaluate("""()=>{
       const [first,second]=CB.foes;
       fAdd(first,'held',{to:CB.round+5,src:'Hold',casterId:CUR._id});
@@ -82,6 +92,14 @@ with sync_playwright() as pw:
       for(const f of [first,second])fDrop(f,()=>true,'dispelled');
       return ok;
     }""",ids), 'Monster effect checkpoint mismatch'
+    page.evaluate("()=>{localStorage.removeItem(GM_KEY);charWin('fx')}")
+    assert 'Serious disease' in page.inner_text('#win') and not page.locator('[data-fx=resolve]').count()
+    page.evaluate("()=>{localStorage.setItem(GM_KEY,'1');charWin('fx')}")
+    assert page.locator('[data-fx=resolve]').get_attribute('data-id')==disease
+    page.click('[data-fx=resolve]')
+    assert page.evaluate("id=>!GHEffects.list(CUR._id).some(e=>e.id===id)&&!CUR.healthFx.length",disease)
+    page.evaluate("()=>{closeWin();localStorage.removeItem(GM_KEY)}")
+    print('PASS EF6 disease on reload and GM resolution')
     print('PASS EF5 three-PC barn checkpoint and independent identical foes')
     page.evaluate("""()=>{
       const f=CB.foes[0],a=CB.allies[0],messages=[],old=sys,random=Math.random;
@@ -156,6 +174,8 @@ with sync_playwright() as pw:
         wound('spider-giant-big',ME0);check(curHp()===hp,'+2 poison save');
         Math.random=()=>0;
         wound('snake-giant-adder',ME0);check(curHp()===-10,'deadly venom');
+        const poisons=GHEffects.list(CUR._id,{type:'health_poison',history:true});
+        check(poisons.length===2&&poisons[0].data.result==='saved'&&poisons[1].data.result==='failed save','poison receipts');
       }finally{sys=old;Math.random=random;}
     }""")
     assert not errors,errors

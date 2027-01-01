@@ -132,7 +132,7 @@ function fxBody(w){
       '<div><span aria-hidden="true" style="color:'+(e.on===false?'var(--tx3)':'var(--gold2)')+'">'+(e.on===false?'○':'●')+'</span> '+(e.k&&FX_SPELL[e.k]&&spellRefByKey('',FX_SPELL[e.k])?'<button type="button" data-fx="card" data-id="'+ESC(e.id)+'" title="Open the spell card" style="background:none;border:0;padding:0;color:var(--tx1);font:inherit;font-size:16px;font-weight:700;cursor:pointer">'+ESC(e.name)+'</button>':'<b style="font-size:16px">'+ESC(e.name)+'</b>')+(e.does?'<div style="font-size:14px;color:var(--tx2);padding-left:18px">'+ESC(e.does)+'</div>':'')+'</div>'+
       '<div style="font-size:15px;color:var(--tx2)">'+ESC(e.src)+'</div>'+
       '<div style="font-size:15px">'+(ed?'<input type="number" id="fx-min" min="1" value="'+e.mins+'" style="width:64px;min-height:34px"> min <button type="button" class="buy" data-fx="save" data-id="'+ESC(e.id)+'" style="min-height:34px;padding:2px 10px">Save</button>':ESC(e.dur))+'</div>'+
-      '<div style="display:flex;gap:6px;justify-content:flex-end">'+(gm&&e.rec?btn('toggle',e.id,e.on?'◉':'○',e.on?'Switch off':'Switch on')+btn('edit',e.id,'✎','Change the time left')+btn('del',e.id,'🗑','Remove'):'')+'</div></div>';};
+      '<div style="display:flex;gap:6px;justify-content:flex-end">'+(gm&&e.diagnosis?btn('resolve',e.id,'✓','Resolve disease'):gm&&e.rec?btn('toggle',e.id,e.on?'◉':'○',e.on?'Switch off':'Switch on')+btn('edit',e.id,'✎','Change the time left')+btn('del',e.id,'🗑','Remove'):'')+'</div></div>';};
   const add=FX_UI.add&&gm?'<div style="display:flex;gap:8px;align-items:center;padding:8px 6px;border-top:1px solid var(--brd3)"><select id="fx-new" style="min-height:36px">'+Object.keys(FX_DEF).map(k=>'<option value="'+k+'">'+ESC(FX_DEF[k][0])+'</option>').join('')+'</select><input type="number" id="fx-newmin" min="1" value="10" style="width:70px;min-height:36px"> min <button type="button" class="buy" data-fx="addgo" data-id="" style="min-height:36px;padding:4px 14px">Add</button></div>':'';
   const body=G.map(([k,label,first])=>{const L=R.filter(e=>e.grp===k),open=FX_UI.open[k];
     return '<div style="margin-bottom:8px"><div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 150px 118px;gap:10px;align-items:center;padding:6px;background:var(--bg3,rgba(255,255,255,.04));border-radius:6px">'+
@@ -160,6 +160,7 @@ function fxBind(w){
     if(a==='fold')FX_UI.open[id]=!FX_UI.open[id];
     else if(a==='card')FX_UI.card=FX_UI.card===k?'':k;
     else if(!isGM())return;
+    else if(a==='resolve'){if(GHHealth.resolve(fxHolder(w),id)){if(w===ME0)saveChar(CUR);else saveRet();}}
     else if(a==='toggle')fxToggle(w,k);
     else if(a==='del')fxDrop(w,k);
     else if(a==='edit')FX_UI.edit=FX_UI.edit===id?'':id;

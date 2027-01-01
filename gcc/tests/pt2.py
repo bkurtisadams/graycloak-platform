@@ -86,6 +86,7 @@ with sync_playwright() as pw:
     assert 'Automatic rescue is off' in page.inner_text('#rescue-review')
     assert page.evaluate("[SC,nowAbs()-beforeRescue,curHp(),...party().map(aHp)]")==['dungeon',0,-1,-3,-6,0]
     assert page.evaluate("!CUR.bound&&!CUR.recoverUntil&&party().every(m=>!m.bound)&&!!CUR.pendingRescue")
+    assert page.evaluate("['a','b','c','d'].every(id=>GHEffects.list(id,{type:'health_bleed'}).length===1)")
     before=page.evaluate("beforeRescue")
     def reload_db(route):
         sdk=';\n'.join((Path(os.environ['RD2_SDK'])/(f+'.js')).read_text() for f in ['app','firestore'])
@@ -130,6 +131,12 @@ with sync_playwright() as pw:
     page.wait_for_function("SC==='hommlet' && !CampaignDungeons.active && placeAt(tok.x,tok.y)?.kind==='inn' && !!recovering()")
     assert page.evaluate("""()=>party().every(m=>locOf(m.ch).scene==='hommlet'&&
       !m.carried&&!bleeding(m)&&(!m.fallen||fallenHere().includes(m)))""")
+    assert page.evaluate("""()=>{
+      const has=(id,k)=>GHEffects.list(id,{type:'health_'+k}).length===1;
+      return has('b','recovery')&&party().filter(m=>aHp(m)<=0).every(m=>
+        has(m.id,'out')&&has(m.id,'bound')&&!has(m.id,'bleed'));
+    }""")
+    assert page.evaluate("t=>['a','b','c','d'].every(id=>GHEffects.list(id,{type:'health_bleed',history:true}).some(e=>e.endedAt===t*10))",before)
     assert 2890 <= page.evaluate("nowAbs()-beforeRescue") <= 2940
     assert page.evaluate("party().map(aHp)")==[-1,-4,2]
     page.click('#combat-result button')
@@ -164,6 +171,7 @@ with sync_playwright() as pw:
     page.reload()
     page.wait_for_function("typeof CUR!=='undefined'&&CUR?._id==='b'&&SC==='hommlet'&&party().length===3")
     assert page.evaluate("party().every(m=>fitToFight(m)&&!m.fallen&&aHp(m)===aMax(m))")
+    assert page.evaluate("['a','b','c','d'].every(id=>!GHEffects.list(id).some(e=>e.category==='health'))")
     page.evaluate("localStorage.setItem(GM_KEY,'1');gmWin('powers')")
     rule.wait_for()
     assert rule.is_checked()
