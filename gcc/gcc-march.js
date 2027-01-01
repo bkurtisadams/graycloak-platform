@@ -159,16 +159,17 @@ window.GHMarch=(()=>{
     const parts=[];
     const duration=n=>[Math.floor(n/60)?Math.floor(n/60)+'h':'',n%60?n%60+'m':''].filter(Boolean).join(' ')||'0m';
     if(t)parts.push('Today · '+duration(t.minutes)+' underway'+(t.peak>1?' · '+extra(t.peak)+'% exhaustion risk at midnight':''));
+    const tired=all.filter(m=>m.exhausted).length;
     const last=all.find(m=>m.last?.roll)?.last;
-    if(last)parts.push('Last forced march · d100 '+last.roll+' vs '+extra(last.peak)+'%'+(last.exhausted?'':' · No exhaustion'));
-    if(all.some(m=>m.exhausted))parts.push('Exhausted · rest a full day or consult the GM');
+    if(last)parts.push('Last forced march · d100 '+last.roll+' vs '+extra(last.peak)+'%'+(last.exhausted||tired?'':' · No exhaustion'));
+    if(tired)parts.push('Exhausted'+(tired<all.length?' ('+tired+' of '+all.length+')':'')+' · rest a full day or consult the GM');
     else if(last?.exhausted)parts.push('Recovered');
     if(all.some(m=>m.pending))parts.push('Pushed on · GM resolution pending');
     const ruling=all.find(m=>m.ruling)?.ruling;
     if(ruling)parts.push('GM ruling · '+ruling.note);
     return parts.join(' · ');
   }
-  function exhausted(){return company().some(m=>m.exhausted)}
+  function exhausted(group=ids()){return group.some(id=>read(id).exhausted)}
   const warning='The party is exhausted. Rest for a full day, or push on and have the GM resolve effective level or Hit Die loss, possible death at zero, and the 10% death risk for ridden horses or mules unless they walk unencumbered. Push on?';
   function authorize(s,at){
     if(s.flight||!Number.isFinite(at))return true;

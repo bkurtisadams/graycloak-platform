@@ -600,7 +600,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="osric-wilderness.js?v=pt1"></script>
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
-<script src="gcc-march.js?v=pt982"></script>
+<script src="gcc-march.js?v=pt993"></script>
 <script src="adnd-combat-save.js?v=pt11"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
@@ -5378,13 +5378,22 @@ function recoverDays(){return Math.max(1,Math.ceil((recoveryEnd()-nowAbs())/1440
 function needsHealing(){return curHp()<+CUR.hpMax||recoveryPCs().some(m=>aHp(m)<aMax(m));}
 function recoveryRows(){
   if(!personalMembers.length)return '';
-  const row=(name,hp,max,until,status)=>{
-    const left=Math.ceil((until-nowAbs())/1440);
-    const label=hp<=-10?'Dead':status||(left>0?'Recovering · '+left+' d':hp<max?'Fit · wounded':'Fit');
+  const row=(id,name,hp,max,until,status)=>{
+    const left=Math.ceil(((+until||0)-nowAbs())/1440);
+    // Injury recovery and march exhaustion can overlap and end independently.
+    let label=hp<=-10?'Dead':status;
+    if(!label){
+      const conditions=[];
+      if(left>0)conditions.push('Recovering · '+left+' d');
+      if(GHMarch.exhausted([id]))conditions.push('Exhausted');
+      if(!conditions.length)conditions.push('Fit');
+      if(left<=0&&hp<max)conditions.push('wounded');
+      label=conditions.join(' · ');
+    }
     return '<div class="row"><span class="nm">'+ESC(name)+'</span><span>'+hp+' / '+max+' HP · '+ESC(label)+'</span></div>';
   };
-  return '<div class="cat">PARTY RECOVERY</div>'+row(CUR.characterName,curHp(),CUR.hpMax,CUR.recoverUntil,curHp()<=0?(CUR.bound?"Stable · unconscious":"Unconscious"):"")+
-    personalMembers.map(m=>row(m.name,aHp(m),aMax(m),m.recoverUntil,
+  return '<div class="cat">PARTY RECOVERY</div>'+row(String(CUR._id),CUR.characterName,curHp(),CUR.hpMax,CUR.recoverUntil,curHp()<=0?(CUR.bound?"Stable · unconscious":"Unconscious"):"")+
+    personalMembers.map(m=>row(m.id,m.name,aHp(m),aMax(m),m.recoverUntil,
       m.fallen&&!fallenHere().includes(m)?'Left behind':aHp(m)<=0?(m.bound?'Stable · unconscious':'Bleeding'):'')).join('');
 }
 // PT1 saves could have a bound PC recorded in Hommlet and a stale dungeon
@@ -5446,7 +5455,8 @@ function takeRest(mode,room){
   if(cost.length)text+=' ('+cost.join(', ')+')';
   if(days<limit&&inn&&!affordable(1)&&(partyRecovering()||mode==='full'&&needsHealing()))text+=' You cannot afford another night.';
   if(partyRecovering())text+=' Still recovering until '+dateText(fromAbs(recoveryEnd()))+' · '+GHTime.format(fromAbs(recoveryEnd()).min)+'.';
-  else if(mode==='fit'||mode==='full')text+=personalMembers.length?' The party is fit to travel.':' You are fit to travel.';
+  if(GHMarch.exhausted([String(CUR._id),...ADNDWhere.company(CUR._id)]))text+=personalMembers.length?' March exhaustion remains in the party.':' You are still exhausted.';
+  else if(!partyRecovering()&&(mode==='fit'||mode==='full'))text+=personalMembers.length?' The party is fit to travel.':' You are fit to travel.';
   lightOut(true);saveChar(CUR);
   if(personalMembers.length){saveRet();savePos();}
   logl(text+(gain?' +'+gain+' hp.':''));
@@ -7601,7 +7611,7 @@ function openWin(kind,focusQuest=null){
       rows+(march?'<div data-march-status>'+ESC(march)+'</div>':'')+recoveryRows()+DungeonRest.panel()+'<div style="font-size:13px;color:var(--tx3);line-height:1.45;margin-top:8px">Sleep for at least 4 hours to refresh spells. Rememorization takes 15 minutes per spell level.<br>Natural healing (OSRIC 1.6.6.1): 1 hit point for each full day of uninterrupted rest'+
       (ca<0?', after '+(-ca)+' day'+(ca<-1?'s':'')+' for your Constitution':'')+(ca>0?', plus '+ca+' over the second week for your Constitution':'')+'. Four weeks of rest restores everything. Getting up and about starts the count again.</div>',
       '<div class="win-f" style="flex-wrap:wrap;gap:6px"><button class="btn" id="rest-night">Sleep until morning</button><button class="buy" id="rest-day">Rest a day</button><button class="buy" id="rest-week">Rest a week</button>'+
-      (needsHealing()?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest until fit ('+recoverDays()+' d)</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
+      (needsHealing()?'<button class="buy" id="rest-full">Rest until healed</button>':'')+(rec?'<button class="buy" id="rest-fit">Rest through recovery ('+recoverDays()+' d)</button>':'')+'<button class="btn" style="margin-left:auto" data-close>Cancel</button></div>','',440);bindClose();
     if($('rest-watch'))$('rest-watch').onchange=e=>{$('rest-shifts').hidden=!e.target.checked;};
     for(const mode of ['night','day','week','full','fit']){
       const btn=$('rest-'+mode);

@@ -163,12 +163,20 @@ with sync_playwright() as pw:
     assert pending()==second and ev('getClock(CUR).min')==1347
     print('PASS cancelled transaction crossing midnight left the pending check intact')
     page.keyboard.press('6')
+    def check_rows(expected):
+        rows=page.locator('[data-march-status] ~ .row').all_inner_texts()
+        assert len(rows)==4,rows
+        for row,condition in zip(rows,expected):
+            assert condition in row and not ('Fit' in row and 'Exhausted' in row),row
+        print('PASS recovery rows',rows)
     assert 'risk at midnight' in page.inner_text('[data-march-status]')
+    check_rows(['Fit']*4)
     page.click('#rest-night')
     settled(second)
     morning=clocks('Morning in Hommlet',(second['day']+1)*1440+420)
     page.keyboard.press('6')
     assert 'Exhausted' in page.inner_text('[data-march-status]')
+    check_rows(['Exhausted']*4)
     print('PASS Sleep until morning resolves the group check in Hommlet')
     page.reload(wait_until='commit')
     wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3")
@@ -176,8 +184,23 @@ with sync_playwright() as pw:
     settled(second)
     assert ev("GHMarch.close(nowAbs()).length===0")
     page.keyboard.press('6')
+    check_rows(['Exhausted']*4)
     page.click('#rest-day')
     assert all(not r.get('exhausted') for r in books())
+    page.keyboard.press('6')
+    assert 'Recovered' in page.inner_text('[data-march-status]')
+    check_rows(['Fit']*4)
+    # Simulate a companion joining with a different march history.
+    ev("""()=>{
+      closeWin();
+      const k=ADNDWhere.scoped('gh-field-book','c'), b=JSON.parse(GHSave.getItem(k));
+      b.march.exhausted=true;
+      GHSave.setItem(k,JSON.stringify(b));
+      personalMembers.find(m=>m.id==='c').recoverUntil=nowAbs()+1440;
+    }""")
+    page.keyboard.press('6')
+    assert 'Exhausted (1 of 4)' in page.inner_text('[data-march-status]')
+    check_rows(['Fit','Fit','Recovering · 1 d · Exhausted','Fit'])
     print('PASS reload, no duplicate resolution and full-day recovery')
     page.wait_for_load_state('domcontentloaded')
     page.unroute_all(behavior='ignoreErrors')
