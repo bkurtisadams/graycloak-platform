@@ -819,7 +819,7 @@ function enchant(s,lines,h,o,resolved){
   b.effects??=[];
   let e=effects(s,p).find(x=>x.key===k);
   if(!e){e={id:p.id,name:p.name,key:k,until:0};b.effects.push(e)}
-  if(e.until<=b.round+plan.duration){e.until=b.round+plan.duration;e.seg=b.seg||0}
+  if(e.until<=b.round+plan.duration){e.until=b.round+plan.duration;e.seg=b.seg||0;root.GHPartyEffects?.cast(s,e,h.id)}
   note(s,p.name+' · '+k+' · '+(e.until-b.round)+' rounds');
  }
 }
@@ -993,6 +993,7 @@ function resolveCasts(s,map,due){
   const apply=(p,n)=>{
    b.effects=b.effects.filter(e=>e.id!==p.id||e.key!==k);
    b.effects.push({key:k,id:p.id,name:p.name,until:b.round+(due?0:1)+n,seg:b.seg||0});
+   root.GHPartyEffects?.cast(s,b.effects.at(-1),f.id);
    note(s,p.name+' · '+spellTitle(k)+' · '+n+' rounds');
   };
   if(k==='hold person'){
@@ -1682,7 +1683,13 @@ function fail(c,e){
  render(c);
 }
 const stamp=()=>firebase.firestore.FieldValue.serverTimestamp();
+function unpack(c,v){
+ const state=JSON.parse(v.payload);
+ root.GHPartyEffects?.normalize(state,c.ref.path+'@'+v.revision,PTY.party?.clock?.abs);
+ return state;
+}
 function pack(s,revision){
+ root.GHPartyEffects?.normalize(s,'revision:'+revision);
  const payload=JSON.stringify(s);
  check(new TextEncoder().encode(payload).length<780000,'Expedition too large to save.');
  return {revision,payload,updatedAt:stamp()};
@@ -1698,14 +1705,14 @@ async function processOrder(c,ref){
    const o=snap.data(),p=party.data(),v=game.data();
    tx.delete(ref);
    if(!v||o.revision!==v.revision||p.members[ref.id]!==o.uid)return;
-   let s=JSON.parse(v.payload);
+   let s=unpack(c,v);
    try{
     // Orders can arrive before the first listener callback on a reconnect.
     const pinned=edition(c,s);
     act(s,pinned.map,pinned.enc,ref.id,o.uid,JSON.parse(o.payload),p.leader);
     s.reply={id:ref.id,token:o.token};
    }catch(e){
-    s=JSON.parse(v.payload);s.reply={id:ref.id,token:o.token,error:e.message.slice(0,160)};
+    s=unpack(c,v);s.reply={id:ref.id,token:o.token,error:e.message.slice(0,160)};
    }
    tx.set(c.ref,pack(s,v.revision+1));
   });
@@ -1798,7 +1805,10 @@ async function open(){
    if(!doc.exists){c.message='Waiting for the party leader to open this site.';render(c);return}
    const v=doc.data();if(v.revision<=c.rev)return;
    const previous=c.state;
-   c.rev=v.revision;c.state=JSON.parse(v.payload);Object.assign(c,edition(c,c.state));
+   try{
+    const next=unpack(c,v),pinned=edition(c,next);
+    c.rev=v.revision;c.state=next;Object.assign(c,pinned);
+   }catch(err){c.pending=null;fail(c,err);return}
    const h=member(c.state,id),r=c.state.reply;
    if(c.pending)c.message=r?.token!==c.pending?'Party moved first. Please retry.':r.error||'';
    c.pending=null;

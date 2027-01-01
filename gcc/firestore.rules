@@ -752,6 +752,29 @@ service cloud.firestore {
         allow delete: if isCampaignOwner(campaignId) || isGM()
           || validPartyDisband(campaignId);
 
+        // EF11. Each seat publishes only its own display snapshot.
+        match /effects/{charId} {
+          function seats() {
+            return get(partyPath(campaignId, partyId)).data.members;
+          }
+          function statusWrite(revision) {
+            let d = request.resource.data;
+            return isAuthed() && seats().get(charId,'') == request.auth.uid
+              && d.keys().hasOnly(['uid','revision','minute','payload'])
+              && d.uid == request.auth.uid && d.revision is int && d.revision == revision
+              && d.minute is int && d.minute >= 0
+              && d.payload is string && d.payload.size() <= 60000;
+          }
+          allow get: if isAuthed() && charId in seats() && request.auth.uid in seats().values();
+          allow create: if statusWrite(1);
+          allow update: if statusWrite(resource.data.revision + 1)
+            && request.resource.data.minute >= resource.data.minute;
+          allow delete: if isAuthed() && charId in seats()
+            && request.auth.uid in seats().values()
+            && (!existsAfter(partyPath(campaignId, partyId))
+              || !(charId in getAfter(partyPath(campaignId, partyId)).data.members));
+        }
+
         // D2. A player proposes orders only for their own seat. Only the
         // party leader publishes an expedition snapshot or consumes orders.
         match /delves/{site} {

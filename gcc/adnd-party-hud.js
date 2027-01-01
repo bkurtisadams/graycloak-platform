@@ -525,6 +525,7 @@ body.phud #phud-sheet.on { display:flex; }
     const sh = c.sheet || {}, mine = (party.members || {})[sheetFor] === uid();
     const ab = ['str', 'int', 'wis', 'dex', 'con', 'cha'].map(k => `<div><span>${k.toUpperCase()}</span><b>${esc(sh[k] != null && sh[k] !== '' ? sh[k] : '—')}</b></div>`).join('');
     let rows = kv('Hit points', (Number.isFinite(+c.hp) ? c.hp : '—') + ' of ' + (c.hpMax || '—'));
+    if(c.sharedEffects)rows += kv('Effects',c.sharedEffects);
     rows += kv('Armour class', (c.ac || '—') + (sh.armour ? ' · ' + sh.armour : ''));
     if (sh.weapon) rows += kv('Weapon', sh.weapon);
     if (sh.spells && sh.spells.length) rows += kv('Spells memorised', sh.spells.join(', '));
@@ -880,6 +881,7 @@ body.phud #phud-sheet.on { display:flex; }
       if (s.gone){ stop(); show(false); H.badge(); H.toast('Your party has disbanded.'); return; }
       const previousJourney = party?.journey;
       party = s.party; cards = s.cards || {};
+      if(party&&sheetFor)renderSheet();
       if (party && !(party.members || {})[charId]){ stop(); show(false); H.badge(); return; }
       if (!party) return;
       try{GHClock.merge(checksKey(),party.clock?.checks);}catch(e){console.warn('Wilderness history unavailable',e);}
@@ -1010,7 +1012,7 @@ body.phud #phud-sheet.on { display:flex; }
     },
     companions(){return ADNDMembership.travellers(party).filter(id=>id!==charId).map(id=>{
       const c=cards[id]||{};
-      return {id,name:c.name,level:c.level,cls:c.cls,hp:c.hp,hpMax:c.hpMax,ready:c.ready,wait:c.wait,lead:id===leaderId(),followers:c.followers,sheet:c.sheet};
+      return {id,name:c.name,level:c.level,cls:c.cls,hp:c.hp,hpMax:c.hpMax,ready:c.ready,wait:c.wait,lead:id===leaderId(),followers:c.followers,sheet:c.sheet,sharedEffects:c.sharedEffects};
     });},
     inspect(id){if(id!==charId&&party?.roster?.includes(id))openSheet(id);},
     travelChat(){

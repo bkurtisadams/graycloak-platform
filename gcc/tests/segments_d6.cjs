@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-const ctx = vm.createContext({structuredClone});
+const ctx = vm.createContext({structuredClone,crypto:require('node:crypto').webcrypto});
 ctx.window = ctx;
-for (const name of ['adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
+for (const name of ['gcc-effects.js','gcc-party-effects.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
 // Inspect private functions in this test context only.
 vm.runInContext(read('adnd-shared-dungeon.js').replace('root.SharedDungeon={',
   'root.SharedDungeon={create,act,declarations,castTime,interrupts,tick,expire,'),ctx);
@@ -79,6 +79,7 @@ for(const [key,due] of [['bless',16],['cure critical wounds',13]]){
  let b=saved.battle;
  for(let i=0;i<12&&b.round===2&&!b.partyCasts[0].done;i++){
   const id=b.queue[0];
+  ctx.GHPartyEffects.normalize(saved,'segmented');
   act(saved,map,enc,id,id,{kind:b.phase==='step'?'step':'guard'},'A');
  }
  assert.ok(saved.log.some(x=>x.includes(key==='bless'?'casts bless':'cure critical wounds · A +')));

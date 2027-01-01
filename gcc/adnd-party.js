@@ -289,12 +289,13 @@ const ADNDParty = (function(){
   function watch(campId, partyId, cb){
     const { d } = need();
     let party = null, cards = {}, gone = false;
-    const emit = () => cb({ id: partyId, party, cards, gone });
-    const u1 = partyRef(d, campId, partyId).onSnapshot(s => { gone = !exists(s); party = gone ? null : s.data(); emit(); });
+    const channel = globalThis.GHPartyEffects?.watch(d, partyRef(d,campId,partyId), me, () => emit(), campId);
+    const emit = () => cb({ id: partyId, party, cards:channel?channel.decorate(cards):cards, gone });
+    const u1 = partyRef(d, campId, partyId).onSnapshot(s => { gone = !exists(s); party = gone ? null : s.data(); channel?.update(party); emit(); });
     const u2 = partyRef(d, campId, partyId).collection('cards').onSnapshot(qs => {
       cards = {}; qs.forEach(x => { cards[x.id] = x.data(); }); emit();
     });
-    return () => { u1(); u2(); };
+    return () => { channel?.stop(); u1(); u2(); };
   }
 
   async function invitesFor(campId, charIds){
@@ -380,6 +381,7 @@ const ADNDParty = (function(){
       else t.update(pRef, rest);
       t.delete(seatRef(d, campId, id));
       t.delete(cardRef(d, campId, partyId, id));
+      t.delete(pRef.collection('effects').doc(id));
       if (!rest.roster.length) leftovers.forEach(r => t.delete(r));
       return rest.roster.length ? rest : null;
     });

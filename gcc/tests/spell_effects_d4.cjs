@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-const ctx = vm.createContext({structuredClone});
+const ctx = vm.createContext({structuredClone,crypto:require('node:crypto').webcrypto});
 ctx.window = ctx;
-for (const name of ['adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
+for (const name of ['gcc-effects.js','gcc-party-effects.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
 // Inspect private functions in this test context only.
 vm.runInContext(read('adnd-shared-dungeon.js').replace('root.SharedDungeon={',
   'root.SharedDungeon={create,act,choices,strike,expire,enemies,'),ctx);
@@ -35,6 +35,9 @@ battle.moved=false;
 assert.equal(a.slots[key].n,2);
 cast(key,f.id,3);
 assert.equal(battle.effects.length,3);
+ctx.GHPartyEffects.normalize(s,'test');
+assert.equal(new Set(battle.effects.map(e=>e.effect.id)).size,3);
+assert.ok(battle.effects.every(e=>e.effect.sourceId==='A'&&e.effect.targetId===e.id));
 const before=JSON.stringify(s);
 enemies(s,map);
 assert.equal(JSON.stringify(s),before);

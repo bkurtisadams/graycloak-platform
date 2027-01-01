@@ -246,6 +246,7 @@
     let rows='',shared='';
     for(const c of others){
       rows+='<details><summary>'+ESC(c.name||'Player')+(c.lead?' · Leader':'')+(c.wait?' · Waiting':c.ready?' · Ready':'')+'</summary><small>'+ESC([c.cls,c.level].filter(Boolean).join(' '))+' · '+ESC(c.hp??'—')+'/'+ESC(c.hpMax??'—')+' HP</small>';
+      if(c.sharedEffects)rows+='<small>'+ESC(c.sharedEffects)+'</small>';
       const loadout=[c.sheet?.weapon,c.sheet?.armour].filter(Boolean);
       if(loadout.length)shared+='<small>'+ESC(c.name)+' · '+ESC(loadout.join(' · '))+'</small>';
       for(const f of c.followers||[])if(f.kind==='mount')shared+='<small>'+ESC(f.name)+' · '+ESC(c.name)+'</small>';

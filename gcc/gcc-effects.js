@@ -76,8 +76,13 @@ globalThis.GHEffects=(()=>{
       const records=[...(h.healthFx||[])];
       for(const row of h.fx||[])records.push(row.spellFx,row.lightFx);
       for(const item of h.items||[])records.push(item?.st?.lightFx);
-      for(const e of records)if(e&&active(e)&&validTick(e.startedAt))
-        at=Math.max(at,e.startedAt);
+      const seen=new Set();
+      for(const e of records)if(e!=null){
+        check(e);
+        if(seen.has(e.id))throw Error('Duplicate embedded effect '+e.id);
+        seen.add(e.id);
+        if(active(e))at=Math.max(at,e.startedAt);
+      }
     }
     return Math.floor(at/10);
   }

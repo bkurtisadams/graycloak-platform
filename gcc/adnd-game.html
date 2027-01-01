@@ -593,7 +593,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef10"></script>
-<script src="gcc-effects.js?v=ef10"></script>
+<script src="gcc-effects.js?v=ef11"></script>
+<script src="gcc-party-effects.js?v=ef11"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
 <script src="gcc-effects-panel.js?v=ef10"></script>
 <script src="gcc-health.js?v=ef6"></script>
@@ -650,11 +651,11 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-relationships.js?v=193500"></script>
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
 <script src="adnd-moathouse.js?v=1103600"></script>
-<script src="adnd-shared-dungeon.js?v=pt4"></script>
+<script src="adnd-shared-dungeon.js?v=ef11"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-personal-party.js"></script>
-<script src="adnd-party.js?v=pt2-1"></script>
+<script src="adnd-party.js?v=ef11"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
@@ -2187,7 +2188,7 @@ function ptyRender(){
     const r=ADNDMembership.travellers(PTY.party),me=String(CUR._id);
     el.innerHTML='<span class="sc" '+SM+'>YOUR PARTY · '+r.length+'</span> <span '+SM+'>'+CROWN_SVG+' '+ESC(ptyAmLeader()?'You lead':ptyLeaderName()+' leads')+'</span>'+
       r.filter(id=>id!==me).map(id=>{const c=PTY.cards[id]||{},away=ADNDParty.isAway(c);
-        return '<br><span style="color:'+(away?'var(--tx4)':'#8fd08f')+'">●</span> '+(id===ptyLeader()?CROWN_SVG+' ':'')+ESC(pFirst(c.name)||'Someone')+' <span '+SM+'>'+ESC((c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—'))+(c.ready?' · ready':'')+(away?' · away':'')+'</span>';}).join('')+
+        return '<br><span style="color:'+(away?'var(--tx4)':'#8fd08f')+'">●</span> '+(id===ptyLeader()?CROWN_SVG+' ':'')+ESC(pFirst(c.name)||'Someone')+' <span '+SM+'>'+ESC((c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—'))+(c.ready?' · ready':'')+(away?' · away':'')+(c.sharedEffects?' · '+ESC(c.sharedEffects):'')+'</span>';}).join('')+
       (r.length<2?'<br><span style="color:var(--tx4)">No one else yet.</span>':'')+' <br><span '+LK+' data-pty="win">Party window (P)</span>'+(SharedDungeon.sites.includes(SC)?' · <button class="btn" data-pty="delve">Shared dungeon</button>':'');
   } else el.innerHTML='<span class="sc" '+SM+'>PARTY</span><br><span style="color:var(--tx4)">…</span>';
   el.querySelectorAll('[data-pty]').forEach(b=>b.onclick=()=>ptyAct(b.dataset.pty,b.dataset.v));
@@ -2208,7 +2209,7 @@ async function ptyWin(){
     sub=lead?'You lead':ptyLeaderName()+' leads';
     if(SharedDungeon.sites.includes(SC))body+='<div class="row"><span class="nm">Shared expedition<br><small>Open here on each player’s screen. Leader opens first.</small></span><button class="buy" data-pty="delve">Shared dungeon</button></div>';
     body+=r.map(id=>{const c=PTY.cards[id]||{},away=ADNDParty.isAway(c);
-      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--brd3)"><span style="flex:1">'+(id===p.leader?CROWN_SVG+' ':'')+'<b>'+ESC(c.name||'Someone')+'</b> <span style="font-size:12px;color:var(--tx3)">'+ESC([cap(c.cls)+(c.level?' '+c.level:''),c.player?'Player · '+c.player:'',(c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—')+' hp',id===me?'you':away?'away':'online',c.ready?'ready':''].filter(Boolean).join(' · '))+'</span></span>'+
+      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--brd3)"><span style="flex:1">'+(id===p.leader?CROWN_SVG+' ':'')+'<b>'+ESC(c.name||'Someone')+'</b> <span style="font-size:12px;color:var(--tx3)">'+ESC([cap(c.cls)+(c.level?' '+c.level:''),c.player?'Player · '+c.player:'',(c.hp!=null?c.hp:'—')+'/'+(c.hpMax||'—')+' hp',id===me?'you':away?'away':'online',c.ready?'ready':'',c.sharedEffects].filter(Boolean).join(' · '))+'</span></span>'+
         (lead&&id!==me?'<button '+B+' data-pty="crown" data-v="'+ESC(id)+'">Pass the crown</button>':'')+'</div>';}).join('');
     const F=ADNDParty.followerRows(PTY.cards,r);
     if(F.length)body+='<div class="cat" style="margin-top:10px">FOLLOWERS</div>'+F.map(x=>'<div style="font-size:13px;padding:2px 0">'+ESC(x.name)+' <span style="font-size:12px;color:var(--tx3)">'+ESC((x.type==='henchman'?x.role:x.roleLine)+' · '+x.sub)+'</span></div>').join('');
@@ -9802,7 +9803,7 @@ async function boot(){
 <script src="gcc-campaign-ships.js?v=9503e646"></script>
 <script src="adnd-ships.js?v=12287bcf"></script>
 <script src="gcc-voyage-journal.js?v=4cb1a2f4"></script>
-<script src="adnd-travel-panel.js?v=ef3"></script>
+<script src="adnd-travel-panel.js?v=ef11"></script>
 <script src="gcc-weather-tables.js?v=1905"></script>
 <script src="gcc-land-weather.js?v=193800"></script>
 <script src="gcc-climate.js?v=193800"></script>
