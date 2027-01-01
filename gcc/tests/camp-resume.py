@@ -42,7 +42,7 @@ async def check(p,legacy):
               const j=state.journey;
               for(let n=0;n<30&&j.status==='active';n++)tickJourney();
               window.checks=j.log.filter(e=>e.rolled).map(e=>e.abs);
-              return [j.status,j.clockError,j.log.filter(x=>x.message?.startsWith('Camp · Val slept')).length];
+              return [j.status,j.clockError,j.log.filter(x=>x.message?.startsWith('Camp · Val rested')).length];
             }""")
             checks=await frame.evaluate('checks')
             assert before and checks[:len(before)]==before and len(set(checks))==len(checks),checks

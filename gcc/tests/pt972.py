@@ -88,13 +88,13 @@ with sync_playwright() as pw:
     watch(1,'pc:c')
     watch(2,'pc:d')
     print(page.inner_text('[data-forecast]'))
-    assert 'Corin · 8h sleep · 4h watch · No recovery' in page.inner_text('[data-forecast]')
+    assert 'Corin · 8h rest · 4h watch · No recovery' in page.inner_text('[data-forecast]')
     confirm()
     assert ev('casts()')==[0,0,1,0,1]
     assert ev("[...'abcd'].every(id=>{const k=readClock(id);return k.year===571&&k.doy===0&&k.min===480})")
     assert ev("readClock('r').year===570&&!readRest('r')")
-    assert ev("[...'abcd'].map(id=>{const r=readRest(id);return [r.sleep,r.watch,r.study]})")==[[465,240,15],[705,0,15],[480,240,0],[465,240,15]]
-    print('PASS independent study, watch, sleep, reserve exclusion and year rollover')
+    assert ev("[...'abcd'].map(id=>{const r=readRest(id);return [r.rest,r.watch,r.study]})")==[[465,240,15],[705,0,15],[480,240,0],[465,240,15]]
+    print('PASS independent study, watch, rest, reserve exclusion and year rollover')
     ev("""()=>{
       const at=pcClockAbs()+720;
       window.startNight=at;
@@ -106,18 +106,20 @@ with sync_playwright() as pw:
     assert ev("GHCamp.watcher(startNight+239)==='Alden'&&GHCamp.watcher(startNight+240)==='Corin'")
     confirm()
     assert ev("campHit.result.watch==='Corin'&&[...'abcd'].every(id=>readClock(id).min===60&&readRest(id).interrupted)")
-    assert ev("readRest('c').watch===60&&readRest('a').watch===240&&readRest('c').sleep===240")
+    assert ev("readRest('c').watch===60&&readRest('a').watch===240&&readRest('c').rest===240")
     assert ev('casts()')==[0,0,1,0,1]
     print('PASS interrupted camp and boundary watch handoff')
     assert ev("""()=>{
       const at=startNight+1440;
       const j={brokenDawn:at+720,currentDay:0,currentDate:{},log:[]};
       GHCamp.interrupt(at+180,j,at);
+      // Simulate a journey interrupted on the previous release.
+      for(const row of j.campTotals.rows){row.sleep=row.rest;delete row.rest}
       j.campResumeAt=at+220;
       GHCamp.resumeRest(JSON.parse(JSON.stringify(j)),at+720);
       return [...'abcd'].every(id=>{
         const r=readRest(id);
-        return r.interrupted&&!r.ready&&r.sleep+r.study+r.watch===680;
+        return r.interrupted&&!r.ready&&r.rest+r.study+r.watch===680;
       })&&readRest('a').watch===200;
     }""")
     print('PASS serialized overnight stop excludes 40 minutes of encounter time')
@@ -133,4 +135,32 @@ with sync_playwright() as pw:
     assert page.locator('[data-watch] option[value="pc:c"]').count()==0
     assert not errors,errors
     print('PASS per-PC sleepless history and unavailable guards')
+    page.click('#gh-field[data-camp] button[type=button]')
+    ev("""()=>{
+      const k=GCC.KEYS.add1eChars,l=GCC.load(k);
+      for(const c of l){c.hpCurrent=9;c.spells=[]}
+      GCC.save(k,l);
+      for(const id of 'abcd'){
+        GHSave.setItem(ADNDWhere.clockKey(id),JSON.stringify({year:571,doy:10,min:777}));
+      }
+      campChecks=()=>null;
+      campHere();
+    }""")
+    watch(0,'pc:a')
+    watch(1,'pc:c')
+    watch(2,'pc:d')
+    page.select_option('[name=until]','1440')
+    preview=page.inner_text('[data-forecast]')
+    assert preview.count('20h rest')==3 and preview.count('24h rest')==1 and 'sleep' not in preview,preview
+    confirm()
+    report=ev("GHWild.read().campReport")
+    print(report)
+    assert 'slept' not in report and report.count('rested 20h')==3 and 'Bren rested 24h' in report
+    assert ev("""[...'abcd'].every(id=>{
+      const r=readRest(id);
+      return !('sleep' in r)&&r.rest+r.study+r.watch===1440&&r.watch===(id==='b'?0:240)
+        &&readClock(id).doy===11&&readClock(id).min===777;
+    })&&!readRest('r')""")
+    assert not errors,errors
+    print('PASS full-day preview, log and field books distinguish rest from sleep')
     browser.close()

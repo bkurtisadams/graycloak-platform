@@ -62,8 +62,10 @@ window.GHCamp=(()=>{
         }
         t=next;
       }
+      // Off-duty minutes include meals and quiet activities. Only study and
+      // watch have measured durations, so do not claim the rest was sleep.
       const studied=study-remaining;
-      return {...p,copy,study,studied,watch:to-from-free,sleep:free-studied,ready:ready&&!remaining};
+      return {...p,copy,study,studied,watch:to-from-free,rest:free-studied,ready:ready&&!remaining};
     });
   }
   function record(text,j){
@@ -77,7 +79,7 @@ window.GHCamp=(()=>{
     }catch{}
   }
   function describe(r){
-    return r.name+' slept '+spanText(r.sleep)+' · watch '+spanText(r.watch)+
+    return r.name+' rested '+spanText(r.rest)+' · watch '+spanText(r.watch)+
       (r.studied?' · study '+spanText(r.studied):'');
   }
   function account(from,to,rows,interrupted){
@@ -89,10 +91,10 @@ window.GHCamp=(()=>{
       const prev=missed[id],n=night(from);
       // An interruption records elapsed time only. It does not complete a night.
       if(!interrupted){
-        if(r.sleep>0)delete missed[id];
+        if(r.rest>0)delete missed[id];
         else if(to-from>=240&&prev?.night!==n)missed[id]={night:n,count:1+(prev?.night===n-1?prev.count:0)};
       }
-      (book.lastRest??={})[id]={from,to,sleep:r.sleep,watch:r.watch,study:r.studied,
+      (book.lastRest??={})[id]={from,to,rest:r.rest,watch:r.watch,study:r.studied,
         interrupted,ready:!interrupted&&r.ready};
     }
     for(const [key,b] of books)if(!GHWild.save(b,key))throw Error('Camp record could not be saved.');
@@ -102,7 +104,7 @@ window.GHCamp=(()=>{
     const group=company(),rows=plan(from,to,group.people,order(group.people,from));
     if(!rows.length)return;
     account(from,to,rows,false);
-    GHMarch.rest(from,to,undefined,rows.filter(r=>r.pcId&&r.sleep>0).map(r=>r.pcId));
+    GHMarch.rest(from,to,undefined,rows.filter(r=>r.pcId&&r.rest>0).map(r=>r.pcId));
     const changes=[];
     for(const r of rows){
       if(!r.c||!r.ready)continue;
@@ -127,11 +129,16 @@ window.GHCamp=(()=>{
     if(prior&&prior.dawn===j.brokenDawn){
       for(const r of rows){
         const prev=prior.rows.find(x=>x.who===r.who);
-        if(prev){r.sleep+=prev.sleep;r.watch+=prev.watch;r.studied+=prev.studied}
+        if(prev){
+          // PT9.8.3 stored all off-duty minutes under "sleep".
+          r.rest+=prev.rest??prev.sleep??0;
+          r.watch+=prev.watch;
+          r.studied+=prev.studied;
+        }
       }
       from=prior.from;
     }
-    if(j)j.campTotals={from,dawn:j.brokenDawn,rows:rows.map(({who,sleep,watch,studied})=>({who,sleep,watch,studied}))};
+    if(j)j.campTotals={from,dawn:j.brokenDawn,rows:rows.map(({who,rest,watch,studied})=>({who,rest,watch,studied}))};
     account(from,to,rows,true);
     return rows;
   }
@@ -162,7 +169,7 @@ window.GHCamp=(()=>{
       '<h4>Night watches</h4>'+periods.map((label,i)=>'<label>'+label+'<select data-watch="'+i+'"><option value="">Unguarded</option></select></label>').join('')+
       '<small>Saved for future nights on the road. Each player manages their own company.</small>'+
       people.filter(p=>mustSleep(p,from)).map(p=>'<small>'+rcEsc(p.name)+' must sleep after three sleepless nights.</small>').join('')+
-      '<h4>Sleep and study</h4><div data-forecast></div><small>Spells require 4 uninterrupted hours of rest, then 15 minutes per spent spell level. An encounter interrupts recovery.</small>'+
+      '<h4>Rest, watch and study</h4><div data-forecast></div><small>Rest includes sleep and other time off duty. Actual sleep is not tracked. Spells require 4 uninterrupted hours of rest, then 15 minutes per spent spell level. An encounter interrupts recovery.</small>'+
       (book.track?'<small>Supplies · '+Number(book.food||0)+' food / '+Number(book.water||0)+' water</small>':'')+
       '<div class="pair"><button type="button">Cancel</button><button>Make Camp</button></div></form>';
     document.body.append(d);
@@ -172,7 +179,7 @@ window.GHCamp=(()=>{
       selects.forEach((s,i)=>ids[i]=s.value);
       const until=shared?from+1440:form.elements.until.value==='dawn'?from+1440-(from+960)%1440:from+Number(form.elements.until.value);
       const rows=plan(from,until,people,ids);
-      d.querySelector('[data-forecast]').innerHTML='<b>'+time(until)+' · '+spanText(until-from)+'</b>'+rows.map(r=>'<div style="padding:5px 0;border-bottom:1px solid #524333">'+rcEsc(r.name)+' · '+spanText(r.sleep)+' sleep · '+spanText(r.watch)+' watch'+(r.studied?' · '+r.studied+' min study':'')+(r.ready?'':' · No recovery')+'</div>').join('');
+      d.querySelector('[data-forecast]').innerHTML='<b>'+time(until)+' · '+spanText(until-from)+'</b>'+rows.map(r=>'<div style="padding:5px 0;border-bottom:1px solid #524333">'+rcEsc(r.name)+' · '+spanText(r.rest)+' rest · '+spanText(r.watch)+' watch'+(r.studied?' · '+r.studied+' min study':'')+(r.ready?'':' · No recovery')+'</div>').join('');
       return until;
     }
     if(!shared&&GHMarch.exhausted())form.elements.until.value='1440';
