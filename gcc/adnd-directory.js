@@ -276,6 +276,7 @@ window.GCCDirectory=function(main,{esc,attr,canGive,refresh,actorIndex,choose,ac
       throw err;
     }
     if(del){
+      (globalThis.GHSave||localStorage).removeItem(ADNDWhere.scoped('gh-effects',pc));
       if(typeof GCCSync!=='undefined')GCCSync.recordListDeletes?.(key,[pc]);
       for(const k of Object.keys(localStorage)){
         if((/^gcc-(scenepos|foes|met)-/.test(k)&&k.endsWith('-'+pc))||

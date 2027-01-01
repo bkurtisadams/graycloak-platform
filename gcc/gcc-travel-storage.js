@@ -121,7 +121,7 @@ window.GHTravelBackup=(()=>{
     const pc=ADNDWhere.pc;
     return [ADNDWhere.key(ADNDWhere.camp(),pc),ADNDWhere.clockKey(pc),
       ...['gh-journey-active','gh-journey-last','gh-flying-time','gh-checks','gh-enc-periods',
-        'gh-party-sub','gh-goal','gh-field-book','gcc-road-encounter','gcc-road-result'].map(k=>ADNDWhere.scoped(k,pc))];
+        'gh-party-sub','gh-goal','gh-field-book','gcc-road-encounter','gcc-road-result','gh-effects'].map(k=>ADNDWhere.scoped(k,pc))];
   }
   async function ref(id){
     if(!id||!await ADNDParty.ready()||scope()!==id)throw Error('Sign in and select a solo traveller.');
@@ -276,10 +276,14 @@ window.GHTravelBackup=(()=>{
       if(!data||data.id!==id||data.version!==1)throw Error('No backup for this traveller.');
       if(scope()!==id||(journeyBusy()&&!(s.remote&&state.journey?.status==='paused'))||s.busy||s.conflict||GHSave.conflict())throw Error('Finish the current journey and sync first.');
       const rows=JSON.parse(data.payload),names=keys();
+      // The effects slot is appended. Earlier checkpoints have no such slot.
+      const legacy=Array.isArray(rows)&&rows.length===names.length-1;
+      if(legacy)names.pop();
       if(!Array.isArray(rows)||rows.length!==names.length||rows.some(x=>x!==null&&typeof x!=='string'))throw Error('Invalid backup.');
+      if(!legacy)GHEffects.validate(String(ADNDWhere.pc),rows[rows.length-1]);
       const j=JSON.parse(rows[2]),loc=JSON.parse(rows[0]);
       if(!loc||!(loc.kind==='world'||j&&loc.kind==='scene')||(j&&!['active','paused'].includes(j.status)))throw Error('No outdoor position to restore.');
-      if(!confirm('Restore '+(j?.sub?.toName||loc.hex||'travel')+' from '+new Date(data.at).toLocaleString('en-US')+'? This replaces local travel, position, clock and field book for this character.'))return;
+      if(!confirm('Restore '+(j?.sub?.toName||loc.hex||'travel')+' from '+new Date(data.at).toLocaleString('en-US')+'? This replaces local travel, position, clock and field book for this character.'+(legacy?' This older backup leaves local effects unchanged.':' This also replaces the character’s effects.')))return;
       clearTimeout(s.timer);
       const previous=names.map(k=>GHSave.getItem(k));
       function apply(values){names.forEach((k,i)=>values[i]===null?GHSave.removeItem(k):GHSave.setItem(k,values[i]))}

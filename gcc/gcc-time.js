@@ -31,12 +31,17 @@ globalThis.GHTime = (()=>{
     return at??startAbs;
   }
   // Check only committed clocks. Payment actions may stage a clock and roll it back.
-  function settled(ids,at){
+  function settled(ids,at,effectIds=ids){
     if(!Number.isSafeInteger(at)||!ids.length)return;
     globalThis.GHMarch?.close(at,ids);
+    globalThis.GHEffects?.advance(effectIds,at);
   }
   function saved(id){
-    settled([String(id)],absolute(read(id)));
+    const at=absolute(read(id));
+    // Use travelling companions only for effects. March has its own group logic.
+    const owners=[String(id)];
+    if(globalThis.GHEffects)owners.push(...ADNDWhere.company(id));
+    settled([String(id)],at,owners);
   }
   function sync(ids,at=null){
     const rows=[...new Set(ids)].map(id=>[id,read(id)]);

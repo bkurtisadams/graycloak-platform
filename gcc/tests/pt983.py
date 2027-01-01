@@ -103,6 +103,23 @@ with sync_playwright() as pw:
         }""")=='arrived'
     assert ev("dateText(getClock(CUR))")== 'Fireseek 1, 570 CY'
     clocks('Hommlet',start)
+    # EF1/2 inert probes expire on the road, in the dungeon, and during camp.
+    # Read raw receipts so a lazy query cannot hide a missing clock hook.
+    probes=ev("""()=>{
+      const E=GHEffects;
+      E.define('probe',{category:'test',name:'Clock probe'});
+      return [...'abcd'].map((owner,i)=>E.create(owner,{
+        type:'probe',sourceId:'test',duration:[501,1112,1803,null][i]
+      }));
+    }""")
+    def check_effects(count):
+        rows=ev("""[...'abcd'].map(id=>JSON.parse(GHSave.getItem(
+            ADNDWhere.scoped('gh-effects',id))).records[0])""")
+        for i,row in enumerate(rows):
+            assert row['id']==probes[i]['id'] and row['startedAt']==start*10
+            assert row['status']==('expired' if i<count else 'active'),row
+            assert row['endedAt']==(probes[i]['expiresAt'] if i<count else None),row
+    check_effects(0)
     ev("leaveTown(PLACES.find(p=>p.kind==='exit'))")
     page.click('#go-map')
     on_map()
@@ -113,6 +130,7 @@ with sync_playwright() as pw:
     assert ev("partySub().Q===-159&&partySub().R===70")
     print('PASS distinct Moathouse and Copper Vault subhexes')
     at=clocks('Copper Vault entrance')
+    check_effects(1)
     assert at>start
     ev("openPartyCard()")
     assert not page.locator('[data-rc=enter][data-v=moathouse]').count()
@@ -123,6 +141,7 @@ with sync_playwright() as pw:
     clocks('Dungeon',at)
     ev('()=>{addMinutes(CUR,17);savePos()}')
     clocks('Exploration',at+17)
+    check_effects(2)
     if not ev('!!surfaceHere()'):
         page.click('#leave-btn')
         wait("!!surfaceHere()&&!dungeonStep")
@@ -157,6 +176,7 @@ with sync_playwright() as pw:
     page.select_option('[name=until]','480')
     page.click('#gh-field[data-camp] button:last-child')
     clocks('Overnight camp',exit_time+480)
+    check_effects(3)
     travel(-160,70)
     home=clocks('Village')
     assert home>exit_time+480
@@ -177,8 +197,10 @@ with sync_playwright() as pw:
     page.reload(wait_until='commit')
     wait("typeof CUR!=='undefined'&&CUR&&SC==='hommlet'&&party().length===3")
     clocks('Reload',home)
+    check_effects(3)
     assert ev(state)==[[775,10,855,n] for n in [8,8,8,7]]
     assert page.inner_text('#w-gp')=='17.75'
+    print('PASS EF1/2 exact timed and indefinite records across map, dungeon, camp and reload')
     print('Reload',ev(state))
     print('PASS 775 cp per PC, 77.5 lb each plus starting gear, no double award')
     ev("""()=>{

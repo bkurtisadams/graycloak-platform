@@ -581,7 +581,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-data.js?v=193000"></script>
 <script src="gcc-firebase-config.js?v=ed16c91d"></script>
 <script src="gcc-auth.js?v=193000"></script>
-<script src="gcc-sync.js?v=b9be81ca"></script>
+<script src="gcc-sync.js?v=ef2"></script>
 <script src="adnd-chargen.js?v=1100108"></script>
 <script src="adnd-class-data.js?v=1100108"></script>
 <script src="adnd-equipment.js?v=1100109"></script>
@@ -591,10 +591,11 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-retinue.js?v=1100106"></script>
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
-<script src="gcc-time.js?v=pt982"></script>
+<script src="gcc-time.js?v=ef2"></script>
+<script src="gcc-effects.js?v=ef2"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
-<script src="gcc-travel-save.js?v=196100"></script>
+<script src="gcc-travel-save.js?v=ef2"></script>
 <script src="adnd-where.js?v=rd2"></script>
 <script src="adnd-lifecycle.js?v=194400"></script>
 <script src="adnd-weapon-breakdown.js?v=1100201"></script>
@@ -1429,7 +1430,7 @@ async function deleteChar(c){
   if(typeof GCCSync!=='undefined'&&GCCSync.recordListDeletes)GCCSync.recordListDeletes(CHARS_KEY,[c._id]);
   const list=allChars().filter(x=>String(x._id)!==String(c._id));
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
-  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));localStorage.removeItem(whereKey(c));localStorage.removeItem('gcc-retinue-'+c._id);if(typeof ADNDWhere!=='undefined')localStorage.removeItem(ADNDWhere.key(ADNDWhere.camp(),c._id));}catch(e){}
+  try{Object.keys(SCENES).forEach(k=>{localStorage.removeItem(posKey(c,k));localStorage.removeItem(foesKey(c,k));localStorage.removeItem('gcc-met-'+k+'-'+c._id);});localStorage.removeItem(clockKey(c));GHSave.removeItem(ADNDWhere.scoped("gh-effects",c._id));localStorage.removeItem(whereKey(c));localStorage.removeItem('gcc-retinue-'+c._id);if(typeof ADNDWhere!=='undefined')localStorage.removeItem(ADNDWhere.key(ADNDWhere.camp(),c._id));}catch(e){}
   lbSel=null;renderLobby();
 }
 function openPlayerCreator(){
@@ -9510,7 +9511,7 @@ async function boot(){
 <link rel="stylesheet" href="adnd-directory.css?v=192800">
 <script src="gcc-invite.js?v=192800"></script>
 <script src="adnd-access.js?v=192800"></script>
-<script src="adnd-directory.js?v=199913"></script>
+<script src="adnd-directory.js?v=ef2"></script>
 <style>
 #local-renderer{position:absolute;inset:0;width:100%;height:100%;border:0;visibility:hidden}
 #world.local-pilot #local-renderer{visibility:visible;z-index:1}
