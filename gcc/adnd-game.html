@@ -592,7 +592,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef2"></script>
-<script src="gcc-effects.js?v=ef5"></script>
+<script src="gcc-effects.js?v=ef8"></script>
 <script src="gcc-health.js?v=ef6"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef3"></script>
@@ -607,9 +607,10 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-abilities.js?v=1100108"></script>
 <script src="adnd-session.js?v=pt981" data-host="scene"></script>
 <script src="adnd-membership.js?v=195900"></script>
-<script src="adnd-transfers.js?v=pt82"></script>
+<script src="adnd-transfers.js?v=ef8"></script>
 <script src="adnd-inventories.js?v=199917"></script>
 <script src="adnd-documents.js?v=1100107"></script>
+<script src="gcc-equipment-effects.js?v=ef8"></script>
 <script src="adnd-riding.js?v=192200"></script>
 <script src="gcc-encounter-data.js?v=1891"></script>
 <script src="osric-wilderness.js?v=pt1"></script>
@@ -622,7 +623,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-treasure-traps.js?v=ef6"></script>
 <script src="adnd-party-loot.js?v=pt997"></script>
 <script src="adnd-rescue.js?v=pt84"></script>
-<script src="adnd-economy.js?v=ef6"></script>
+<script src="adnd-economy.js?v=ef8"></script>
 <script src="adnd-dungeon-rest.js?v=ef7"></script>
 <script src="adnd-barghest.js?v=ef5"></script>
 <script src="adnd-road.js?v=ef7"></script>
@@ -1201,6 +1202,7 @@ function saveChar(c,prepare=false){
   }
   const healthAt=absMin(getClock(c));
   if(c._id)GHHealth.prepare(c,c,healthAt);
+  if(c===CUR)GHEquipmentEffects.identify(c);
   let record=c;
   if(c.inventoryVersion===1){
     for(const r of c.items)if(!r._id)r._id=newGid();
@@ -1213,6 +1215,7 @@ function saveChar(c,prepare=false){
   if(GCC.save)GCC.save(CHARS_KEY,list);else sj(CHARS_KEY,list);
   if(c._id)GHHealth.publish(c,c,String(c._id),healthAt);
   if(c===CUR&&c.items)GHLighting.publish(c,nowAbs());
+  if(c===CUR)syncGearEffects();
   if(c===CUR&&win?.querySelector('[data-cwtab=inv].on,#iw-save'))window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(c._id),source:win}}));
 }
 const posKey=(c,sc)=>ADNDDungeon.recordKey('gcc-scenepos-'+(sc||SC)+'-'+c._id,c,sc||SC);
@@ -5846,6 +5849,7 @@ function rosterHealth(publish=false,roster=companyRoster()){
     if(!h)continue;
     if(publish)GHHealth.publish(h,m,String(m.personalPC?h._id:CUR._id),n);
     else GHHealth.prepare(h,m,n);
+    if(m.ch){if(publish)syncGearEffects(m,n);else GHEquipmentEffects.identify(m.ch);}
   }
 }
 function saveRet(){
@@ -5853,7 +5857,7 @@ function saveRet(){
     if(SceneEconomy.stale(CUR))return;
     Rescue.check();holdSweep();
     rosterHealth();savePersonal();sj(retKey(CUR),RET);
-    if(!SceneEconomy.current)rosterHealth(true);
+    if(!SceneEconomy.current){rosterHealth(true);syncGearEffects();}
   }
   if(!SceneEconomy.current)henchSoon();
 }
@@ -7845,6 +7849,7 @@ async function enterWorld(id){
     const h=fxHolder(w);
     if(!h)continue;
     const before=JSON.stringify([h.fx,h.items]);
+    if(w.ch)GHEquipmentEffects.identify(h);
     if(w===ME0||w.personalPC){
       GHLighting.burn(h,nowAbs(),nowAbs(),[],[]);
       GHLighting.publish(h,nowAbs());
@@ -7853,6 +7858,7 @@ async function enterWorld(id){
     if(before!==JSON.stringify([h.fx,h.items])){if(w===ME0)saveChar(h);else saveRet()}
   }
   torchLit=!!litRow(CUR);
+  syncGearEffects();for(const m of companyRoster())syncGearEffects(m);
   if(RET&&!lj('gcc-fight-'+c._id))for(const m of companyRoster()){
     if(aHp(m)<=0&&!m.dead&&!m.carried&&!m.fallen)m.fallen=fallenLocation();
   }
@@ -8087,6 +8093,16 @@ function setMem(c,cls,lv,name,d){
 }
 
 // ── effects on people (bless, protection from evil, shield, light): fx on the character, ending at a clock time ──
+function syncGearEffects(m=null,at=nowAbs()){
+  if(!CUR?._id||!RULES||!RET||globalThis.SceneEconomy?.current)return;
+  const c=m?m.ch:CUR;
+  if(!c?.items)return;
+  const target=String(c._id||m.id),owner=String(m?.personalPC?target:CUR._id);
+  const weapon=m?hWeapon(m):curWeapon();
+  const shieldUp=!(weapon?.twoHand||c.shieldSlung||(!m&&litRow(c)));
+  const load=loadInfo(m&&!m.personalPC?holdW(String(m.id)):0,c);
+  GHEquipmentEffects.sync(c,owner,target,at,{weapon,shieldUp,magicOf,load});
+}
 function fxHolder(t){return t===ME0?CUR:t.kind==='henchman'?t.ch:t;}
 function fxOn(t,k){
   const h=fxHolder(t);
@@ -8133,8 +8149,15 @@ function effectsOf(t){
   {const r=litRow(h);if(r){const lan=isLanternRow(r),left=lan?+r.st.fuel||0:+r.st.burn||0;
       R.push({grp:'temp',id:r.st.lightFx?.id||'c:lit',name:lan?'Lantern':'Torch',does:'light '+(r.st.lightFx?.data.beam||/bull'?s?-?eye/i.test(r.name||'')?'in an 80 ft beam':lan?'30 ft':'40 ft'),src:me?firstName():aFirst(t),dur:fuelText(left)+(lan?' of oil':'')});}
   }
-  if(me){let L=null;try{L=loadInfo();}catch(e){}
-    if(L&&L.cat&&L.cat!=='normal')R.push({grp:'passive',id:'c:load',name:LOAD_WORD[L.cat]||'Loaded',does:L.cat==='overloaded'?'cannot move':'movement '+L.move+'″',src:'what you carry',dur:'—'});}
+  if(me||t.ch){
+    const targetId=fxActorId(t),owner=t.personalPC?targetId:String(CUR._id);
+    const load=GHEffects.list(owner,{targetId,type:'gear_load'})[0];
+    if(load){
+      const cat=load.data.category,move=load.modifiers[0].value;
+      R.push({grp:'passive',id:load.id,name:LOAD_WORD[cat]||'Loaded',
+        does:cat==='overloaded'?'cannot move':'movement '+move+'″',src:'what you carry',dur:'—'});
+    }
+  }
   return R;
 }
 function effectsCount(t){try{return effectsOf(t).filter(e=>e.grp==='temp'||e.grp==='passive').length;}catch(e){return 0;}}
@@ -9660,10 +9683,10 @@ async function boot(){
 </script>
 <script src="adnd-create.js?v=1102701"></script>
 <script src="adnd-quests.js?v=rd8"></script>
-<script src="adnd-charwin.js?v=ef6"></script>
+<script src="adnd-charwin.js?v=ef8"></script>
 <script src="adnd-items.js?v=ef3"></script>
 <script src="adnd-traps.js?v=ef6"></script>
-<script src="adnd-sheet-runtime.js?v=ef7"></script>
+<script src="adnd-sheet-runtime.js?v=ef8"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

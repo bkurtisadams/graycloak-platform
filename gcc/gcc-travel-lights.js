@@ -23,6 +23,8 @@ globalThis.GHTravelLights=(()=>{
     if(changes.some(r=>!saved?.some(c=>String(c._id)===r.id&&c._saved===r._saved)))
       throw Error('Light supplies could not be saved. Check storage before continuing.');
     for(const {c,spent} of updates)GHLighting.publish(c,to,spent);
+    if(globalThis.GCCSheetRuntime&&globalThis.GraycloakOSRIC3)
+      for(const {c} of updates)GCCSheetRuntime(null,null,{}).syncEquipment?.(ActorInventory.view(c),to);
     try{globalThis.GCCSidebar?.fuelUpdate?.(changes);globalThis.GHBadge?.()}
     catch(e){console.warn('Could not refresh travel gear',e)}
     if(notes.length)try{

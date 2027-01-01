@@ -90,6 +90,7 @@ globalThis.GHEffects=(()=>{
         if(!b.records.some(active)||until<=b.through&&!b.records.some(e=>active(e)&&e.expiresAt!==null&&e.expiresAt<=until))continue;
         b.through=Math.max(b.through,until);
         for(const e of b.records){
+          if(active(e)&&e.category==="equipment")globalThis.GHEquipmentEffects?.advance(e,until,owner,due);
           if(!active(e)||e.expiresAt===null||e.expiresAt>until)continue;
           Object.assign(e,{status:'expired',endedAt:e.expiresAt,endReason:'expired'});
           due.push({kind:'expired',owner,at:e.endedAt,effect:e});

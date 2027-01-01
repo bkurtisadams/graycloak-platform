@@ -184,6 +184,7 @@ window.GearTransfer=(()=>{
       src.clear();
       const what=coin?amount+' '+coin.toUpperCase():roots.map(r=>s.label(r)).join(', ');
       try{
+        for(const ctx of contexts)ctx.syncEquipment?.();
         if(typeof GCCSync!=='undefined')GCCSync.notifySync?.(key);
         host.changed(contexts,what+' → '+(h?.name||b.characterName)+(box?' · '+t.label(box):''));
       }catch(e){console.error(e);src.toast('Saved locally. Reload before moving more gear.');}

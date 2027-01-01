@@ -1,0 +1,80 @@
+// Run from gcc using node tests/ef8.cjs
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const read=f=>fs.readFileSync(__dirname+'/../'+f,'utf8');
+const db=new Map();
+function boot(){
+  const c=vm.createContext({console,crypto:require('node:crypto').webcrypto,
+    GHSave:{getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)},
+    ADNDWhere:{pc:'p',clockKey:id=>'clock:'+id,scoped:(base,id)=>base+':town:'+id,company:()=>['q']}});
+  c.window=c;
+  for(const file of ['gcc-time','gcc-effects','adnd-documents','gcc-equipment-effects'])vm.runInContext(read(file+'.js'),c);
+  return c;
+}
+let c=boot();
+const t=c.GHTime.startAbs;
+const ring=n=>({name:'Ring of Protection +'+n,magic:true,worn:true,notes:'magical'});
+const strong=ring(3),weak=ring(1),armor={name:'Chain +1',notes:'armor',magic:true,worn:true},
+ shield={name:'Shield +1',worn:true,notes:'shield'},
+ blade={name:'Sword',notes:'weapon',itemRules:{combat:{bonus:2,perAttack:true,charges:1}}};
+const pc={items:[strong,weak,armor,shield,blade],acBase:5,acShieldAdj:-1};
+c.GHTime.sync(['p'],t);
+c.GHEquipmentEffects.identify(pc);
+const opts={magicOf:()=>0,shieldUp:true,weapon:{itemId:blade._id},load:{cat:'heavy',move:9,w:900}};
+const sync=(at=t,id='p')=>c.GHEquipmentEffects.sync(pc,'p',id,at,opts);
+const all=()=>c.GHEffects.list('p',{targetId:'p'});
+const find=r=>all().find(e=>e.sourceId===r._id);
+sync();
+const first=find(strong);
+assert.equal(first.modifiers.length,1);
+assert.equal(first.modifiers[0].stat,'save');
+assert.equal(find(weak).status,'suppressed');
+assert.equal(find(shield).modifiers[0].add,-2);
+assert.equal(find(blade).modifiers[0].add,2);
+assert.equal(all().length,6);
+sync();sync(t,'hench');
+assert.equal(all().length,6);
+assert.equal(c.GHEffects.list('p').length,12);
+strong.itemRules={artifact:true,until:t+10};
+armor.worn=false;
+blade.itemRules.combat.charges=0;
+opts.shieldUp=false;
+opts.load.cat='normal';
+sync();
+for(const x of [strong,shield,blade])assert.equal(find(x).status,'suppressed');
+assert.equal(find(weak).modifiers.length,2);
+assert(!find(armor));
+assert(!all().some(e=>e.type==='gear_load'));
+c=boot();
+c.GHTime.sync(['p'],t+9);
+assert.equal(find(strong).status,'suppressed');
+c.GHTime.sync(['p'],t+10);
+assert.equal(find(strong).status,'active');
+assert.equal(find(strong).id,first.id);
+assert.equal(find(strong).modifiers.length,2);
+assert.equal(find(weak).status,'suppressed');
+assert.equal(c.GHEffects.list('p',{type:'gear_neutralized',history:true})[0].endedAt,(t+10)*10);
+strong.worn=false;sync(t+10);
+assert(!find(strong));
+strong.worn=true;sync(t+10);
+assert.notEqual(find(strong).id,first.id);
+console.log('PASS equipment identity, stacking, suppression, charges, load, reload and timed recovery');
+c.ADNDWhere.scoped=(base,id)=>base+':other:'+id;
+assert.equal(all().length,0);
+c=boot();
+assert(find(strong));
+const ability={version:1,name:'Thrower',race:'dwarf',cls:'fighter',word:'Stone Song',bonus:3,returning:true,thrownFactor:2};
+Object.assign(pc,{race:'Dwarf',characterClass:'Fighter'});
+Object.assign(blade.itemRules.combat,{charges:1,abilities:[ability]});
+blade.unid=true;
+sync(t+10);
+assert.equal(find(blade).visibility,'gm');
+assert.equal(find(blade).modifiers[0].add,2);
+Object.assign(pc,c.ADNDItemRules.commandChange(pc,blade,ability,'teach',true));
+sync(t+10);
+assert.equal(find(blade).modifiers[0].add,3);
+assert(!JSON.stringify(all()).includes('Stone Song'));
+blade.away=true;
+sync(t+10);
+assert(!find(blade));
+assert.equal(c.GHEffects.list('p',{targetId:'hench'}).length,6);
+console.log('PASS campaign separation, hidden item, command activation and removal from carrier');

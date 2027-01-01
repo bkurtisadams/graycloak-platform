@@ -79,6 +79,7 @@ window.SceneEconomy=(()=>{
     if(work.pending.has(j.clock))GHTime.saved(id);
     GHHealth.publish(CUR,CUR,String(id),nowAbs());
     rosterHealth(true);
+    syncGearEffects();
     for(const {c,done} of work.lights||[])GHLighting.publish(c,nowAbs(),done);
     for(const message of work.messages)say(...message);
     return result;

@@ -197,6 +197,7 @@ function saveChar(c) {
     return;
   }
   if(c===CUR)GHHealth.prepare(c,c,nowAbs());
+  if(c===CUR)GHEquipmentEffects.identify(c);
   let record = c;
   if (c.inventoryVersion === 1) {
     for (const r of c.items) if (!r._id) r._id = newGid();
@@ -214,6 +215,7 @@ function saveChar(c) {
   else sj(CHARS_KEY, list);
   if(c===CUR)GHHealth.publish(c,c,String(c._id),nowAbs());
   if(c===CUR&&c.items)GHLighting.publish(c,nowAbs());
+  if(c===CUR)syncGearEffects();
   if (c === CUR && win?.querySelector("[data-cwtab=inv].on,#iw-save")) window.dispatchEvent(new CustomEvent("gcc-gear-change", { detail: { id: String(c._id), source: win } }));
 }
 function inCampaign(c) {
@@ -1034,9 +1036,10 @@ function saveRet() {
     const old=allChars().find(c=>String(c._id)===String(CUR._id));
     if(old&&old._payment!==CUR._payment)return;
     holdSweep();
-    for(const m of RET.members||[])GHHealth.prepare(fxHolder(m),m,nowAbs());
+    for(const m of RET.members||[]){GHHealth.prepare(fxHolder(m),m,nowAbs());if(m.ch)GHEquipmentEffects.identify(m.ch);}
     sj(retKey(CUR), RET);
-    for(const m of RET.members||[])GHHealth.publish(fxHolder(m),m,String(CUR._id),nowAbs());
+    for(const m of RET.members||[]){GHHealth.publish(fxHolder(m),m,String(CUR._id),nowAbs());syncGearEffects(m);}
+    syncGearEffects();
   }
   henchSoon();
 }
@@ -2470,6 +2473,16 @@ function setMem(c, cls, lv, name, d2) {
   if (!e.cls) e.cls = cls;
   if (!BOOK_CLS.has(cls) && e.qty === 0) c.spells = c.spells.filter((x) => x !== e);
 }
+function syncGearEffects(m=null,at=nowAbs()){
+  if(!CUR?._id||!RULES||!RET||globalThis.SceneEconomy?.current)return;
+  const c=m?m.ch:CUR;
+  if(!c?.items)return;
+  const target=String(c._id||m.id),owner=String(m?.personalPC?target:CUR._id);
+  const weapon=m?hWeapon(m):curWeapon();
+  const shieldUp=!(weapon?.twoHand||c.shieldSlung||(!m&&litRow(c)));
+  const load=loadInfo(m&&!m.personalPC?holdW(String(m.id)):0,c);
+  GHEquipmentEffects.sync(c,owner,target,at,{weapon,shieldUp,magicOf,load});
+}
 function fxHolder(t) {
   return t === ME0 ? CUR : t.kind === "henchman" ? t.ch : t;
 }
@@ -2537,13 +2550,14 @@ function effectsOf(t) {
       R.push({ grp: "temp", id: r.st.lightFx?.id || "c:lit", name: lan ? "Lantern" : "Torch", does: "light " + (r.st.lightFx?.data.beam || /bull'?s?-?eye/i.test(r.name || "") ? "in an 80 ft beam" : lan ? "30 ft" : "40 ft"), src: me ? firstName() : aFirst(t), dur: fuelText(left2) + (lan ? " of oil" : "") });
     }
   }
-  if (me) {
-    let L = null;
-    try {
-      L = loadInfo();
-    } catch (e) {
+  if(me||t.ch){
+    const targetId=fxActorId(t),owner=t.personalPC?targetId:String(CUR._id);
+    const load=GHEffects.list(owner,{targetId,type:'gear_load'})[0];
+    if(load){
+      const cat=load.data.category,move=load.modifiers[0].value;
+      R.push({grp:'passive',id:load.id,name:LOAD_WORD[cat]||'Loaded',
+        does:cat==='overloaded'?'cannot move':'movement '+move+'″',src:'what you carry',dur:'—'});
     }
-    if (L && L.cat && L.cat !== "normal") R.push({ grp: "passive", id: "c:load", name: LOAD_WORD[L.cat] || "Loaded", does: L.cat === "overloaded" ? "cannot move" : "movement " + L.move + "\u2033", src: "what you carry", dur: "\u2014" });
   }
   return R;
 }
@@ -4756,6 +4770,7 @@ function saveHenchChange(H,changes,tab){
   try{
     ActorInventory.saveSheet({pc:CUR,member:H.m,ret:RET,key:retKey(CUR),snapshot:H.snapshot,changes,newId:newGid});
   }catch(e){toast(e.message);return false;}
+  syncGearEffects(H.m);
   henchSoon();hud();draw();
   window.dispatchEvent(new CustomEvent('gcc-hench-change',{detail:{id:String(CUR._id),source:win}}));
   charWin(tab);return true;
@@ -4770,6 +4785,7 @@ function commitPCGear(draft,snapshot){
     ActorInventory.saveSheet({pc:CUR,ret:RET,key:CHARS_KEY,snapshot,changes:draft,newId:newGid,
       write:(key,list)=>GCC.save?GCC.save(key,list):sj(key,list)});
   }catch(e){toast(e.message);return false;}
+  syncGearEffects();
   window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(CUR._id),source:win}}));
   return true;
 }
@@ -5090,7 +5106,7 @@ function transferContext() {
   const c = CUR;
   return {
     c,
-    ret: RET,
+    syncEquipment:()=>{syncGearEffects();for(const m of RET.members||[])syncGearEffects(m);},ret: RET,
     holders: holderList().map((h) => ({ ...h, reason: holderHere(h) })),
     label: gShown,
     container: isCont,
@@ -6070,6 +6086,12 @@ var api = {
     RULES = window.GraycloakOSRIC3 || RULES;
     return transferContext();
   },
+  syncEquipment(c,at) {
+    CUR=c;
+    RET={members:[],mounts:[],...lj(retKey(c))};
+    RULES=window.GraycloakOSRIC3 || RULES;
+    syncGearEffects(null,at);
+  },
   measure(c, travel = false) {
     CUR = c;
     RET = { members: [], mounts: [], ...lj(retKey(c)) };
@@ -6111,10 +6133,12 @@ var api = {
     }
     GEAR.who = member || "";
     RULES = window.GraycloakOSRIC3 || RULES;
+    syncGearEffects();for(const m of RET.members||[])syncGearEffects(m);
     const needsRules = !RULES;
     Promise.all([import("./engine/src/spells.js"), import("./vendor/osric3-rules/browser-global.js")]).then(([m]) => {
       SPB = m.BattlesystemSpells;
       RULES = window.GraycloakOSRIC3;
+      if(needsRules){syncGearEffects();for(const m of RET.members||[])syncGearEffects(m);}
       if (win.isConnected && win.querySelector("[data-cwtab]") && (CW_TAB === "spells" || needsRules && ["sheet", "level"].includes(CW_TAB))) charWin(CW_TAB);
     }).catch(() => toast("Spell lists could not load."));
     if (pile && LOOT.some((x) => !isEmptyLoot(x))) lootWin(LOOT.find((x) => !isEmptyLoot(x)));

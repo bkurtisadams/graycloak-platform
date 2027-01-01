@@ -1592,6 +1592,7 @@ function saveHenchChange(H,changes,tab){
   try{
     ActorInventory.saveSheet({pc:CUR,member:H.m,ret:RET,key:retKey(CUR),snapshot:H.snapshot,changes,newId:newGid});
   }catch(e){toast(e.message);return false;}
+  syncGearEffects(H.m);
   henchSoon();hud();draw();
   window.dispatchEvent(new CustomEvent('gcc-hench-change',{detail:{id:String(CUR._id),source:win}}));
   charWin(tab);return true;
@@ -1606,6 +1607,7 @@ function commitPCGear(draft,snapshot){
     ActorInventory.saveSheet({pc:CUR,ret:RET,key:CHARS_KEY,snapshot,changes:draft,newId:newGid,
       write:(key,list)=>GCC.save?GCC.save(key,list):sj(key,list)});
   }catch(e){toast(e.message);return false;}
+  syncGearEffects();
   window.dispatchEvent(new CustomEvent('gcc-gear-change',{detail:{id:String(CUR._id),source:win}}));
   return true;
 }
@@ -1912,7 +1914,7 @@ function gearLeaveMany(rows){
 }
 function transferContext(){
   const c=CUR;
-  return {c,ret:RET,holders:holderList().map(h=>({...h,reason:holderHere(h)})),
+  return {c,syncEquipment:()=>{syncGearEffects();for(const m of RET.members||[])syncGearEffects(m);},ret:RET,holders:holderList().map(h=>({...h,reason:holderHere(h)})),
     label:gShown,container:isCont,capacity:capOf,magic:isMagicCont,def:cDef,weight:fullW,coins:bagCount,newId:newGid,
     owner:(pc,r)=>{const a=awayOf(pc,r);return !a?'':a.hold==null?null:String(a.hold);},
     blocked:r=>{const x=rowById(c,r._id);return !x||x._nocarry||isWorn(c,x)||gState(c,x)[0]==='e';},
