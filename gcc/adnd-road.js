@@ -342,7 +342,7 @@
     const img = paint(map, P, r);
     ADNDMonsters.register('road-foe', M);
     SCENES.road = { name: P.place || 'The road', file: null, encounters: '(road)', start: map.start, lobbyPx: 8 };
-    RAW.road = { cols: COLS, rows: ROWS, ftPerSquare: 5, walls: map.walls, doors: [], lights: [], image: img, rooms: null, roofs: null };
+    RAW.road = { roadIdentity:{encounterId:P.encounterId,stagedAt:P.stagedAt}, cols: COLS, rows: ROWS, ftPerSquare: 5, walls: map.walls, doors: [], lights: [], image: img, rooms: null, roofs: null };
     RAW.road.generatedEncounters = { scene: 'road', groups: [{ id: 'road', name: cap(plural(M.name, 2)), level: null, aggro: -1, leash: 200, outdoors: true, lair: !!P.lair,
       hoard: P.lair ? { x: P.lairAt[0], y: P.lairAt[1], name: 'Their camp', found: 'You search the camp the ' + plural(M.name, 2) + ' kept, and find where they hid their treasure.' } : null,
       intro: 'The ' + plural(M.name, P.number) + ' come at you!', members: grpPos.pos.map(([x, y]) => ({ type: 'road-foe', x, y })) }] };

@@ -598,6 +598,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-lighting.js?v=ef3"></script>
 <script src="gcc-character-spells.js?v=ef5"></script>
 <script src="gcc-monster-effects.js?v=ef5"></script>
+<script src="gcc-area-effects.js?v=ef9"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
 <script src="gcc-travel-save.js?v=ef2"></script>
@@ -617,7 +618,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
 <script src="gcc-march.js?v=ef7"></script>
-<script src="adnd-combat-save.js?v=ef5"></script>
+<script src="adnd-combat-save.js?v=ef9"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=ef6"></script>
@@ -626,7 +627,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-economy.js?v=ef8"></script>
 <script src="adnd-dungeon-rest.js?v=ef7"></script>
 <script src="adnd-barghest.js?v=ef5"></script>
-<script src="adnd-road.js?v=ef7"></script>
+<script src="adnd-road.js?v=ef9"></script>
 <script src="vendor/gc-map-tools/foundry-shim.js?v=11be61bd"></script>
 <script src="vendor/gc-map-tools/dungeon-data.js?v=8ef73238"></script>
 <script src="osric-dungeon-data.js?v=28603f16"></script>
@@ -1497,7 +1498,7 @@ function pip(x,y,poly){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i
 // Scenes. S is always the level being shown: cols, rows, ftPerSquare, walls, doors, lights, image.
 // Hommlet's file is a single level; the moathouse file holds several levels joined by stairs.
 const RAW={},IMGS={};let UNDER=null,found={};
-const doorKey=()=>SC==='hommlet'?'gcc-doors-hommlet':ADNDDungeon.recordKey('gcc-doors-'+SC+'-'+LV+'-'+CUR._id);
+const doorKey=()=>SC==='road'&&S?.roadIdentity?ADNDWhere.scoped('gcc-doors-'+areaClock().place,CUR._id):SC==='hommlet'?'gcc-doors-hommlet':ADNDDungeon.recordKey('gcc-doors-'+SC+'-'+LV+'-'+CUR._id);
 const foundKey=()=>ADNDDungeon.recordKey('gcc-found-'+SC+'-'+CUR._id);
 async function loadScene(sc,lv,beforeSwitch){
   if(sc==='dungeon' && ADNDDungeon.on?.site && CampaignDungeons.active?.cfg!==ADNDDungeon.on){
@@ -1547,6 +1548,13 @@ async function loadScene(sc,lv,beforeSwitch){
   G=FT/(S.ftPerSquare||5);NC=Math.ceil(S.cols/G-1e-9);NR=Math.ceil(S.rows/G-1e-9);
   doorState={};S.doors.forEach(d=>{doorState[d.id]=d.kind==='window'?true:d.closed;});
   Object.assign(doorState,lj(doorKey())||{});
+  // The old fixed-map door document can be shared by several campaigns.
+  // Select only this campaign's GM lighting, leaving door flags untouched.
+  if(doorState['@lightingByCampaign']){
+    for(const k of Object.keys(doorState))if(lightingField(k))delete doorState[k];
+    Object.assign(doorState,doorState['@lightingByCampaign'][lightingScope()]||{});
+  }
+  sceneEnvironment();
   found=lj(foundKey())||{};
   IMG=image;ROOFS=roofs;UNDER=under;
   mapCap();
@@ -3279,7 +3287,24 @@ function sceneFlame(L,i){
   if(typeof L.fire==='boolean')return L.fire;
   return ['hearth','torch','fire','magical-fire','wall-of-fire'].includes(L.kind);
 }
-function saveLighting(next){
+function areaClock(){
+  return {...foeClock(),place:GHAreaEffects.location(SC,LV,window.ADNDDungeon?.on,S?.roadIdentity||window.ROAD?.P)};
+}
+function sceneEnvironment(actor){
+  if(!CUR?._id||!S)return;
+  const lights=(S.lights||[]).map((l,i)=>{
+    const key=flameKey(l,i),fire=sceneFlame(l,i);
+    return {key,x:l.x,y:l.y,r:l.r,fire,out:fire&&!!doorState[key]};
+  });
+  GHAreaEffects.environment(areaClock(),lights,doorState['@temperatureF'],actor);
+}
+function lightingField(k){return k==='@temperatureF'||k.startsWith('@fire:');}
+function lightingScope(){return JSON.stringify([ADNDWhere.camp(),SC,LV]);}
+function saveLighting(next,actor='gm'){
+  if(SC!=='dungeon'&&SC!=='road'){
+    const values=Object.fromEntries(Object.entries(next).filter(([k])=>lightingField(k)));
+    next['@lightingByCampaign']={...next['@lightingByCampaign'],[lightingScope()]:values};
+  }
   const key=doorKey();
   sj(key,next);
   const stored=lj(key);
@@ -3288,6 +3313,7 @@ function saveLighting(next){
     return false;
   }
   doorState=next;lightVis=[];visCache=null;allyVis.clear();
+  sceneEnvironment(actor);
   return true;
 }
 function lightingTools(){
@@ -3366,7 +3392,7 @@ function frostAttempt(w){
     if(keys.length){
       const next={...doorState};
       for(const key of keys)next[key]=true;
-      if(!saveLighting(next))return false;
+      if(!saveLighting(next,fxActorId(w)))return false;
     }
     if(carried)lightOut(false);
     visCache=null;
@@ -3629,6 +3655,7 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
     allies:party().filter(a=>!a.dead&&!a.carried&&!a.fallen&&(!a.stay||stayHere(a))&&fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
   foes.forEach(f=>GHMonsterEffects.restore(f,foeClock(),true));
+  GHAreaEffects.restore(CB,areaClock(),FOES);
   const intro=resume?'The fight is still on.':patrol?(g.wandering?'Wandering monsters approach. ':'A patrol approaches. ')+g.name+'.':again?'The rest of the '+g.name.toLowerCase()+' come at you.':(g.intro||'Foes!');
   say('log','<div class="nar">'+ESC(intro)+'</div>');nar(intro);
   for(const M of new Map(CB.foes.map(f=>[f.M.name,f.M])).values()){
@@ -5551,6 +5578,7 @@ function restDays(n,slept=()=>true){
 }
 
 function endCombat(){if(!CB)return;
+  GHAreaEffects.publish(CB,areaClock(),'expired');
   const heardBattle=SC==='dungeon'&&CB.round>0?new Set(CB.foes.map(f=>f.gid)):null;
   (CB.doses||[]).splice(0).forEach(settleDose);CombatSave.clear();try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
   if(window.ADNDQuests)ADNDQuests.tick();
@@ -8143,7 +8171,7 @@ function fxLeft(m){m=Math.max(1,Math.ceil(m));return CB?m+' round'+(m===1?'':'s'
 function effectsOf(t){
   const h=fxHolder(t),n=nowAbs(),me=t===ME0,R=[];if(!h)return R;
   (h.fx||[]).filter(e=>GHCharacterSpells.live(e,n)).forEach(e=>{const left=GHCharacterSpells.remaining(e,n),D=FX_DEF[e.k]||[cap(String(e.k)),''];R.push({grp:e.off?'off':'temp',id:'fx:'+e.k,k:e.k,name:D[0],does:typeof D[1]==='function'?D[1](e):D[1],src:e.src||'—',dur:e.open?'until broken':fxLeft(left),mins:left??1,instanceId:e.spellFx?.id||e.lightFx?.id,rec:true,on:!e.off});});
-  {const z=prayerAt(t);if(z)R.push({grp:'temp',id:'c:prayer',name:'Prayer',does:'+1 to hit, damage and saves while in the area',src:z.src||'prayer',dur:fxLeft(z.to-CB.round+1)});}
+  {const z=prayerAt(t);if(z)R.push({grp:'temp',id:z.areaFx?.id||'c:prayer',name:'Prayer',does:'+1 to hit, damage and saves while in the area',src:z.src||'prayer',dur:fxLeft(z.to-CB.round+1)});}
   R.push(...GHHealth.rows(h,me?h:t,n));
   R.push(...GHRestEffects.rows(String(me||!t.personalPC?CUR._id:h._id),me?String(CUR._id):String(t.id)));
   {const r=litRow(h);if(r){const lan=isLanternRow(r),left=lan?+r.st.fuel||0:+r.st.burn||0;
@@ -8257,10 +8285,12 @@ function slowOff(f){const s=fRec(f,'slowed');if(!s||!CB||CB.round>s.to)return fa
 function zoneResisted(z,f){
   if(f.M?.golemMagic)return true;
   if(!f.M?.magicResistance)return false;
-  const key=f.gid+'#'+f.i;
-  return (z.resistance??={})[key]??=Barghest.resists(f,z.lvl);
+  const key=GHMonsterEffects.id(f),legacy=f.gid+'#'+f.i;
+  const rolls=z.resistance??={};
+  if(Object.hasOwn(rolls,legacy)){rolls[key]=rolls[legacy];delete rolls[legacy];}
+  return rolls[key]??=Barghest.resists(f,z.lvl);
 }
-function prayerAt(o){if(!CB||!CB.zones||!o)return null;const p=o===ME0?ME():o;if(p.x==null)return null;return CB.zones.find(z=>z.k==='prayer'&&CB.round<=z.to&&Math.hypot(p.x-z.x,p.y-z.y)<=z.r+.01&&!inHole(z,p)&&!zoneResisted(z,o))||null;}
+function prayerAt(o){if(!CB||!CB.zones||!o)return null;const p=o===ME0?ME():o;if(p.x==null)return null;return CB.zones.find(z=>z.k==='prayer'&&GHAreaEffects.live(z,foeClock())&&Math.hypot(p.x-z.x,p.y-z.y)<=z.r+.01&&!inHole(z,p)&&!zoneResisted(z,o))||null;}
 function prayMod(o){return prayerAt(o)?(o.gid!=null?-1:1):0;}
 // strength (PG p. 213): +1d6, +1 more for fighters, paladins and rangers. Only fighters, paladins and rangers go past 18, and
 // then as 18/00 (Table 1.1.2a's 19); anyone else stops at 18. The raised score is a whole number.
@@ -8298,9 +8328,10 @@ function dispelMagic(w,I,c){
   (CB.zones||[]).filter(z=>CB.round<=z.to).forEach(z=>{const nm=z.k==='stink'?'stinking cloud':z.k,
     whole=A.sph!=null?Math.hypot(z.x-A.x,z.y-A.y)+z.r<=A.sph+.01:Math.abs(z.x-A.x)+z.r<=A.half+.01&&Math.abs(z.y-A.y)+z.r<=A.half+.01,
     touch=A.sph!=null?Math.hypot(z.x-A.x,z.y-A.y)<z.r+A.sph:Math.abs(z.x-A.x)<z.r+A.half&&Math.abs(z.y-A.y)<z.r+A.half;
-    if(!touch)return;if(whole){if(roll('the '+nm,z.src,z.lvl))z.to=CB.round-1;return;}
-    if(roll('the part of the '+nm+' inside the area',z.src,z.lvl))(z.holes=z.holes||[]).push(A);});
+    if(!touch)return;if(whole){if(roll('the '+nm,z.src,z.lvl,z.casterId))z.to=CB.round-1;return;}
+    if(roll('the part of the '+nm+' inside the area',z.src,z.lvl,z.casterId))(z.holes=z.holes||[]).push(A);});
   CB.zones=(CB.zones||[]).filter(z=>CB.round<=z.to);
+  GHAreaEffects.publish(CB,areaClock(),'dispelled');
   line(out.length?out.map(x=>ESC(x)).join('; ')+'.':'Nothing magical there to dispel.');visCache=null;
 }
 const segList=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:String(a[0]);
@@ -8341,8 +8372,8 @@ function holdable(f){return !!(f&&f.M&&f.M.person&&!f.M.undead&&f.M.size!=='L');
 // stinking cloud (PG p. 213): every foe in the cloud that is not already retching saves; a failure is 1d4+1 rounds unable to act,
 // a success spends the round getting clear of the vapours.
 function cloudRound(z,first){
-  if(!CB||z.k!=='stink'||CB.round>z.to)return;
-  CB.foes.forEach(f=>{if(!fighting(f)||helpless(f)||stuck(f)||(z.clear&&z.clear.has(f))||Math.hypot(f.x-z.x,f.y-z.y)>z.r||inHole(z,f))return;
+  if(!CB||z.k!=='stink'||!GHAreaEffects.live(z,foeClock()))return;
+  CB.foes.forEach(f=>{if(!fighting(f)||helpless(f)||stuck(f)||(z.clear?.has(f)||z.cleared?.includes(f.effectTargetId))||Math.hypot(f.x-z.x,f.y-z.y)>z.r||inHole(z,f))return;
     if(f.M.undead||f.M.golemMagic||zoneResisted(z,f))return;
     const late=late1(f),nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>',src=z.src||'stinking cloud';
     if(foeSave(f,0,'the vapours')){z.clear=z.clear||new Set();z.clear.add(f);fAdd(f,'choking',{to:CB.round+late,hit:0,src,casterId:z.casterId||null,lvl:z.lvl??null});line(nm+' staggers clear of the cloud — it can do nothing else this round.');}
@@ -8611,7 +8642,7 @@ function resolveSpell(P){
   if(k==='resist fire'){addFx(t,'rfire',I.dur,fxSrc(w),{casterId:fxActorId(w),lvl:I.L});line('<b>Resist fire</b> on '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' for '+I.dur+' rounds: +3 on saves against fire, fire damage halved.');return;}
   if(k==='stinking cloud'){
     const z={k:'stink',x:t.x,y:t.y,r:sq5(4.05),to:CB.round+L-1,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L};CB.zones=CB.zones||[];CB.zones.push(z);
-    line('A <b>stinking cloud</b> billows out, 20 ft in radius, for '+L+' round'+(L===1?'':'s')+'.');cloudRound(z,true);return;}
+    line('A <b>stinking cloud</b> billows out, 20 ft in radius, for '+L+' round'+(L===1?'':'s')+'.');cloudRound(z,true);GHAreaEffects.publish(CB,areaClock());return;}
   if(k==='burning hands'){const dx=t.x-w.x,dy=t.y-w.y,ang=Math.atan2(dy,dx);
     const hit=CB.foes.filter(f=>fighting(f)&&gap(w,f)<=1&&(f===t||Math.abs(((Math.atan2(f.y-w.y,f.x-w.x)-ang+Math.PI*3)%(Math.PI*2))-Math.PI)<=Math.PI/3));
     if(!hit.length){line('The flames lick at empty air.');return;}const webbed=hit.some(f=>fRec(f,'webbed'));hit.filter(f=>!resisted(f)&&!Barghest.fire(f)).forEach(f=>dmgFoe(f,L,wTag(w)+'’s burning hands'));if(webbed)burnWeb();hit.forEach(f=>moraleCheck(f.gid));return;}
@@ -8641,7 +8672,8 @@ function resolveSpell(P){
     if(!T.length){line('<b>Faerie fire</b> finds no foe it can outline'+(fighting(t)&&t.M.size==='L'?' — the '+ESC(t.name.toLowerCase())+' is too large.':'.'));return;}
     const dur=4*L;T.filter(f=>!resisted(f)).forEach(f=>fAdd(f,'lit',{to:CB.round+dur,casterId:fxActorId(w),src:spSrc(w,I),lvl:L}));line('<b>Faerie fire</b> outlines '+T.map(f=>'the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>').join(', ')+' in pale flame for '+dur+' rounds — +2 to hit '+(T.length>1?'them':'it')+'.');return;}
   if(k==='dispel magic'){dispelMagic(w,I,t);return;}
-  if(k==='prayer'){const p=w===ME0?ME():w,z={k:'prayer',x:p.x,y:p.y,r:sq5(12),to:CB.round+L-1,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L};CB.zones=(CB.zones||[]).filter(o=>!(o.k==='prayer'&&o.src===z.src));CB.zones.push(z);
+  if(k==='prayer'){const p=w===ME0?ME():w,z={k:'prayer',x:p.x,y:p.y,r:sq5(12),to:CB.round+L-1,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L};CB.zones=(CB.zones||[]).filter(o=>!(o.k==='prayer'&&(o.casterId?o.casterId===z.casterId:o.src===z.src)));CB.zones.push(z);
+    GHAreaEffects.publish(CB,areaClock(),'recast');
     line('<b>Prayer</b> from '+wTag(w)+' for '+L+' round'+(L>1?'s':'')+': your side within 60 ft of this spot is +1 to hit, damage and saves; foes there are −1.');return;}
   if(k==='haste'){const P=o=>o===ME0?ME():o,c=P(t),half=sq5(4)+.01,inA=o=>{const p=P(o);return Math.abs(p.x-c.x)<=half&&Math.abs(p.y-c.y)<=half;};
     const S=[ME0].concat(CB.allies).filter(o=>(o===ME0?curHp()>0&&!CB.pcOut:allyUp(o))&&inA(o)).sort((a,b)=>dist(P(w),P(a))-dist(P(w),P(b))).slice(0,L);

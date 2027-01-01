@@ -68,11 +68,12 @@ const CombatSave=(()=>{
     if(!CB||!CUR||!ENC||isDead(CUR))return;
     if(step==='input'&&!['declare','pc','hench'].includes(CB.phase))return;
     try{
+      GHAreaEffects.publish(CB,areaClock());
       const allies=CB.allies.map(a=>[a,Object.fromEntries(Object.entries(a).filter(([k])=>
         fields.has(k))),a.ch?.hpCurrent]);
       const graph=encode({battle:CB,foes:FOES,allies,x:tok.x,y:tok.y,step,list});
       GHSave.setItem(key(),JSON.stringify({v:1,id:CUR._id,camp:ADNDWhere.camp(),sc:SC,
-        lv:LV||null,site:site(),shared:site()?roster():undefined,road:road(),graph}));
+        lv:LV||null,place:areaClock().place,site:site(),shared:site()?roster():undefined,road:road(),graph}));
       warned=false;
     }catch(e){
       if(!warned){console.warn('Combat checkpoint',e);toast('Combat progress could not be saved. Keep this page open.');warned=true}
@@ -101,7 +102,7 @@ const CombatSave=(()=>{
       const data=JSON.parse(raw);
       if(data.v!==1||data.id!==CUR._id||data.camp!==ADNDWhere.camp()||data.sc!==SC||
         data.lv!==(LV||null)||JSON.stringify(data.road)!==JSON.stringify(road())||isDead(CUR))return false;
-      if((data.site||null)!==(site()||null) ||
+      if((data.place&&data.place!==areaClock().place)||(data.site||null)!==(site()||null) ||
           (site() && JSON.stringify(data.shared)!==JSON.stringify(roster()))){
         clear();return false;
       }
@@ -130,6 +131,7 @@ const CombatSave=(()=>{
     if(SC==='road'&&window.ROAD&&b.group)b.group.aggro=999;
     FOES=s.foes;tok.x=s.x;tok.y=s.y;visCache=null;LOOKID=null;
     b.foes.forEach(f=>GHMonsterEffects.restore(f,foeClock()));
+    GHAreaEffects.restore(b,areaClock(),FOES);
     b.aim=null;b.uiAlly=null;b.foeNow=null;
     const surprise=b.inSurprise,i=b.oi,st=b.order?.[i];
     const next=()=>runOrder(i+1);

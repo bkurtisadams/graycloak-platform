@@ -140,11 +140,16 @@ with sync_playwright() as pw:
     page.keyboard.press('5')
     assert ev("!torchLit&&!GHEffects.list('b',{type:'torch_light'}).length&&spellLights().length===1")
     page.keyboard.press('5')
-    ids=ev("GHEffects.list('b').map(e=>e.id)")
+    # Fixed scene lights now have IDs of their own. Check both sets on reload.
+    lights=ev("GHEffects.list('b').filter(e=>['torch_light','spell_light'].includes(e.type))")
+    assert sorted(e['type'] for e in lights)==['spell_light','torch_light']
+    ids=[e['id'] for e in lights]
+    all_ids=ev("GHEffects.list('b').map(e=>e.id)")
+    assert ev("GHEffects.list('b',{type:'scene_light'}).length>0")
     assert len(ids)==2 and first['id'] not in ids
     page.reload(wait_until='commit')
     wait("typeof CUR!=='undefined'&&SC==='dungeon'&&!!S&&!!CampaignDungeons.active&&party().length===3")
-    assert ev("GHEffects.list('b').map(e=>e.id)")==ids
+    assert ev("GHEffects.list('b').map(e=>e.id)")==all_ids
     assert ev("litRow(CUR).st.burn===43&&spellLights().length===1")
     ev("()=>{fxToggle(ME0,'light');if(spellLights().length)throw Error('suppression');fxToggle(ME0,'light')}")
     assert ev("fxOn(party()[0],'rfire').spellFx.id")==ward['id']
