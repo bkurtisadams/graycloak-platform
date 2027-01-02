@@ -11,6 +11,7 @@ const CombatSave=(()=>{
   const fields=new Set(('x y hp ko dead out routing deserting downAt bound carried fallen '+
     'lastCharge fleeing guard aim parry prone fx effects target did facing attackRound macStruck '+
     'heroicDone heroicRound struckRound recoverUntil restStreak sur surprise noAtk moved retreat morale').split(' '));
+  const medical=new Set(['hp','ko','dead','bound','recoverUntil','restStreak']);
   function anchors(){
     const names=new Map(),objects=new Map();
     function add(k,o){if(o&&typeof o==='object'){names.set(o,k);objects.set(k,o)}}
@@ -70,7 +71,7 @@ const CombatSave=(()=>{
     try{
       GHAreaEffects.publish(CB,areaClock());
       const allies=CB.allies.map(a=>[a,Object.fromEntries(Object.entries(a).filter(([k])=>
-        fields.has(k))),a.ch?.hpCurrent]);
+        fields.has(k))),a.ch?.hpCurrent,GHHealth.stamp(fxHolder(a))]);
       const graph=encode({battle:CB,foes:FOES,allies,x:tok.x,y:tok.y,step,list});
       GHSave.setItem(key(),JSON.stringify({v:1,id:CUR._id,camp:ADNDWhere.camp(),sc:SC,
         lv:LV||null,place:areaClock().place,site:site(),shared:site()?roster():undefined,road:road(),graph}));
@@ -117,11 +118,15 @@ const CombatSave=(()=>{
         throw Error('Invalid initiative index');
       if(!s.allies.every(([a])=>party().includes(a)))throw Error('Company changed');
       routes(b);
-      for(const [a,state,hp] of s.allies){
+      for(const [a,state,hp,stamp] of s.allies){
         // Pre-D12.5.1 checkpoints kept the target on the retainer.
         if(b.foes.includes(state.lastStruck))(b.lastStruck??=new Map()).set(a,state.lastStruck);
-        for(const [k,v] of Object.entries(state))if(fields.has(k))a[k]=v;
-        if(a.ch&&hp!=null)a.ch.hpCurrent=hp;
+        // A later binding or blood loss may have saved before the next
+        // initiative checkpoint. Never roll the wound back with the turn.
+        const changed=stamp!=null?stamp!==GHHealth.stamp(fxHolder(a)):a.bound&&!state.bound;
+        for(const [k,v] of Object.entries(state))
+          if(fields.has(k)&&!(changed&&medical.has(k)))a[k]=v;
+        if(!changed&&a.ch&&hp!=null)a.ch.hpCurrent=hp;
       }
     }catch(e){
       console.warn('Cannot restore combat checkpoint',e);clear();

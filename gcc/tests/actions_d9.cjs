@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const ctx = vm.createContext({structuredClone,crypto:require('node:crypto').webcrypto});
 ctx.window = ctx;
-for (const name of ['gcc-effects.js','gcc-party-effects.js','gcc-lighting.js','gcc-area-effects.js','gcc-shared-lighting.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
+for (const name of ['gcc-effects.js','gcc-health.js','gcc-party-effects.js','gcc-lighting.js','gcc-area-effects.js','gcc-shared-lighting.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
 // Inspect private functions in this test context only.
 vm.runInContext(read('adnd-shared-dungeon.js').replace('root.SharedDungeon={',
   'root.SharedDungeon={create,act,declarations,readKit,supplies,applyDoses,drinkReceipt,utilityAction,options9,thrownEnd,spentShot,seekSegment,available,barriers,'),ctx);
@@ -72,6 +72,8 @@ function setup(){
  assert.throws(()=>use('light','toggle'),/Declare/);
  use('bind','B');
  assert.ok(b.bound&&!b.hp&&!b.bleed);
+ assert.equal(b.wounds.find(e=>e.type==='health_bound').sourceId,a.id);
+ assert(!b.wounds.some(e=>e.type==='health_bleed'));
 }
 {
  const {s,a,b,use,go}=setup();
@@ -105,6 +107,10 @@ function setup(){
  b.hp=0;b.arms=[];b.bleed=9;s.battle={round:1,group:'bandits'};
  declarations(s,map);
  assert.equal(b.bleed,10);
+ ctx.GHHealth.sharedRoster(s,s.rounds);
+ assert.equal(b.wounds.length,1);
+ assert.equal(b.wounds[0].type,'health_out');
+ assert.equal(b.wounds[0].data.rounds,10);
  assert.throws(()=>go('plan',{choice:'bind'}),/unavailable/);
 }
 {

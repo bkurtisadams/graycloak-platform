@@ -326,7 +326,7 @@ const TreasureTraps=(()=>{
         if(!ok){closeWin();return;}
         if(victim&&aHp(victim)<=0){
           victim.dead=aHp(victim)<=-10;
-          victim.fallen=fallenLocation();victim.bound=false;victim.recoverUntil=null;
+          victim.fallen=fallenLocation();GHHealth.fall(victim,{resetRecovery:true});
           saveRet();savePos();
         }
         logl(ESC(pending.name)+' · trap damage '+harm+' HP');

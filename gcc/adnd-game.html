@@ -597,11 +597,11 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-party-effects.js?v=ef16"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
 <script src="gcc-effects-panel.js?v=ef16"></script>
-<script src="gcc-health.js?v=ef15"></script>
+<script src="gcc-health.js?v=ef17"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef15"></script>
 <script src="gcc-character-spells.js?v=ef15"></script>
-<script src="gcc-eligibility.js?v=ef12"></script>
+<script src="gcc-eligibility.js?v=ef17"></script>
 <script src="gcc-monster-effects.js?v=ef16"></script>
 <script src="gcc-area-effects.js?v=ef15"></script>
 <script src="adnd-chat.js?v=pt995"></script>
@@ -624,12 +624,12 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
 <script src="gcc-march.js?v=ef7"></script>
 <script src="adnd-battle-effects.js?v=ef16"></script>
-<script src="adnd-combat-save.js?v=ef16"></script>
+<script src="adnd-combat-save.js?v=ef17"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
-<script src="adnd-treasure-traps.js?v=ef12"></script>
+<script src="adnd-treasure-traps.js?v=ef17"></script>
 <script src="adnd-party-loot.js?v=ef12"></script>
-<script src="adnd-rescue.js?v=ef12"></script>
+<script src="adnd-rescue.js?v=ef17"></script>
 <script src="adnd-economy.js?v=ef8"></script>
 <script src="adnd-dungeon-rest.js?v=ef12"></script>
 <script src="adnd-barghest.js?v=ef5"></script>
@@ -654,7 +654,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
 <script src="adnd-moathouse.js?v=1103600"></script>
 <script src="gcc-shared-lighting.js?v=ef14"></script>
-<script src="adnd-shared-dungeon.js?v=ef16"></script>
+<script src="adnd-shared-dungeon.js?v=ef17"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-personal-party.js"></script>
@@ -3252,7 +3252,7 @@ function drawFoes(z){
 }
 // ── the character's numbers ──
 function curHp(){return (CUR.hpCurrent!==''&&CUR.hpCurrent!=null)?+CUR.hpCurrent:+(CUR.hpMax||0);}
-function setHp(v){if(CB&&v<=0&&curHp()>0&&!invuln())CB.pcDownAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}if(CB&&v<curHp())disruptCast(ME0);if(CB&&CB.pcOut&&v<curHp())v=Math.min(v,-10);if(CB&&curHp()!==v)CombatFeedback.solo(ME0,curHp()-v);if(v<=0&&curHp()>0)CUR.bound=false;CUR.hpCurrent=v;saveChar(CUR);hud();}
+function setHp(v){if(CB&&v<=0&&curHp()>0&&!invuln())CB.pcDownAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(invuln()&&v<curHp()){sys('GM: invulnerable — no harm done.');hud();return;}if(CB&&v<curHp())disruptCast(ME0);if(CB&&CB.pcOut&&v<curHp())v=Math.min(v,-10);if(CB&&curHp()!==v)CombatFeedback.solo(ME0,curHp()-v);if(v<=0&&curHp()>0)GHHealth.fall(CUR);CUR.hpCurrent=v;saveChar(CUR);hud();}
 function classThac0(){
   const cls=String(CUR.characterClass||'fighter').toLowerCase().split('/').map(x=>x.trim().replace(/\s+/g,'-'));
   const lv=String(CUR.level||1).split('/').map(x=>parseInt(x,10)||1);
@@ -5479,13 +5479,13 @@ function transferRescue(){
       (m.carried||!m.fallen||fallenHere().includes(m)));
     const admit=()=>{
       if(SC==='road'&&window.ADNDRoad)ADNDRoad.fell();
-      CUR.bound=true;
-      for(const m of patients)m.bound=true;
+      GHHealth.bind(CUR,CUR,nowAbs(),'inn','Emergency care');
+      for(const m of patients)GHHealth.bind(fxHolder(m),m,nowAbs(),'inn','Emergency care');
       // Record stabilization at admission before advancing through bed rest.
       saveChar(CUR);saveRet();
       delete CUR.pendingRescue;
       addMinutes(CUR,(days+pen)*1440+coma*10);
-      CUR.hpCurrent=1;CUR.restStreak=0;CUR.recoverUntil=nowAbs()+7*1440;
+      CUR.hpCurrent=1;CUR.restStreak=0;GHHealth.recovery(CUR,nowAbs());
       restAllies(days+pen);
       saveChar(CUR);
     };
@@ -5507,7 +5507,7 @@ function transferRescue(){
 }
 function absMin(k){return (k.year*364+k.doy)*1440+k.min;}
 function fromAbs(m){const y=Math.floor(m/(364*1440));m-=y*364*1440;const doy=Math.floor(m/1440);return {year:y,doy,min:m-doy*1440};}
-function recovering(){return CUR&&CUR.recoverUntil&&absMin(getClock(CUR))<CUR.recoverUntil;}
+function recovering(){return !!CUR&&GHHealth.state(CUR,CUR,nowAbs()).recovering;}
 // Individual eligibility and the party's departure time are separate.
 function recoveryPCs(){
   return party().filter(m=>m.personalPC&&!m.dead&&aHp(m)>-10&&
@@ -6008,14 +6008,17 @@ function party(){
 }
 function aHp(m){return m.kind==='henchman'?+(m.ch.hpCurrent!==''&&m.ch.hpCurrent!=null?m.ch.hpCurrent:m.ch.hpMax):+(m.hp!=null?m.hp:m.hpMax);}
 function aMax(m){return m.kind==='henchman'?+m.ch.hpMax:+m.hpMax;}
-function setAHp(m,v){if(CB&&v<=0&&aHp(m)>0&&!invulnCo())m.downAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(CB&&aHp(m)!==v)CombatFeedback.solo(m,aHp(m)-v);if(v<=0&&aHp(m)>0)m.bound=false;if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
+function setAHp(m,v){if(CB&&v<=0&&aHp(m)>0&&!invulnCo())m.downAt={r:CB.inSurprise?0:CB.round,s:CB.inSurprise?CB.sseg:CB.seg};if(CB&&invulnCo()&&v<aHp(m)){sys('GM: invulnerable — no harm done.');return;}if(CB&&v<aHp(m))disruptCast(m);if(v<aHp(m)&&aHp(m)<=0)v=Math.min(v,-10);if(CB&&aHp(m)!==v)CombatFeedback.solo(m,aHp(m)-v);if(v<=0&&aHp(m)>0)GHHealth.fall(m);if(m.kind==='henchman')m.ch.hpCurrent=v;else m.hp=v;}
 const aFirst=m=>String(m.name||'').split(' ')[0];
 function roleOf(m){
   if(m.personalPC)return 'Companion · '+m.ch.characterClass+' '+m.ch.level;
   if(m.kind==='henchman')return m.ch.characterClass+' '+m.ch.level;
   if(m.kind==='soldier')return R9.SOLDIERS[m.type].name;return R9.STANDARD[m.kind].name+(m.term==='short'?' (nearby only)':m.term==='long'?' (long journey)':'');
 }
-function fitToFight(m){return aHp(m)>0&&!(m.recoverUntil&&nowAbs()<m.recoverUntil);}
+function fitToFight(m){
+  const h=GHHealth.state(fxHolder(m),m,nowAbs());
+  return h.hp>0&&!h.recovering;
+}
 // combat numbers for a member
 // hirelings already in service get their ability scores the first time they are loaded (once the rules kernel is in)
 function ensureAbil(){if(!CUR||!RET||!RET.members||!R9.giveAbilities)return;let ch=false;RET.members.forEach(m=>{if(R9.giveAbilities(m))ch=true;});if(ch)sj(retKey(CUR),RET);}
@@ -6085,20 +6088,27 @@ const walks=m=>!(m.fallen||m.carried||m.stay||disabledByMonster(m));
 const packLb=m=>gearLb(m)+holdW(String(m.id))/10;
 function carriedW(c=CUR){return Rescue.assigned(c).reduce((s,m)=>s+Math.round((bodyLb(m)+packLb(m))*10),0);}   // coins
 // after a fight, and whenever we look: who is down stays down; who is up again gets back on their feet
-function bleeding(m){return aHp(m)<=0&&!m.dead&&!m.bound;}
-// Elapsed time still applies to bleeding members left on another floor.
-function bleedParty(k){const died=[];
-  companyRoster().forEach(m=>{if(!bleeding(m))return;const h=Math.max(-10,aHp(m)-k);if(m.kind==='henchman')m.ch.hpCurrent=h;else m.hp=h;if(h<=-10){m.dead=true;died.push(m);}});
-  return died;}
+function bleeding(m){return GHHealth.state(fxHolder(m),m).bleeding;}
+// One round per party clock. A repeated scheduler callback cannot tick the
+// same wound twice, even if its owner was left on another floor.
 function bleedRound(){
+  if(CB.bleedRound===CB.round)return;
+  CB.bleedRound=CB.round;
+  const from=nowAbs(),to=from+1;
   const L=invulnCo()?[]:companyRoster().filter(bleeding);
-  if(L.length){const died=bleedParty(1);L.forEach(m=>line(allyName(m)+(died.includes(m)?' <b class="foe">bleeds to death.</b>':' is bleeding: '+aHp(m)+' hit points.')));saveRet();}
-  if(CB.pcOut&&!CUR.bound&&!invuln()&&curHp()>-10){const h=curHp()-1;CUR.hpCurrent=h;saveChar(CUR);line('<b>'+ESC(firstName())+'</b>'+(h<=-10?' <b class="foe">bleeds to death.</b>':' is bleeding: '+h+' hit points.'));hud();}
+  if(L.length){
+    const died=GHHealth.bleedRoster(L,fxHolder,from,to);
+    L.forEach(m=>line(allyName(m)+(died.includes(m)?' <b class="foe">bleeds to death.</b>':' is bleeding: '+aHp(m)+' hit points.')));
+    saveRet();
+  }
+  if(CB.pcOut&&!invuln()&&GHHealth.bleed(CUR,CUR,from,to)){
+    const h=curHp();saveChar(CUR);
+    line('<b>'+ESC(firstName())+'</b>'+(h<=-10?' <b class="foe">bleeds to death.</b>':' is bleeding: '+h+' hit points.'));hud();
+  }
 }
 function bleedOut(n){
   if(!RET||CB||invulnCo()||!companyRoster().some(bleeding))return;
-  RET.bleedAcc=(+RET.bleedAcc||0)+n;const k=Math.floor(RET.bleedAcc);if(k<1)return;RET.bleedAcc-=k;
-  const died=bleedParty(k);
+  const died=GHHealth.elapsed(RET,companyRoster(),fxHolder,nowAbs(),n);
   died.forEach(m=>{nar(m.name+' has bled to death.');logl(ESC(m.name)+' bled to death.');});
   if(died.length){
     rosterHealth(false,died);rosterHealth(true,died);
@@ -6120,7 +6130,9 @@ function bindWounds(w,t){
   if(you&&(CB.heroicOnly||CB.mac2)){toast('Not in this segment.');return;}
   if(casting(w)){toast((you?'You are':aFirst(w)+' is')+' still casting.');return;}
   if(gap(w,t)>2||!clearLine(w,t)){toast('Move within 10 ft of '+tn+' to bind the wounds.');return;}
-  if(t===ME0){CUR.bound=true;saveChar(CUR);}else{t.bound=true;saveRet();}
+  const h=fxHolder(t),m=t===ME0?h:t;
+  if(!GHHealth.bind(h,m,nowAbs(),fxActorId(w),'Bound by '+fxSrc(w)))return;
+  if(t===ME0)saveChar(CUR);else saveRet();
   line(wTag(w)+' binds '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+'’s wounds — the bleeding stops.');
   if(you)afterPlayer();else henchEnd();
 }
@@ -6250,7 +6262,7 @@ function foeHitAlly(f,a,o){
 }
 function allyDown(a){
   const h=aHp(a);if(h<=-10){a.dead=true;line(allyName(a)+' <b class="foe">is killed.</b>');}else line(allyName(a)+' <b class="foe">falls</b>, unconscious at '+h+' hit points and bleeding. Bind the wounds from within 10 ft: click the body on your turn.');
-  BattleEffects.down(a);a.routing=false;a.bound=false;a.recoverUntil=null;a.restStreak=0;partyMorale('loss');
+  BattleEffects.down(a);a.routing=false;GHHealth.fall(a,{resetRecovery:true,resetRest:true});partyMorale('loss');
 }
 // your company's blows; a hasted companion strikes again (PG p. 216)
 function allyStrike(a,f,o){o=o||{};allyStrike1(a,f,o);
@@ -6630,7 +6642,7 @@ function partyMoraleNow(){
 function pcFalls(){
   const h=curHp();
   if(h<=-10||!CB.allies.some(allyFights)){pcDown();return true;}
-  CB.pcOut=true;CUR.bound=false;saveChar(CUR);if(CB.allies.some(a=>allyFights(a)&&commanded(a)))sys('A henchman within 10 ft can bind your wounds on his turn: click your body.');card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding. Your company fights on.</div>');
+  CB.pcOut=true;saveChar(CUR);if(CB.allies.some(a=>allyFights(a)&&commanded(a)))sys('A henchman within 10 ft can bind your wounds on his turn: click your body.');card('<div><b class="foe">You fall</b> at '+h+' hit points — unconscious and bleeding. Your company fights on.</div>');
   nar('The world spins and goes dark…');CB.target=null;partyMorale('leader');renderInit();barState();return false;
 }
 function settleAfterFight(){
@@ -6638,8 +6650,7 @@ function settleAfterFight(){
   party().forEach(a=>{
     if(a.dead)return;
     if(CB&&CB.allies.includes(a)&&!a.out&&aHp(a)>0)a.battles=(+a.battles||0)+1;
-    if(a.ko||aHp(a)<=0&&!a.recoverUntil)a.recoverUntil=now+Math.max(0,1-aHp(a))*1440+7*1440;
-    a.ko=false;
+    GHHealth.settle(fxHolder(a),a,now);
     a.out=false;a.routing=false;
   });
   const lost=party().filter(a=>a.dead||a.deserting);
@@ -6665,11 +6676,7 @@ function restAllies(days){
     const ca=cp?(/fighter|paladin|ranger/i.test(a.ch.characterClass||'')?(cp.fighterHitPointAdjustment??cp.hitPointAdjustment):cp.hitPointAdjustment):0;
     const was=aHp(a);
     const r=healing(was,aMax(a),+a.restStreak||0,ca,days);
-    if(was<=0&&r.hp>0){
-      a.bound=false;
-      const toOne=Math.max(0,1-was+Math.max(0,-(ca||0)-(+a.restStreak||0)));
-      a.recoverUntil=Math.max(+a.recoverUntil||0,nowAbs()+(7-Math.max(0,days-toOne))*1440);
-    }
+    GHHealth.rested(a,was,r.hp,nowAbs(),days,ca);
     a.restStreak=r.streak;
     if(a.kind==='henchman')a.ch.hpCurrent=r.hp;else a.hp=r.hp;
   });
@@ -8801,7 +8808,11 @@ function resolveSpell(P){
     line(wTag(w)+' commands: “'+cap(word)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({approach:'turns toward '+(w===ME0?'you':aFirst(w)),die:'drops to the ground as if dead',dive:'throws itself to the ground',flee:'turns to run',grovel:'falls on its face and grovels',halt:'stops where it stands'}[word]||'hears it')+'.');
     return;}
   if(CURES[k]){const n=cureRoll(k),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);
-    if(t===ME0){if(was<=0)CUR.bound=true;setHp(now);}else{setAHp(t,now);if(was<=0){t.ko=true;t.bound=true;}saveRet();}
+    if(was<=0){
+      GHHealth.bind(fxHolder(t),t===ME0?CUR:t,nowAbs(),fxActorId(w),spSrc(w,I));
+      if(t!==ME0)t.ko=true;
+    }
+    if(t===ME0)setHp(now);else{setAHp(t,now);saveRet();}
     line(wTag(w)+(k==='cure light wounds'?' lays on hands':' casts <b>'+ESC(I.name.toLowerCase())+'</b>')+': <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
   if(k==='bless'){const T=partyTargets().filter(x=>dist(w,x)<=sq5(5.05)&&!CB.foes.some(f=>fighting(f)&&canReach(f,x)));
     T.forEach(x=>addFx(x,'bless',6,fxSrc(w),{casterId:fxActorId(w),lvl:L}));line(T.length?'<b>Bless</b>: '+T.map(x=>x===ME0?'<b>'+ESC(firstName())+'</b>':allyName(x)).join(', ')+' — +1 to hit for 6 rounds.':'<b>Bless</b>: everyone near is already in melee — the blessing takes no hold.');return;}
@@ -9863,7 +9874,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=ef12"></script>
 <script src="adnd-items.js?v=ef12"></script>
 <script src="adnd-traps.js?v=ef6"></script>
-<script src="adnd-sheet-runtime.js?v=ef15"></script>
+<script src="adnd-sheet-runtime.js?v=ef17"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

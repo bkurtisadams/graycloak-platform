@@ -334,7 +334,7 @@ function actCompany(s,map){
 }
 // Absolute HP/ammo values plus the local receipt make reconnects idempotent.
 function companyReceipt(h){
- return (h.company||[]).map(a=>({id:a.key,hp:a.hp,light:a.lighting?.revision,count:a.kit.shot?.count??null,type:a.ammoType,recovery:!!a.recovery}));
+ return (h.company||[]).map(a=>({id:a.key,hp:a.hp,light:a.lighting?.revision,count:a.kit.shot?.count??null,type:a.ammoType,recovery:!!a.recovery,wounds:a.wounds||[]}));
 }
 function reflectCompany(rows,old,units=[]){
  if(!rows.length)return;
@@ -351,7 +351,11 @@ function reflectCompany(rows,old,units=[]){
    }
   }
   if(prev?.hp!==r.hp&&aHp(m)!==r.hp){setAHp(m,r.hp);dirty=true}
-  if(r.recovery&&!prev?.recovery){m.recoverUntil=nowAbs()+7*1440;dirty=true}
+  const unit=units.find(a=>a.key===r.id);
+  if(r.recovery&&!prev?.recovery){m.recoverUntil=unit?.recoveryEnd||nowAbs()+7*1440;dirty=true}
+  if(root.GHHealth&&unit&&(prev?.hp!==r.hp||JSON.stringify(prev?.wounds)!==JSON.stringify(r.wounds))){
+   GHHealth.receive(fxHolder(m),m,unit,nowAbs());dirty=true;
+  }
   if(r.count==null||prev?.count===r.count||!prev&&r.count===aAmmo(m))continue;
   if(m.kind==='soldier'){m.ammo=r.count;dirty=true}
   else if(r.type!=='stock'){
@@ -790,7 +794,7 @@ function utilityAction(s,map,h,key,value){
  const b=s.battle;
  note(s,h.name+' · '+opt[1]);
  if(key==='equip')equip(h,+value);
- if(key==='bind')member(s,value).bound=true;
+ if(key==='bind'){const patient=member(s,value);patient.bound=true;patient.boundBy=h.id}
  if(key==='door'){
   const d=level(map,s).doors.find(x=>String(x.id)===value);
   s.doors[doorKey(s,d)]=!closed(s,d);
@@ -1570,6 +1574,7 @@ function targetReason(lines,b,h,t,kind){
 }
 const moveLimit=(b,h,plan)=>opening(b)?segmentSquares(h.move*10):plan?fullMove(h):b?Math.max(1,Math.floor(h.move/2)):h.sneak?6:12;
 function act(s,map,enc,id,uid,o,leader){
+ const defeats=new Map(s.heroes.map(h=>[h.id,h.defeats||0]));
  const battle=s.battle,walker=member(s,id),before=walker&&pos(walker);
  advanceLights(s);
  if(o.kind!=='join')fixedLights(s,map);
@@ -1584,10 +1589,12 @@ function act(s,map,enc,id,uid,o,leader){
    if(a.order!=='guard')a.target=null;
   }
   if(!h.active&&!a.hp){
-   a.hp=1;a.recovery=true;
+   a.hp=1;a.recovery=true;a.recoveryEnd=lightMinute(s)+7*1440;
    note(s,a.name+' evacuated · seven days of recovery.');
   }
  }
+ for(const h of s.heroes)if(h.defeats>(defeats.get(h.id)??h.defeats))h.recoveryEnd=lightMinute(s)+7*1440;
+ root.GHHealth?.sharedRoster(s,lightMinute(s));
  if(!s.battle&&(battle||o.kind==='stairs'||o.kind==='join')){
   for(const h of living(s))if(h.escort)h.trail=null;
   for(const h of living(s))placeEscort(s,map,h);
@@ -1812,6 +1819,9 @@ function reflect(ctx,s,rev){
  if(old.rev>=rev)return;
  const receipt={company:companyReceipt(h),hp:h.hp,drank:h.drinks?.length||0,ammoSpent:h.ammoSpent||{},lostThrows:h.lostThrows||{},spent:h.spent,xp:h.xp,coins:h.coins,kills:h.kills,items:h.items.length,defeats:h.defeats,active:h.active};
  if(h.lighting)receipt.light=h.lighting.revision;
+ receipt.wounds=h.wounds||[];
+ receipt.bound=!!h.bound;
+ receipt.bleed=h.bleed||0;
  const sig=JSON.stringify(receipt);
  if(old.sig===sig)return;
  const saved=allChars().find(c=>c._id===CUR._id);
@@ -1822,7 +1832,13 @@ function reflect(ctx,s,rev){
  drinkReceipt(c,h,old);
  ammoReceipt(c,h,old);
  if(h.active||old.active||h.defeats>(old.defeats||0))c.hpCurrent=h.hp;
- if(h.defeats>(old.defeats||0))c.recoverUntil=nowAbs()+7*1440;
+ if(h.defeats>(old.defeats||0))c.recoverUntil=h.recoveryEnd||nowAbs()+7*1440;
+ const syncWounds=root.GHHealth&&(h.active||old.active||h.defeats>(old.defeats||0));
+ if(syncWounds){
+  const at=lightMinute(s);
+  if(at>nowAbs())saveClock(CUR,{...getClock(CUR),...fromAbs(at)});
+  GHHealth.receive(c,c,h,nowAbs());
+ }
  for(const [k,n] of Object.entries(h.spent)){
   let used=n-(old.spent?.[k]||0);
   for(const e of memList(c))if(used>0&&slotKey(nkey(e.name),spellCls(c,e))===k){
@@ -1856,6 +1872,7 @@ function reflect(ctx,s,rev){
   for(const k of Object.keys(CUR))if(!own(before,k))delete CUR[k];
   Object.assign(CUR,before);throw e;
  }
+ if(syncWounds)GHHealth.publish(CUR,CUR,String(CUR._id),nowAbs());
  if(updateLight){
   const at=h.lighting.at;
   if(at>nowAbs())saveClock(CUR,{...getClock(CUR),...fromAbs(at)});
@@ -1883,6 +1900,7 @@ function unpack(c,v){
   if(h.lighting)lightsAPI.sync(h);
   else if(h.lit){h.lit=false;h.lamp=0;if(h.arms?.length)equip(h,h.hand)}
  }
+ root.GHHealth?.sharedRoster(state,lightMinute(state),c.ref.path+'@'+v.revision);
  root.GHPartyEffects?.normalize(state,c.ref.path+'@'+v.revision,PTY.party?.clock?.abs);
  return state;
 }

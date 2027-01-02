@@ -13,11 +13,10 @@ globalThis.GHEligibility=(()=>{
   function reason(actor,minute){
     const sheet=actor?.ch||actor;
     if(!sheet)return 'unavailable';
-    const hp=Number(sheet.hpCurrent===''||sheet.hpCurrent==null?sheet.hp??sheet.hpMax:sheet.hpCurrent);
-    if(actor.dead||sheet.dead||hp<=-10)return 'dead';
-    if(actor.ko||hp<=0)return 'unconscious';
-    return condition(actor,minute)||
-      (minute<(actor.recoverUntil??sheet.recoverUntil??sheet.personalHommlet?.recoverUntil)?'recovering':'');
+    const health=GHHealth.state(sheet,actor,minute);
+    if(health.dead)return 'dead';
+    if(health.out)return 'unconscious';
+    return condition(actor,minute)||(health.recovering?'recovering':'');
   }
   function message(actor,minute){
     const why=reason(actor,minute);

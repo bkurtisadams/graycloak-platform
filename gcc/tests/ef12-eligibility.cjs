@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const ctx=vm.createContext({structuredClone,GHTime:{format:String},
   GCCSheetRuntime:()=>({REST_MIN:240,spellsRested:()=>60})});
 ctx.window=ctx;
-for(const name of ['effects','character-spells','eligibility','rest-effects','camp'])
+for(const name of ['effects','health','character-spells','eligibility','rest-effects','camp'])
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','gcc-'+name+'.js'),'utf8'),ctx);
 const {GHEligibility:E,GHCamp:camp}=ctx;
 const pc={_id:'A',hpCurrent:8,fx:[{k:'paralysis',until:270}]};

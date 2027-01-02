@@ -71,7 +71,8 @@ const Rescue=(()=>{
     if($('fl-bind'))$('fl-bind').onclick=()=>approach(m,()=>{
       if(!helpers().length)return toast('No one can bind wounds right now.');
       if(!bleeding(m))return;
-      m.bound=true;saveRet();closeWin();addMinutes(CUR,1);
+      if(!GHHealth.bind(fxHolder(m),m,nowAbs(),String(CUR._id),'Bound by '+firstName()))return;
+      saveRet();closeWin();addMinutes(CUR,1);
       nar('You bind '+m.name+'’s wounds. The bleeding stops.');hud();draw();
     });
     choices.forEach((c,i)=>$('fl-carry'+(i||'')).onclick=()=>approach(m,()=>{

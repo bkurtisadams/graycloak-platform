@@ -734,6 +734,7 @@ function setHp(v) {
   }
   if (CB && v < curHp()) disruptCast(ME0);
   if (CB && CB.pcOut && v < curHp()) v = Math.min(v, -10);
+  if(v<=0&&curHp()>0)GHHealth.fall(CUR);
   CUR.hpCurrent = v;
   saveChar(CUR);
   hud();
@@ -1067,6 +1068,7 @@ function setAHp(m, v) {
   }
   if (CB && v < aHp(m)) disruptCast(m);
   if (v < aHp(m) && aHp(m) <= 0) v = Math.min(v, -10);
+  if(v<=0&&aHp(m)>0)GHHealth.fall(m);
   if (m.kind === "henchman") m.ch.hpCurrent = v;
   else m.hp = v;
 }
@@ -1220,29 +1222,16 @@ function carriedW() {
   return total;
 }
 function bleeding(m) {
-  return aHp(m) <= 0 && !m.dead && !m.bound;
-}
-function bleedParty(k) {
-  const died = [];
-  party().forEach((m) => {
-    if (!bleeding(m)) return;
-    const h = Math.max(-10, aHp(m) - k);
-    if (m.kind === "henchman") m.ch.hpCurrent = h;
-    else m.hp = h;
-    if (h <= -10) {
-      m.dead = true;
-      died.push(m);
-    }
-  });
-  return died;
+  return GHHealth.state(fxHolder(m),m).bleeding;
 }
 function bleedOut(n) {
   if (!RET || CB || invulnCo() || !party().some(bleeding)) return;
-  RET.bleedAcc = (+RET.bleedAcc || 0) + n;
-  const k = Math.floor(RET.bleedAcc);
-  if (k < 1) return;
-  RET.bleedAcc -= k;
-  const died = bleedParty(k);
+  const died = GHHealth.elapsed(RET,party(),fxHolder,nowAbs(),n);
+  for(const m of died){
+    const h=fxHolder(m);
+    GHHealth.prepare(h,m,nowAbs());
+    GHHealth.publish(h,m,String(m.personalPC?h._id:CUR._id),nowAbs());
+  }
   died.forEach((m) => {
     nar(m.name + " has bled to death.");
     logl(ESC(m.name) + " bled to death.");
