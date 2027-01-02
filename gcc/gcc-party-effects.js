@@ -23,7 +23,49 @@ globalThis.GHPartyEffects=(()=>{
       duration:at(b,row.until,row.seg)-start,data:{migrated:!!legacyId}},start);
     if(legacyId)row.effect.id=legacyId;
   }
+  // Shared weapon recovery counts combat rounds only. Walking can advance
+  // the expedition minute independently. Keep an absolute start and a round
+  // trigger instead of inventing an expiry during exploration.
+  const recovery={charge:'Charge recovery',reload:'Reloading'};
+  for(const [k,name] of Object.entries(recovery))
+    E.define(type(k),{name,category:'shared',visibility:'party',triggers:['combatRound']});
+  function delay(s,unit,key,rounds,legacy){
+    const start=E.tick((s.modifierBase||0)+s.rounds);
+    const fx=E.instance(unit.id,{type:type(key),sourceId:unit.id,
+      data:{key,rounds,untilRound:s.rounds+rounds,migrated:!!legacy}},start);
+    if(legacy)fx.id='legacy:'+JSON.stringify([legacy,unit.id,key,s.rounds]);
+    unit.roundEffects=(unit.roundEffects||[]).filter(x=>x.type!==fx.type);
+    unit.roundEffects.push(fx);
+  }
+  function normalizeRecovery(s,scope){
+    const records=[];
+    for(const unit of [...s.heroes,...s.heroes.flatMap(h=>h.company||[]),...s.monsters]){
+      for(const key of Object.keys(recovery)){
+        const field=key+'Until';
+        if(!Object.hasOwn(unit,field))continue;
+        if(unit[field]>s.rounds&&!unit.roundEffects?.some(e=>e.type===type(key)))
+          delay(s,unit,key,unit[field]-s.rounds,scope);
+        delete unit[field];
+      }
+      if(!unit.roundEffects)continue;
+      const known=new Set();
+      unit.roundEffects=unit.roundEffects.filter(e=>{
+        const k=e.data?.key;
+        requireValid(Object.hasOwn(recovery,k)&&!known.has(k)&&e.type===type(k)&&
+          e.targetId===unit.id&&e.sourceId===unit.id&&e.category==='shared'&&e.status==='active'&&
+          e.duration===null&&natural(e.data.untilRound)&&natural(e.data.rounds)&&
+          e.data.rounds>0&&e.data.rounds<=(k==='charge'?10:2)&&e.data.untilRound<=s.rounds+e.data.rounds);
+        known.add(k);
+        records.push(e);
+        return e.data.untilRound>s.rounds;
+      });
+      if(!unit.roundEffects.length)delete unit.roundEffects;
+    }
+    if(records.length)E.validate('recovery',JSON.stringify({version:1,owner:'recovery',
+      through:E.tick((s.modifierBase||0)+s.rounds),records}));
+  }
   function normalize(s,scope,minute){
+    normalizeRecovery(s,scope);
     const b=s.battle;
     if(!b||b.effects==null)return;
     requireValid(Array.isArray(b.effects));
@@ -177,5 +219,5 @@ globalThis.GHPartyEffects=(()=>{
     }
     return {update,decorate,stop(){off();update(null)}};
   }
-  return Object.freeze({watch,cast,normalize,project,read});
+  return Object.freeze({watch,cast,normalize,project,read,delay});
 })();

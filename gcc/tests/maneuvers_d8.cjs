@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-const ctx = vm.createContext({structuredClone});
+const ctx = vm.createContext({structuredClone,crypto:require('node:crypto').webcrypto});
 ctx.window = ctx;
-for (const name of ['adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
+for (const name of ['gcc-effects.js','gcc-party-effects.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
 // Inspect private functions in this test context only.
 vm.runInContext(read('adnd-shared-dungeon.js').replace('root.SharedDungeon={',
   'root.SharedDungeon={create,act,declarations,readKit,schedule,ammoReceipt,perform,rush,contingency,available,barriers,thrownEnd,'),ctx);
@@ -44,7 +44,7 @@ function start(choice,k={},dist=3,extra={}){
 {
  const {s,a,f,go}=start('charge');
  go('execute');
- assert.ok(f.hp<30&&a.chargeUntil===11);
+ assert.ok(f.hp<30&&a.roundEffects[0].data.untilRound===11);
  a.y+=4;
  assert.equal(available(s,barriers(map,s),a,'charge'),false);
 }

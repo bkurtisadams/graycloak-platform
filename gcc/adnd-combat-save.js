@@ -130,8 +130,14 @@ const CombatSave=(()=>{
     const b=CB=s.battle;
     if(SC==='road'&&window.ROAD&&b.group)b.group.aggro=999;
     FOES=s.foes;tok.x=s.x;tok.y=s.y;visCache=null;LOOKID=null;
-    b.foes.forEach(f=>GHMonsterEffects.restore(f,foeClock()));
+    let migrated=BattleEffects.restore();
+    for(const f of b.foes){
+      GHMonsterEffects.restore(f,foeClock());
+      if(GHMonsterEffects.migrate(f,foeClock(),fxActorId))migrated=true;
+    }
     GHAreaEffects.restore(b,areaClock(),FOES);
+    // Persist assigned IDs before resuming, including legacy action references.
+    if(migrated)save(s.step,s.list);
     b.aim=null;b.uiAlly=null;b.foeNow=null;
     const surprise=b.inSurprise,i=b.oi,st=b.order?.[i];
     const next=()=>runOrder(i+1);

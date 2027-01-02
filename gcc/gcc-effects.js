@@ -281,12 +281,18 @@ globalThis.GHEffects=(()=>{
     for(const [k,f] of live)if(!seen.has(k))rows.push(project({},f));
     if(holder.fx||rows.length)holder.fx=rows;
   }
+  // Initiative can restart within a committed campaign minute. A new
+  // combat action must not precede a condition already applied this minute.
+  function combatTick(owner,minute,segment){
+    const now=tick(minute,segment),through=load(owner).book.through;
+    return Math.floor(through/10)===minute?Math.max(now,through):now;
+  }
   function subscribe(fn){
     if(typeof fn!=='function')throw Error('Missing effect listener');
     listeners.add(fn);
     return ()=>listeners.delete(fn);
   }
-  return Object.freeze({tick,time,newId,lastMinute,restoreSpells,define,instance,reconcile,create,list,advance,subscribe,
+  return Object.freeze({tick,time,newId,combatTick,lastMinute,restoreSpells,define,instance,reconcile,create,list,advance,subscribe,
     remove:(o,id,reason='removed')=>change(o,id,'remove',reason),
     suppress:(o,id)=>change(o,id,'suppress'),resume:(o,id)=>change(o,id,'resume'),
     update:(o,id,details)=>change(o,id,'update',details),

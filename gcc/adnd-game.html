@@ -593,16 +593,16 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef15"></script>
-<script src="gcc-effects.js?v=ef15"></script>
-<script src="gcc-party-effects.js?v=ef13"></script>
+<script src="gcc-effects.js?v=ef16"></script>
+<script src="gcc-party-effects.js?v=ef16"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
-<script src="gcc-effects-panel.js?v=ef10"></script>
+<script src="gcc-effects-panel.js?v=ef16"></script>
 <script src="gcc-health.js?v=ef15"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef15"></script>
 <script src="gcc-character-spells.js?v=ef15"></script>
 <script src="gcc-eligibility.js?v=ef12"></script>
-<script src="gcc-monster-effects.js?v=ef15"></script>
+<script src="gcc-monster-effects.js?v=ef16"></script>
 <script src="gcc-area-effects.js?v=ef15"></script>
 <script src="adnd-chat.js?v=pt995"></script>
 <script src="gcc-recovery.js?v=193200"></script>
@@ -623,7 +623,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="gcc-encounters.js?v=pt1-1"></script>
 <script src="gcc-wilderness-clock.js?v=pt971"></script>
 <script src="gcc-march.js?v=ef7"></script>
-<script src="adnd-combat-save.js?v=ef9"></script>
+<script src="adnd-battle-effects.js?v=ef16"></script>
+<script src="adnd-combat-save.js?v=ef16"></script>
 <script src="adnd-combat-feedback.js?v=1103702"></script>
 <script src="adnd-combat-prompt.js?v=pt6"></script>
 <script src="adnd-treasure-traps.js?v=ef12"></script>
@@ -653,7 +654,7 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <link rel="stylesheet" href="adnd-shared-dungeon.css?v=1103705">
 <script src="adnd-moathouse.js?v=1103600"></script>
 <script src="gcc-shared-lighting.js?v=ef14"></script>
-<script src="adnd-shared-dungeon.js?v=ef14"></script>
+<script src="adnd-shared-dungeon.js?v=ef16"></script>
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-personal-party.js"></script>
@@ -3555,7 +3556,7 @@ function pcToHit(f,w,o={}){
   let mod=profile.hit;
   if(w.ranged){const rm=rangeMod(w.range,f,ME());if(rm){mod+=rm;parts.push([rm,'range']);}}
   if(litFoe(f)){mod+=2;parts.push([2,'faerie fire']);}
-  if(f.prone||(helpless(f)&&w.ranged)){mod+=4;parts.push([4,helpless(f)?helplessWord(f):'on the ground']);}
+  if(fRec(f,'prone')||(helpless(f)&&w.ranged)){mod+=4;parts.push([4,helpless(f)?helplessWord(f):'on the ground']);}
   else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;parts.push([s.hit,s.k]);}}
   if(o.charge){mod+=2;parts.push([2,'charge']);}
   if(o.flee){mod+=4;parts.push([4,'fleeing foe']);}
@@ -3710,7 +3711,7 @@ function startCombat(g,pick,forced=false,lookout=false,patrol=false){
   if(SC!=='road')for(const f of FOES)if(f.gid===g.id)f.sense={state:'Alerted'};
   const met=lj(metKey())||{},again=!!met[g.id];met[g.id]=1;sj(metKey(),met);
   CUR.restStreak=0;party().forEach(m=>{m.restStreak=0;});endPrepare();
-  CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},lastCharge:-99,noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
+  CB={round:0,foes,group:g,target:null,phase:'start',moved:0,checks:{},noAtkOnPc:new Set(),pcNoAtk:new Set(),acted:new Set(),noAtk:new Set(),
     allies:party().filter(a=>!a.dead&&!a.carried&&!a.fallen&&(!a.stay||stayHere(a))&&fitToFight(a)&&okPos(a)&&questFight(a,foes,g)&&!(a.stay&&!canSee(a.x,a.y)&&Math.hypot(a.x-tok.x,a.y-tok.y)>9)).map(defM),pchecks:0};
   foes.forEach(f=>GHMonsterEffects.restore(f,foeClock(),true));
   GHAreaEffects.restore(CB,areaClock(),FOES);
@@ -3859,7 +3860,7 @@ function declNo(w,k){
   if(k==='charge'||k==='close'){
     if((w===ME0?engagedFoes():hEngaged(w)).length)return 'already in melee';
     if(k==='charge'){
-      const next=((w===ME0?CB.lastCharge:w.lastCharge)??-99)+10;
+      const next=BattleEffects.nextCharge(w);
       if(CB.round<next)return 'available round '+next;
       if(w===ME0&&/maximum|overloaded/.test(loadInfo().cat))return 'too heavily loaded';
     }
@@ -4417,12 +4418,12 @@ function sfOf(o){const D=meleeDefOf(o);return D&&D.speedFactor!=null?D.speedFact
 // a tied segment: foes in reach of you whose weapons are faster than yours strike before you do (1.6.1.3)
 function fasterFoes(seg){
   const st=CB.order.find(o=>o.foes&&o.seg===seg),psf=sfOf(ME0);if(!st||psf==null||CB.pcOut||curHp()<=0)return [];
-  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!helpless(f)&&!stuck(f)&&!f.cmd&&!f.prone&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0)&&(!planned(f)||(planned(f).k==='attack'&&planned(f).tgt===ME0));}).map(f=>{f.foeTgt=ME0;return f;});
+  return st.foes.filter(f=>{const fw=foeWeapon(f);return fighting(f)&&!f.routing&&!helpless(f)&&!stuck(f)&&!fRec(f,'command')&&!fRec(f,'prone')&&!CB.acted.has(f)&&!CB.noAtkOnPc.has(f)&&fw&&fw.speedFactor<psf&&canReach(f,ME0)&&(!planned(f)||(planned(f).k==='attack'&&planned(f).tgt===ME0));}).map(f=>{f.foeTgt=ME0;return f;});
 }
 // the same for your company: a foe in a segment it shares with them, set on one of them, with a faster weapon than his, strikes first
 function fasterFoesFor(seg,list){
   const st=CB.order.find(o=>o.foes&&o.seg===seg);if(!st)return [];
-  return st.foes.filter(f=>{const fw=foeWeapon(f);if(!fw||!fighting(f)||f.routing||helpless(f)||stuck(f)||f.cmd||f.prone||CB.acted.has(f))return false;
+  return st.foes.filter(f=>{const fw=foeWeapon(f);if(!fw||!fighting(f)||f.routing||helpless(f)||stuck(f)||fRec(f,'command')||fRec(f,'prone')||CB.acted.has(f))return false;
     const P=planned(f);if(P&&P.k!=='attack')return false;
     const T=P?(list.includes(P.tgt)?[P.tgt]:[]):list.filter(t=>canReach(f,t));
     const t=T.find(t=>allyUp(t)&&canReach(f,t)&&!CB.noAtk.has(fk(f)+'>'+fk(t))&&sfOf(t)!=null&&fw.speedFactor<sfOf(t));
@@ -4431,7 +4432,7 @@ function fasterFoesFor(seg,list){
 // foes slain in a segment they share with your side whose blows are still to come this segment (1.6.1.3)
 function owedStrikes(){
   if(!CB||CB.inSurprise||!CB.order||CB.oi==null)return [];
-  return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||helpless(f)||stuck(f)||f.cmd||f.prone||f.routing||CB.acted.has(f))return false;
+  return CB.foes.filter(f=>{if(!f.dead||f.diedRound!==CB.round||f.surrendered||f.fled||helpless(f)||stuck(f)||fRec(f,'command')||fRec(f,'prone')||f.routing||CB.acted.has(f))return false;
     if(!CB.order.some((o,ix)=>ix>=CB.oi&&o.foes&&o.seg===f.diedSeg&&o.foes.includes(f)))return false;
     const fw=foeWeapon(f);if(fw&&f.killSF!=null&&f.killSF<fw.speedFactor)return false;
     {const P=planned(f);if(P&&P.k==='missile')return foeShots(f,partyTargets()).length>0;if(P&&P.k!=='attack'&&P.k!=='charge')return false;}
@@ -4457,7 +4458,7 @@ function planNote(){const t=PLAN_NOTE;PLAN_NOTE='';return t;}
 const soft=t=>'<span style="color:var(--tx2)">'+t+'</span>';
 const tgtName=t=>t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t);
 const tgtPlain=t=>t===ME0?firstName():aFirst(t);
-const chargeReady=f=>(CB.round-(f.lastCharge??-99))>=10;
+const chargeReady=f=>!fRec(f,'chargeRest');
 function foeShots(f,T){return f.M.ranged?T.filter(t=>(t===ME0?inLOS(f.x,f.y):clearLine(f,t))&&foeInRange(f,t)&&!shotBlocked(f,t)):[];}
 // the way to a target: the squares to walk, how far a move goes, and the first of them from which it can be reached (k)
 function foeRoute(f,t,surprise){
@@ -4470,14 +4471,16 @@ function foeRoute(f,t,surprise){
 function foePlan(f){
   if(f.M.gmAttack||f.whelp&&f.powerRound===CB.round)return {k:'none'};
   if(helpless(f)||stuck(f))return {k:'none'};
-  if(f.cmd){if(f.cmd==='flee')return {k:'flee'};if(f.cmd==='approach'&&f.cmdBy&&partyTargets().includes(f.cmdBy)&&gap(f,f.cmdBy)>sq5(1))return {k:'approach',tgt:f.cmdBy};
-    if(f.cmd==='halt'){const inR=partyTargets().filter(t=>canReach(f,t));return inR.length?{k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR[0]}:{k:'none'};}
-    if(f.cmd!=='approach')return {k:'none'};}
-  if(f.prone)return {k:'rise'};
+  const order=fRec(f,'command'),by=order&&battleActor(order.casterId);
+  if(order){if(order.word==='flee')return {k:'flee'};if(order.word==='approach'&&by&&partyTargets().includes(by)&&gap(f,by)>sq5(1))return {k:'approach',tgt:by};
+    if(order.word==='halt'){const inR=partyTargets().filter(t=>canReach(f,t));return inR.length?{k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR[0]}:{k:'none'};}
+    if(order.word!=='approach')return {k:'none'};}
+  if(fRec(f,'prone'))return {k:'rise'};
   if(f.routing)return {k:'flee'};
   const T=partyTargets();if(!T.length)return {k:'none'};
   const inR=T.filter(t=>canReach(f,t));
-  if(f.constricting&&f.M.constrict&&inR.includes(f.constrictOn||ME0))return {k:'attack',tgt:f.constrictOn||ME0};
+  const hold=fRec(f,'constrict'),victim=hold&&battleActor(hold.victimId);
+  if(hold&&f.M.constrict&&inR.includes(victim))return {k:'attack',tgt:victim};
   if(inR.length){const others=inR.filter(x=>x!==ME0);return {k:'attack',tgt:inR.includes(f.foeTgt)?f.foeTgt:inR.includes(ME0)&&(!others.length||Math.random()<.5)?ME0:others[Math.floor(Math.random()*others.length)]};}
   const vis=foeShots(f,T);if(vis.length)return {k:'missile',tgt:nearestOf(f,vis)};
   const t=nearestOf(f,T),R=foeRoute(f,t,false),ch=R&&chargeReady(f)&&R.k>=0&&R.k+1<=R.full*2;
@@ -4487,12 +4490,12 @@ function foePlan(f){
 // 1.6.2.10: a foe with a spear or the like sets it when one of you could charge it this round and it cannot charge first;
 // a set that met no charge is not kept up a second round running — it moves up instead
 function chargeThreat(f){return partyTargets().some(t=>{if(canReach(f,t)||canReach(t,f))return false;
-  if(t===ME0){if(CB.round-CB.lastCharge<10||curWeapon().ranged||curWeapon().hurledOnly)return false;const p=chargePlan(f);return !!p&&p.length<=fullSq()*2;}
-  if(!commanded(t)||(CB.round-(t.lastCharge??-99))<10||aStat(t).ranged)return false;const p=henchPlan(t,f);return !!p&&p.length<=aBudget(t)*2;});}
+  if(t===ME0){if(CB.round<BattleEffects.nextCharge(ME0)||curWeapon().ranged||curWeapon().hurledOnly)return false;const p=chargePlan(f);return !!p&&p.length<=fullSq()*2;}
+  if(!commanded(t)||CB.round<BattleEffects.nextCharge(t)||aStat(t).ranged)return false;const p=henchPlan(t,f);return !!p&&p.length<=aBudget(t)*2;});}
 // a foe meeting a charge: a set weapon strikes first for double damage (1.6.2.10); a longer one strikes first (1.6.2.1)
 // without extra damage; either is its attack this round. A set weapon strikes even when its owner has had its turn.
 function foeMeetsCharge(f,t){
-  if(!CB||!fighting(f)||f.routing||helpless(f)||stuck(f)||f.prone||(CB.inSurprise&&CB.sseg<=CB.sur.foe))return false;
+  if(!CB||!fighting(f)||f.routing||helpless(f)||stuck(f)||fRec(f,'prone')||(CB.inSurprise&&CB.sseg<=CB.sur.foe))return false;
   const sx=CB.sets&&CB.sets.get(f),fw=foeWeapon(f),tw=t===ME0?pcWeaponDef():meleeDefOf(t),set=!!sx&&sx.round===CB.round&&!sx.used&&hasReach(f),longer=!set&&!!fw&&(fw.length||0)>((tw&&tw.length)||0)&&!CB.acted.has(f);
   if(!set&&!longer)return false;
   if(set)sx.used=true;CB.acted.add(f);
@@ -4525,7 +4528,7 @@ function contactCheck(c,who,seg){if(c&&!c.contact&&!c.stopped&&c.t&&canReach(who
 function advanceChargers(seg){
   if(!CB||CB.inSurprise)return;let any=false;const from=(CB.advSeg||0)+1;
   for(let k=from;k<=seg;k++){
-    CB.foes.forEach(f=>{const c=f.charging||f.fleeing;if(c&&alive(f)&&!helpless(f)&&!stuck(f)&&!f.prone)chargeAdvance(c,k,x=>{f.x=cc(x[0]);f.y=cc(x[1]);any=true;},f);});
+    CB.foes.forEach(f=>{const c=f.charging||f.fleeing;if(c&&alive(f)&&!helpless(f)&&!stuck(f)&&!fRec(f,'prone'))chargeAdvance(c,k,x=>{f.x=cc(x[0]);f.y=cc(x[1]);any=true;},f);});
     {const c=CB.pcCharge;if(c&&!CB.pcOut&&curHp()>0)chargeAdvance(c,k,x=>{tok.x=cc(x[0]);tok.y=cc(x[1]);visCache=null;any=true;},ME0);}
     if(CB.aCharge)CB.aCharge.forEach((c,a)=>{if(allyUp(a))chargeAdvance(c,k,x=>{a.x=cc(x[0]);a.y=cc(x[1]);any=true;},a);});
     CB.allies.forEach(a=>{const c=a.fleeing;if(c&&aHp(a)>0)chargeAdvance(c,k,x=>{a.x=cc(x[0]);a.y=cc(x[1]);any=true;},a);});
@@ -4560,7 +4563,7 @@ function timedFlight(who,p,full,probe,put){
 function endFlights(){
   if(!CB)return;advanceChargers(10);
   CB.foes.forEach(f=>{if(!f.fleeing)return;f.fleeing=null;if(f.dead||f.fled)return;
-    if(!inLOS(f.x,f.y)||dist(f,ME())>sq5(12)){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}});
+    if(!inLOS(f.x,f.y)||dist(f,ME())>sq5(12)){f.fled=true;fDrop(f,e=>encounterOnly.has(e.k),'fled');line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}});
   CB.pcFlee=null;
   CB.allies.forEach(a=>{if(!a.fleeing)return;const bk=a.fleeing.back;a.fleeing=null;if(bk||aHp(a)<=0||a.out)return;
     if(!CB.foes.filter(fighting).some(f=>dist(f,a)<=sq5(12)&&clearLine(f,a))){a.out=true;line(allyName(a)+' runs off out of sight.');}});
@@ -4573,12 +4576,12 @@ function foeChargeTimed(f,t,R,note){
   const n=R.k+1,per=R.full*2/10,arrive=chargeArrives(n,R.full);
   const skip=partyTargets().filter(e=>inMelee(e,f)),ens=()=>partyTargets().filter(e=>!skip.includes(e)),near=!timedCharge()||arrive<=CB.seg;
   {const j=interceptIdx(R.route,0,near?R.k:Math.min(n-1,Math.floor(CB.seg*per)),R.probe,ens(),t);
-   if(j>=0){const E=blockerAt(R.probe(R.route[j]),ens(),t);f.x=cc(R.route[j][0]);f.y=cc(R.route[j][1]);f.lastCharge=CB.round;line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+'!');interceptHit(f,E);
+   if(j>=0){const E=blockerAt(R.probe(R.route[j]),ens(),t);f.x=cc(R.route[j][0]);f.y=cc(R.route[j][1]);foeCharge(f);line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+'!');interceptHit(f,E);
      f.charging={seg:CB.seg,t:E,note:'',route:R.route,n:R.k+1,per,moved:j+1,total:R.full*2,probe:R.probe};draw();foeArrive(f);return;}}
   if(near){foeChargeTo(f,t,R.route[R.k],note);return;}
   const go=uncrowd(R.route,Math.min(n-1,Math.floor(CB.seg*per)),R.probe);
   for(let i=0;i<go;i++){f.x=cc(R.route[i][0]);f.y=cc(R.route[i][1]);}
-  f.lastCharge=CB.round;f.foeTgt=t;f.charging={seg:arrive,t,note:note||'',route:R.route,n,per,moved:go,total:R.full*2,probe:R.probe,skip,enemies:ens};
+  foeCharge(f);f.foeTgt=t;f.charging={seg:arrive,t,note:note||'',route:R.route,n,per,moved:go,total:R.full*2,probe:R.probe,skip,enemies:ens};
   line('<b class="foe">'+ESC(f.name)+'</b> charges '+tgtName(t)+(note||'')+' — still closing, it reaches '+(t===ME0?'you':'them')+' in segment <b>'+arrive+'</b>.');
   chargeStep({seg:arrive,arrive:f});draw();
 }
@@ -4592,7 +4595,7 @@ function foeArrive(f){
     if(R){f.x=cc(R.route[R.k][0]);f.y=cc(R.route[R.k][1]);}
     line(nm+' is slain as it arrives — but its charge lands in the same segment.');draw();
     if(t===ME0)foeAttack(f,{charge:true});else foeHitAlly(f,t,{charge:true});return;}
-  if(!fighting(f)||helpless(f)||stuck(f)||f.prone||f.routing||f.cmd){if(alive(f)&&canSee(f.x,f.y))line(nm+'’s charge is broken before it lands.');return;}
+  if(!fighting(f)||helpless(f)||stuck(f)||fRec(f,'prone')||f.routing||fRec(f,'command')){if(alive(f)&&canSee(f.x,f.y))line(nm+'’s charge is broken before it lands.');return;}
   const T=partyTargets();if(!T.length)return;
   const t=T.includes(c.t)?c.t:nearestOf(f,T),note=t===c.t?c.note:'';
   if(canReach(f,t)){foeChargeTo(f,t,[ci(f.x),ci(f.y)],note);return;}
@@ -4602,7 +4605,7 @@ function foeArrive(f){
   line(nm+' comes on but cannot reach '+tgtName(t)+' — the charge is spent.');draw();
 }
 function foeChargeTo(f,t,c,note){
-  f.x=cc(c[0]);f.y=cc(c[1]);f.lastCharge=CB.round;f.foeTgt=t;
+  f.x=cc(c[0]);f.y=cc(c[1]);foeCharge(f);f.foeTgt=t;
   line('<b class="foe">'+ESC(f.name)+'</b> charges'+(note!=null?' '+tgtName(t)+note:t===ME0?'':' at '+allyName(t))+'!');draw();
   altEvent(t,'charged');
   if(t===ME0){const pw=pcWeaponDef(),fw=foeWeapon(f),pl=pw&&!curWeapon().ranged?pw.length||0:0,fl=fw?fw.length||0:0;
@@ -4676,21 +4679,23 @@ function foeAct(f,surprise){
   let halted=false;
   if(f.dead&&f.diedRound===CB.round&&f.diedSeg===CB.seg)
     sys('Simultaneous action · '+ESC(f.name)+' fell in this segment. Its action still resolves.');
-  if(f.cmd){const c=f.cmd,by=f.cmdBy,nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';f.cmd=null;f.cmdBy=null;
+  const order=fRec(f,'command');
+  if(order){const c=order.word,by=battleActor(order.casterId),nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';fDrop(f,'command','obeyed');
     if(c==='flee'){routeAway(f,surprise);return;}
     if(c==='approach'){if(cmdApproach(f,by,surprise))return;}
     else if(c==='halt')halted=true;
-    else{f.prone=true;line(nm+' '+(c==='die'?'lies still as death':c==='grovel'?'grovels on the ground':'lies where it fell')+' — no action this round.');return;}}
-  if(f.prone&&!f.dead){f.prone=false;line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> gets back to its feet.');return;}   // 1.6.10.11: rising is its action
+    else{line(nm+' '+(c==='die'?'lies still as death':c==='grovel'?'grovels on the ground':'lies where it fell')+' — no action this round.');return;}}
+  if(fRec(f,'prone')&&!f.dead){fDrop(f,'prone','stood up');line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> gets back to its feet.');return;}   // 1.6.10.11: rising is its action
   if(f.routing){if(!f.dead)routeAway(f,surprise);return;}       // a foe slain in a tied segment still strikes, but does not run
   const T=partyTargets();if(!T.length)return;
   const inR=T.filter(t=>canReach(f,t));
-  if(f.constricting&&f.M.constrict){const v=f.constrictOn||ME0;
+  const hold=fRec(f,'constrict');
+  if(hold&&f.M.constrict){const v=battleActor(hold.victimId);
     if(inR.includes(v)){const n=ADNDMonsters.rollDice(f.M.constrict);
       if(v===ME0){const h=curHp();setHp(h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes <b>'+ESC(firstName())+'</b> in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');}
       else{const h=aHp(v);setAHp(v,h-n);line('<b class="foe">'+ESC(f.name)+'</b> crushes '+allyName(v)+' in its coils: <b>'+n+'</b> damage. ('+h+' → '+(h-n)+')');if(aHp(v)<=0)allyDown(v);saveRet();}
       f.did='crushed '+tgtPlain(v);return;}
-    f.constricting=false;}
+    fDrop(f,'constrict','out of reach');}
   if(halted&&!inR.length){line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> stands where the command stopped it — it cannot move this round.');return;}
   {const P=surprise||halted?null:planned(f);if(P){foeDo(f,P,T,inR);PLAN_NOTE='';return;}}
   // no plan (a surprise segment, or a fight picked up after a reload): it decides as it acts
@@ -4724,7 +4729,7 @@ function routeAway(f,surprise){
   const route=monsterFlight(f,surprise?segCap(fullSq2(f)):fullSq2(f)),dest=route?.at(-1);
   if(dest&&!surprise&&timedCharge()&&timedFlight(f,route,fullSq2(f),c=>({x:cc(c[0]),y:cc(c[1]),M:f.M,_self:f}),c=>{f.x=cc(c[0]);f.y=cc(c[1]);})){line('<b class="foe">'+ESC(f.name)+'</b> runs.');draw();return;}
   if(dest){f.x=cc(dest[0]);f.y=cc(dest[1]);}
-  if(!inLOS(f.x,f.y)||dist(f,ME())>sq5(12)){f.fled=true;line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');
+  if(!inLOS(f.x,f.y)||dist(f,ME())>sq5(12)){f.fled=true;fDrop(f,e=>encounterOnly.has(e.k),'fled');line('<b class="foe">'+ESC(f.name)+'</b> flees out of sight.');}else line('<b class="foe">'+ESC(f.name)+'</b> runs.');
 }
 // ── rear attacks (1.6.3.3): a figure in melee faces the foe it last struck at, or else the first to come at it. A blow
 // from directly behind (the far side from that foe, within 22½°) is +2 to hit, and the shield and a Dexterity bonus count
@@ -4852,14 +4857,14 @@ function foeAttack(f,o){
     if(landed){const b=ADNDMonsters.rollDice(a.dmg),n=Math.max(1,b*x2+pm);setHp(h-n);
       line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites':a.name==='strike'?'strikes':'swings at')+' <b>'+ESC(firstName())+'</b>'+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       woundEffect(f,a,ME0,+CUR.savePPD||16,iv,pf);
-      if(f.M.constrict){f.constricting=true;f.constrictOn=ME0;}
+      if(f.M.constrict)grip(f,ME0);
     }else line('<b class="foe">'+ESC(f.name)+'</b> '+ESC(a.name==='bite'?'bites at':'attacks')+' <b>'+ESC(firstName())+'</b>'+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });
 }
 function foeShoot(f,t){
   t=t||ME0;const R=f.M.ranged,E=R.weapon?eqWeapon(R.weapon):null,rof=(E&&E.rof)||1;
   if(slowOff(f)){line('The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> is slowed — no shot this round.');return;}
-  if(rof<1){if((f.reloadTo||0)>CB.round){line('<b class="foe">'+ESC(f.name)+'</b> winds the '+ESC(R.name)+'.');return;}f.reloadTo=CB.round+Math.round(1/rof);}
+  if(rof<1){if(fRec(f,'reload')){line('<b class="foe">'+ESC(f.name)+'</b> winds the '+ESC(R.name)+'.');return;}fAdd(f,'reload',{casterId:GHMonsterEffects.id(f),src:R.name,to:CB.round+Math.round(1/rof)-1});}
   for(let k=0;k<Math.max(1,Math.floor(rof))&&CB;k++){if(t===ME0?(curHp()<=0||CB.pcOut):!allyUp(t))break;foeShot(f,t);}
 }
 function foeShot(f,t){
@@ -4979,7 +4984,7 @@ function attackMode(f){
   if(canReach(ME0,f))return CB.pcNoAtk.has(f)?'blocked':'strike';
   const p=chargePlan(f);if(!p)return 'none';
   if(engagedFoes().length)return CB.pcNoAtk.has(f)?'blocked':CB.moved+p.length<=SHIFT?'shift':'none';     // a step to a square with a clear strike, then the blow
-  const chargeOk=CB.moved===0&&(CB.round-CB.lastCharge)>=10&&p.length<=moveBudget()*2&&!/maximum|overloaded/.test(loadInfo().cat);   // none at the maximum load (1.6.2.1)
+  const chargeOk=CB.moved===0&&CB.round>=BattleEffects.nextCharge(ME0)&&p.length<=moveBudget()*2&&!/maximum|overloaded/.test(loadInfo().cat);   // none at the maximum load (1.6.2.1)
   return chargeOk?'charge':'close';
 }
 function pcAttack(f,force){
@@ -5016,13 +5021,13 @@ function pcAttack(f,force){
   if(mode==='charge'){
     {const full=moveBudget(),arrive=chargeArrives(p.length,full),skip=CB.foes.filter(x=>inMelee(x,ME0)),ens=()=>partyFoes().filter(e=>!skip.includes(e));
      const near=!timedCharge()||arrive<=CB.seg,j=interceptIdx(p,0,near?p.length-1:Math.min(p.length-1,Math.floor(CB.seg*full*2/10)),pcProbe,ens(),f);
-     if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pcProbe(p[j]),ens(),f);CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge the '+f.name.toLowerCase()+'!');
+     if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pcProbe(p[j]),ens(),f);BattleEffects.charge(ME0);CB.moved=p.length;CB.phase='moving';barState();logl('You charge the '+f.name.toLowerCase()+'!');
        animateTo(go,()=>{if(!CB)return;interceptHit(ME0,E);CB.pcCharge={f:E,t:E,w,moved:go.length,total:full*2};pcArrive(()=>{if(CB)afterPlayer();});});return;}
      if(!near){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
-       CB.lastCharge=CB.round;CB.moved=p.length;CB.pcCharge={f,t:f,w,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pcProbe,skip,enemies:ens};CB.phase='moving';barState();
+       BattleEffects.charge(ME0);CB.moved=p.length;CB.pcCharge={f,t:f,w,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pcProbe,skip,enemies:ens};CB.phase='moving';barState();
        logl('You charge the '+f.name.toLowerCase()+' — still closing, you reach it in segment '+arrive+'.');chargeStep({seg:arrive,pcArrive:true});
        animateTo(go,()=>{if(CB)afterPlayer();});return;}}
-    CB.lastCharge=CB.round;CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+ftOf(p.length)+' ft!');
+    BattleEffects.charge(ME0);CB.moved=p.length;CB.phase='moving';barState();logl('You charge '+ftOf(p.length)+' ft!');
     animateTo(p,()=>{if(!CB)return;
       if(foeMeetsCharge(f,ME0)&&curHp()<=0){if(!pcFalls())afterPlayer();return;}
       resolvePcAttack(f,w,{charge:true});afterPlayer();});
@@ -5152,7 +5157,7 @@ function strikeOnce(f,w,o){if(disabledByMonster(ME0))return null;const sp=strPro
     if(helpless(f)&&!w.ranged){
       if(!threatNear(ME0,f)){slay(f,'<b style="color:var(--gold)">'+ESC(firstName())+'</b> slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return null;}
       const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=weaponDamage(f,w,Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+attackProfile(ME0,w,null,f).damage));CombatFeedback.solo(f,dm);f.hp-=dm;tot+=dm;}
-      const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);f.constricting=false;}
+      const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(ME0);}
       card('<div><b style="color:var(--gold)">'+ESC(firstName())+'</b> strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name)+'</b> with foes close by</div><div class="d">No roll: '+n+' blow'+(n>1?'s':'')+' at the most the '+ESC(w.name.toLowerCase())+' can do — <b>'+tot+'</b> damage · '+(slain?'slain':'it sleeps on')+'</div>');return null;}
     if(w.ranged&&!w.hurl){const it=ammoItem(w.ammo);if(!it)return null;w={...w,projectilePlus:magicOf(it.name),projectileName:it.name};useAmmo(it);}
     if(!w.hurl)w=window.ADNDItemRules.attack(CUR,w,nowAbs());
@@ -5164,7 +5169,7 @@ function strikeOnce(f,w,o){if(disabledByMonster(ME0))return null;const sp=strPro
       '<div class="d">d20 <b>'+r+'</b>'+modTxt+(th.parts.length?' = '+tot:'')+' · needs '+rollRequirement(th)+' vs AC '+foeAC(f)+(cramped(f)?' (cramped)':'')+' · '+(hit?'<b class="hit">HIT</b>':'<b class="miss">MISS</b>')+'</div>';
     if(hit){
       const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),sd=w.ranged&&!w.hurl?0:sp.damageAdjustment,mb=mightyOK()&&th.need-th.mod<0?th.mod-th.need:0,sx=SPEC_DMG[w.spec||0],pr=prayMod(ME0),factor=window.ADNDItemRules.damageFactor(w,f),raw=Math.max(1,base*(o.set?2:1)*factor+th.profile.damage+mb),tot2=weaponDamage(f,w,raw);
-      CombatFeedback.solo(f,tot2);f.hp-=tot2;naturalWeaponHit(CUR,w,f,r);const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);f.constricting=false;}
+      CombatFeedback.solo(f,tot2);f.hp-=tot2;naturalWeaponHit(CUR,w,f,r);const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=w.ranged?null:sfOf(ME0);}
       html+='<div class="d">Damage '+ESC(ex.replace(/^1d/,'d'))+' <b>'+base+'</b>'+(o.set?' × 2 set':'')+(factor>1?' × '+factor+(w.hurl?' thrown':' melee'):'')+(sd?sgn(sd)+' Str':'')+(w.magic?sgn(w.magic)+' magic':'')+(sx?sgn(sx)+' specialised':'')+(mb?sgn(mb)+' mighty blow':'')+(pr?sgn(pr)+' prayer':'')+ (raw!==tot2?' · half damage':'')+((raw!==tot2||factor>1||sd||w.magic||sx||mb||pr||o.set)?' = <b>'+tot2+'</b>':'')+(slain?' · the '+ESC(f.name.toLowerCase())+' is slain':' · '+ESC(woundWord(f)))+'</div>';
     }
     if(!hit)CombatFeedback.solo(f,0);
@@ -5209,7 +5214,7 @@ function moraleCheckNow(gid){
   // knows every foe on its feet is faster than it, surrenders rather than run
   const up=mem.filter(active),slow=Math.min(...up.map(f=>f.M.move??60)),them=(curHp()>0&&!CB.pcOut?[moveRate()*10]:[]).concat(CB.allies.filter(allyUp).map(a=>aStat(a).move||0));
   const outrun=them.length&&them.every(m=>m>slow),surrender=margin>=51||outrun||up.every(f=>!awayCell(f,fullSq2(f)));
-  mem.filter(active).forEach(f=>{if(surrender){f.surrendered=true;}else f.routing=true;});
+  mem.filter(active).forEach(f=>{if(surrender){f.surrendered=true;}else fAdd(f,'routed',{casterId:GHMonsterEffects.id(f),src:'Morale'});});
   const who='The '+ESC((lone?mem[0].name:g.name).toLowerCase());
   sys(lw+': d100 <b>'+r+'</b>'+mtxt+' = '+tot+' against '+base+'% — failed by '+margin+'. '+(surrender&&margin<51?(lone?'It ':'They ')+(outrun?'cannot outrun you. ':(lone?'has':'have')+' nowhere to run. '):'')+(surrender?'<b class="hit">'+who+(beastly(M)?(lone?' cowers':' cower')+' and will not fight on.':lone?' throws down its arms and surrenders.':' throw down their arms and surrender.')+'</b>':'<b class="hit">'+who+(lone?' breaks and runs!':' break and run!')+'</b>'));
 }
@@ -5291,7 +5296,7 @@ function retryReward(resume){
 }
 function escaped(){
   if(SC==='road')sys('You escape the encounter.');else sys('You get away. The '+ESC(CB.group.name.toLowerCase())+' lose sight of you and go back to their lair.');
-  CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});
+  CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;fDrop(f,'routed','routing ended');f.routing=false;}});
   {const r=payOvercome();if(r.failed)return retryReward(escaped);if(r.xp)nar('You earn '+awardLabel(r.mine,r.res)+' experience for the foes you overcame before breaking away.');}
   if(CB.allies.some(allyUp))nar('Your company gets clear with you.');
   nar('You break away and catch your breath.');endCombat();
@@ -5649,7 +5654,10 @@ function restDays(n,slept=()=>true){
   restAllies(n);restSpells(slept);return r.hp-before;
 }
 
+const encounterOnly=new Set(['constrict','command','prone','routed','chargeRest','reload']);
 function endCombat(){if(!CB)return;
+  BattleEffects.end();
+  CB.foes.forEach(f=>fDrop(f,e=>encounterOnly.has(e.k),'combat ended'));
   GHAreaEffects.publish(CB,areaClock(),'expired');
   const heardBattle=SC==='dungeon'&&CB.round>0?new Set(CB.foes.map(f=>f.gid)):null;
   (CB.doses||[]).splice(0).forEach(settleDose);CombatSave.clear();try{localStorage.removeItem(fightKey());}catch(e){}if(window.ADNDQuests)ADNDQuests.fightEnd(CB.foes);settleAfterFight();const rejoin=CB.allies.some(a=>a.out);CB=null;if(rejoin)placeParty();saveFoes();saveChar(CUR);swapBar(false);seedTrail();$('initbar').classList.remove('on');$('tgt').classList.remove('on');$('decl').classList.remove('on');hud();draw();
@@ -6235,14 +6243,14 @@ function foeHitAlly(f,a,o){
     if(landed){const b=ADNDMonsters.rollDice(at.dmg),n=Math.max(1,b*x2+pm);setAHp(a,h-n);
       aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites':at.name==='strike'?'strikes':'swings at')+' '+allyName(a)+planNote()+': hit, <b>'+n+'</b> damage'+(x2>1?' ('+b+' × 2)':'')+'. ('+h+' → '+(h-n)+') <span class="sys">'+roll+'</span>');
       woundEffect(f,at,a,st.save,iv,pf);
-      if(f.M.constrict){f.constricting=true;f.constrictOn=a;}
+      if(f.M.constrict)grip(f,a);
       if(aHp(a)<=0)allyDown(a);
     }else aSay('<b class="foe">'+ESC(f.name)+'</b> '+ESC(at.name==='bite'?'bites at':'attacks')+' '+allyName(a)+planNote()+': miss. <span class="sys">'+roll+'</span>');
   });saveRet();
 }
 function allyDown(a){
   const h=aHp(a);if(h<=-10){a.dead=true;line(allyName(a)+' <b class="foe">is killed.</b>');}else line(allyName(a)+' <b class="foe">falls</b>, unconscious at '+h+' hit points and bleeding. Bind the wounds from within 10 ft: click the body on your turn.');
-  a.routing=false;a.bound=false;a.recoverUntil=null;a.restStreak=0;partyMorale('loss');
+  BattleEffects.down(a);a.routing=false;a.bound=false;a.recoverUntil=null;a.restStreak=0;partyMorale('loss');
 }
 // your company's blows; a hasted companion strikes again (PG p. 216)
 function allyStrike(a,f,o){o=o||{};allyStrike1(a,f,o);
@@ -6256,7 +6264,7 @@ function allyToHit(a,f,st,w,o){
   if(o.flee){mod+=4;mods.push([4,'fleeing foe']);}
   if(!o.flee&&behind(a,f)){mod+=2;mods.push([2,'from behind']);}
   if(litFoe(f)){mod+=2;mods.push([2,'faerie fire']);}
-  if(f.prone||(helpless(f)&&o.ranged)){mod+=4;mods.push([4,helpless(f)?helplessWord(f):'on the ground']);}
+  if(fRec(f,'prone')||(helpless(f)&&o.ranged)){mod+=4;mods.push([4,helpless(f)?helplessWord(f):'on the ground']);}
   else{const s=stuck(f);if(s&&s.hit){mod+=s.hit;mods.push([s.hit,s.k]);}}
   return {...campaignTarget(st.thac0,foeAC(f)),mod,mods,profile};
 }
@@ -6268,7 +6276,7 @@ function allyStrike1(a,f,o){
   if(helpless(f)&&!o.ranged){
     if(!threatNear(a,f)){slay(f,allyName(a)+' slays the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b>.');return;}
     const ex=f.M.size==='L'?w.dmgL:w.dmg;let tot=0,n=0;for(;n<2&&f.hp>0;n++){const dm=weaponDamage(f,w,Math.max(1,maxDice(ex)*window.ADNDItemRules.damageFactor(w,f)+attackProfile(a,w,st,f).damage));CombatFeedback.solo(f,dm);f.hp-=dm;tot+=dm;}
-    const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);f.constricting=false;}
+    const slain=f.hp<=0;if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=sfOf(a);}
     line(allyName(a)+' strikes the '+helplessWord(f)+' <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with foes close by: '+n+' blow'+(n>1?'s':'')+' at full damage, <b>'+tot+'</b>'+(slain?' — <b class="hit">it falls</b>.':' — it sleeps on.'));moraleCheck(f.gid);return;}
   if(a.ch&&!o.hurl&&window.ADNDItemRules.owned(a.ch,w)?.itemRules?.combat?.perAttack){
     w=window.ADNDItemRules.attack(a.ch,w,nowAbs());
@@ -6282,7 +6290,7 @@ function allyStrike1(a,f,o){
   if(!hit)CombatFeedback.solo(f,0);
   const mb=!o.ranged&&aMightyOK(a)&&need-mod<0?mod-need:0;     // Mighty Blow (8th level on): the margin below zero adds to the damage
   if(hit){const ex=f.M.size==='L'?w.dmgL:w.dmg,base=ADNDMonsters.rollDice(ex),factor=window.ADNDItemRules.damageFactor(w,f),n=weaponDamage(f,w,Math.max(1,base*(o.set?2:1)*factor+gate.profile.damage+mb));CombatFeedback.solo(f,n);f.hp-=n;if(a.ch)naturalWeaponHit(a.ch,w,f,r);const slain=f.hp<=0;
-    if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);f.constricting=false;}
+    if(slain){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.killSF=o.ranged?null:sfOf(a);}
     line(allyName(a)+' '+(o.hurl?'throws and hits':o.ranged?'shoots':o.charge?'charges and hits':'hits')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> with '+ESC(w.name.toLowerCase())+': <b>'+n+'</b> damage'+(factor>1?' ('+base+(o.set?' × 2 set':'')+' × '+factor+(w.hurl?' thrown':' melee')+' '+sgn(n-base*(o.set?2:1)*factor)+' net)':'')+(mb?' (mighty blow +'+mb+')':'')+(slain?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.')+' <span class="sys">'+roll+'</span>');}
   else line(allyName(a)+' '+(o.hurl?'throws at':o.ranged?'shoots at':'attacks')+' the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>: miss. <span class="sys">'+roll+'</span>');
   moraleCheck(f.gid);
@@ -6392,7 +6400,7 @@ function henchMode(a,f){
   if(canReach(a,f))return CB.noAtk.has(fk(a)+'>'+fk(f))?'blocked':'strike';
   const p=henchPlan(a,f);if(!p)return 'none';
   if(hEngaged(a).length)return CB.noAtk.has(fk(a)+'>'+fk(f))?'blocked':h.moved+p.length<=SHIFT?'shift':'none';
-  return h.moved===0&&(CB.round-(a.lastCharge??-99))>=10&&p.length<=hBudget()*2?'charge':'close';
+  return h.moved===0&&CB.round>=BattleEffects.nextCharge(a)&&p.length<=hBudget()*2?'charge':'close';
 }
 function henchAttack(f,force){
   if(actionBlocked(HT()?.a))return;
@@ -6424,13 +6432,13 @@ function henchAttack(f,force){
   if(mode==='charge'){
     {const full=hBudget(),arrive=chargeArrives(p.length,full),skip=CB.foes.filter(x=>inMelee(x,a)),ens=()=>partyFoes().filter(e=>!skip.includes(e)),pr=c=>allyAt(a,c);
      const near=h.surprise||!timedCharge()||arrive<=CB.seg,j=h.surprise?-1:interceptIdx(p,0,near?p.length-1:Math.min(p.length-1,Math.floor(CB.seg*full*2/10)),pr,ens(),f);
-     if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pr(p[j]),ens(),f);a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>!');
+     if(j>=0){const go=p.slice(0,j+1),E=blockerAt(pr(p[j]),ens(),f);BattleEffects.charge(a);h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>!');
        animateAlly(a,go,()=>{if(!CB||HT()!==h)return;interceptHit(a,E);(CB.aCharge=CB.aCharge||new Map()).set(a,{f:E,t:E,moved:go.length,total:full*2});allyArrive(a,()=>{if(CB&&HT()===h)henchEnd();});});return;}
      if(!near){const go=p.slice(0,Math.min(p.length-1,Math.floor(CB.seg*full*2/10)));
-       a.lastCharge=CB.round;h.moved=p.length;(CB.aCharge=CB.aCharge||new Map()).set(a,{f,t:f,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pr,skip,enemies:ens});CB.phase='hmoving';barState();
+       BattleEffects.charge(a);h.moved=p.length;(CB.aCharge=CB.aCharge||new Map()).set(a,{f,t:f,route:p.slice(),n:p.length,per:full*2/10,moved:go.length,total:full*2,probe:pr,skip,enemies:ens});CB.phase='hmoving';barState();
        line(allyName(a)+' charges the <b class="foe">'+ESC(f.name.toLowerCase())+'</b> — still closing, '+ESC(aFirst(a))+' reaches it in segment <b>'+arrive+'</b>.');chargeStep({seg:arrive,aArrive:a});
        animateAlly(a,go,()=>{if(CB&&HT()===h)henchEnd();});return;}}
-    a.lastCharge=CB.round;h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges '+ftOf(p.length)+' ft!');
+    BattleEffects.charge(a);h.moved=p.length;CB.phase='hmoving';barState();line(allyName(a)+' charges '+ftOf(p.length)+' ft!');
     animateAlly(a,p,()=>{if(!CB||HT()!==h)return;if(fighting(f)&&canReach(a,f)){foeMeetsCharge(f,a);if(allyUp(a)&&fighting(f))allyStrike(a,f,{charge:true});}henchEnd();});return;
   }
   const go=p.slice(0,hBudget()-h.moved),ft=ftOf(go.length);h.moved+=go.length;CB.phase='hmoving';barState();
@@ -6613,7 +6621,7 @@ function partyMoraleNow(){
     const mods=moraleMods('party',lost,total).concat(curHp()<=0||CB.pcOut?[[25,'you have fallen']]:[]);
     const r=d(100),tot=r+mods.reduce((s,x)=>s+x[0],0),margin=tot-L,mt=mods.map(x=>sgn(x[0])+' '+x[1]).join('');
     if(margin<=0){sys('Morale, '+ESC(aFirst(a))+': d100 <b>'+r+'</b>'+mt+' = '+tot+' against loyalty '+L+' — holds.');return;}
-    a.routing=true;delete a.stay;if(margin>=51)a.deserting=true;
+    BattleEffects.rout(a);delete a.stay;if(margin>=51)a.deserting=true;
     sys('Morale, '+ESC(aFirst(a))+': d100 <b>'+r+'</b>'+mt+' = '+tot+' against loyalty '+L+' — <b class="foe">'+(a.deserting?(a.kind==='torchbearer'?'throws down the torch and flees for good':'flees for good'):'breaks and runs')+'!</b>');
   });
   saveRet();
@@ -8331,7 +8339,14 @@ function monSave(f,column=4){const h=f.M.hd||{},lv=Math.max(0,(+h.hitDice||0)+(h
 // Helpless (sleep, held, out): no action, and slain outright by a hand weapon when no other enemy is near (1.6.10.10, .12,
 // .16). Stuck: cannot move or act but is attacked normally — hit is the bonus to be hit (stunned +4, 1.6.10.15). Blind:
 // −4 to hit, −4 on saves, AC 4 worse (1.6.10.1).
-const FOE_FX={sleep:['Asleep','helpless — +4 to be hit by missiles; a hand weapon slays it','z z'],held:['Held','helpless — +4 to be hit by missiles; a hand weapon slays it','held'],
+const FOE_FX={
+  command:['Command','obeys the word on its next action','commanded'],
+  prone:['Prone','on the ground until it spends an action rising','down'],
+  constrict:['Constricting','crushes the held victim while within reach','constricting'],
+  routed:['Broken morale','flees from battle','routing'],
+  reload:['Reloading','winding a missile weapon','reloading'],
+  chargeRest:['Charge recovery','cannot charge again yet','recovering'],
+  sleep:['Asleep','helpless — +4 to be hit by missiles; a hand weapon slays it','z z'],held:['Held','helpless — +4 to be hit by missiles; a hand weapon slays it','held'],
   out:['Unconscious','helpless — +4 to be hit by missiles; a hand weapon slays it','out'],stunned:['Stunned','cannot act; +4 to be hit','stunned'],
   entangled:['Entangled','held fast — cannot move, attack or cast','entangled'],retching:['Retching','cannot act; +4 to be hit','retching'],
   choking:['Choking','spends the round getting clear of the vapours','choking'],webbed:['Webbed','caught in the strands — can do nothing until free','webbed'],
@@ -8348,6 +8363,16 @@ function foeEnabled(e){
 function fRec(f,k){return f?.fx?.find(e=>e.k===k&&foeEnabled(e))||null;}
 function fAdd(f,k,o){return GHMonsterEffects.add(f,k,o,foeClock());}
 function fDrop(f,k,reason){if(f?.fx?.length)GHMonsterEffects.drop(f,k,foeClock(),reason);}
+function battleActor(id){
+  return [ME0,...(CB?.allies||[])].find(w=>fxActorId(w)===id);
+}
+function grip(f,victim){
+  fAdd(f,'constrict',{casterId:GHMonsterEffects.id(f),victimId:fxActorId(victim),
+    src:f.name,damage:String(f.M.constrict)});
+}
+function foeCharge(f){
+  fAdd(f,'chargeRest',{casterId:GHMonsterEffects.id(f),to:CB.round+9,src:'Charge'});
+}
 function helpless(f){return f?.fx?.find(e=>HELPLESS[e.k]&&foeEnabled(e))||null;}
 function helplessWord(f){const h=helpless(f);return h?HELPLESS[h.k]:'sleeping';}
 function absSeg(){return CB.round*10+(CB.inSurprise?0:(CB.seg||1));}
@@ -8376,7 +8401,7 @@ function foeFxTick(){
 }
 // the foe's effects as rows for the TARGET card (and the GM): name, what it does, where it came from, time left
 function foeFxRows(f){if(!f||!CB)return [];stuck(f);const R=(f.fx||[]).filter(foeEnabled).map(e=>{const D=FOE_FX[e.k]||[cap(e.k),'',e.k],
-  left=e.seg!=null?'until segment '+((e.seg-1)%10+1)+' of round '+Math.floor((e.seg-1)/10):e.to!=null?'until the end of round '+e.to:'';return {k:e.k,instanceId:e.foeFx?.id,name:D[0],does:e.k==='slowed'&&e.n>1?'speed and blows cut '+(e.n===2?'to a quarter':'by '+(2**e.n))+' (slowed '+e.n+' times)':D[1],src:e.src||'',left};});
+  left=e.seg!=null?'until segment '+((e.seg-1)%10+1)+' of round '+Math.floor((e.seg-1)/10):e.to!=null?'until the end of round '+e.to:'';return {k:e.k,instanceId:e.foeFx?.id,name:e.k==='command'?D[0]+' · '+cap(e.word):D[0],does:e.k==='constrict'?D[1]+' ('+ (battleActor(e.victimId)?tgtPlain(battleActor(e.victimId)):'unavailable')+')':e.k==='slowed'&&e.n>1?'speed and blows cut '+(e.n===2?'to a quarter':'by '+(2**e.n))+' (slowed '+e.n+' times)':D[1],src:e.src||'',left};});
   const z=prayerAt(f);if(z)R.push({k:'prayer',name:'Prayer',does:'−1 to hit, damage and saves while in the area',src:z.src||'',left:'until the end of round '+z.to});return R;}
 function foeFxHtml(f){const R=foeFxRows(f);if(!R.length)return '';return '<div style="margin-top:4px;border-top:1px solid var(--brd3);padding-top:3px">'+R.map(e=>'<div style="font-size:13px;color:var(--tx2)"><b style="color:#f4ead2">'+ESC(e.name)+'</b> · '+ESC(e.does)+(e.src||e.left?'<div style="font-size:12px;color:var(--tx3)">'+ESC([e.src,e.left].filter(Boolean).join(' · '))+'</div>':'')+'</div>').join('')+'</div>';}
 function spSrc(w,I){return String(I.name).toLowerCase()+' ('+fxSrc(w)+')';}
@@ -8434,7 +8459,7 @@ function dispelMagic(w,I,c){
   const n=nowAbs();
   [ME0].concat(CB.allies).forEach(o=>{const q=o===ME0?ME():o;if(!okPos(o)&&o!==ME0)return;if(!inArea(A,q))return;const h=fxHolder(o);if(!h||!h.fx)return;
     h.fx.filter(e=>GHCharacterSpells.live(e,n)&&!e.monster).forEach(e=>{const D=FX_DEF[e.k];if(roll((D?D[0]:e.k)+' on '+(o===ME0?firstName():aFirst(o)),e.src,e.lvl,e.casterId))h.fx=h.fx.filter(x=>x!==e);});fxSave(o,'dispelled');});
-  CB.foes.forEach(f=>{if(f.dead||!f.fx||!inArea(A,f))return;f.fx.filter(e=>e.k!=='turned'&&e.k!=='charmed'&&foeEnabled(e)).forEach(e=>{const D=FOE_FX[e.k];if(roll((D?D[0]:e.k)+' on the '+f.name.toLowerCase(),e.src,e.lvl,e.casterId))fDrop(f,x=>x===e,'dispelled');});});
+  CB.foes.forEach(f=>{if(f.dead||!f.fx||!inArea(A,f))return;f.fx.filter(e=>e.k!=='turned'&&e.k!=='charmed'&&!encounterOnly.has(e.k)&&foeEnabled(e)).forEach(e=>{const D=FOE_FX[e.k];if(roll((D?D[0]:e.k)+' on the '+f.name.toLowerCase(),e.src,e.lvl,e.casterId))fDrop(f,x=>x===e,'dispelled');});});
   (CB.zones||[]).filter(z=>CB.round<=z.to).forEach(z=>{const nm=z.k==='stink'?'stinking cloud':z.k,
     whole=A.sph!=null?Math.hypot(z.x-A.x,z.y-A.y)+z.r<=A.sph+.01:Math.abs(z.x-A.x)+z.r<=A.half+.01&&Math.abs(z.y-A.y)+z.r<=A.half+.01,
     touch=A.sph!=null?Math.hypot(z.x-A.x,z.y-A.y)<z.r+A.sph:Math.abs(z.x-A.x)<z.r+A.half&&Math.abs(z.y-A.y)<z.r+A.half;
@@ -8449,7 +8474,7 @@ const segList=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:Strin
 function webRound(){CB.foes.forEach(f=>{const s=fighting(f)&&stuck(f);if(!s||s.k!=='webbed'||!s.fail)return;const t=(CB.round-s.from)/10;if(t<1||t!==Math.floor(t))return;
   const r=d(100);sys('Suffocating in the web: d100 '+r+', '+(5*t)+'% or less.');if(r<=5*t)slay(f,'The <b class="foe">'+ESC(f.name.toLowerCase())+'</b> <b class="hit">suffocates in the web</b>.');});}
 function blindMod(f){const b=fRec(f,'blind');return b&&CB&&CB.round<=b.to?4:0;}
-function foeTag(f){const s=stuck(f),h=helpless(f);return h?FOE_FX[h.k][2]:isTurned(f)?'turned':f.prone?'down':s?s.k:blindMod(f)?'blind':'';}
+function foeTag(f){const s=stuck(f),h=helpless(f);return h?FOE_FX[h.k][2]:isTurned(f)?'turned':fRec(f,'prone')?'down':s?s.k:blindMod(f)?'blind':'';}
 function resistEnchantment(t,spell){
   const chance=ADNDChargen.RACIAL_ABILITIES[ADNDChargen.ancestry(t.M||t.ch||t)]?.sleepCharmResist;
   if(!chance)return false;
@@ -8487,7 +8512,7 @@ function cloudRound(z,first){
     if(f.M.undead||f.M.golemMagic||zoneResisted(z,f))return;
     const late=late1(f),nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>',src=z.src||'stinking cloud';
     if(foeSave(f,0,'the vapours')){z.clear=z.clear||new Set();z.clear.add(f);fAdd(f,'choking',{to:CB.round+late,hit:0,src,casterId:z.casterId||null,lvl:z.lvl??null});line(nm+' staggers clear of the cloud — it can do nothing else this round.');}
-    else{const n=d(4)+1;fAdd(f,'retching',{to:CB.round+n-1+late,hit:4,src,casterId:z.casterId||null,lvl:z.lvl??null});f.routing=false;line(nm+' falls retching and gagging — <b class="hit">helpless to act for '+n+' rounds</b>.');}});
+    else{const n=d(4)+1;fAdd(f,'retching',{to:CB.round+n-1+late,hit:4,src,casterId:z.casterId||null,lvl:z.lvl??null});fDrop(f,'routed','routing ended');f.routing=false;line(nm+' falls retching and gagging — <b class="hit">helpless to act for '+n+' rounds</b>.');}});
 }
 // A blast that catches your own side (fireball's backblast, PG p. 216; a lightning bolt, p. 218): save vs spells for half, with
 // Dexterity's agility modifier (1.1.3); resist fire adds +3 and halves fire again (p. 134); a character who fails the save puts
@@ -8526,10 +8551,10 @@ function fireCells(t){
 // fire flashes through a web and burns it away: 2d4 to everything caught in it (PG p. 214)
 function burnWeb(){
   const T=CB.foes.filter(f=>fighting(f)&&fRec(f,'webbed'));if(!T.length)return;line('The web <b class="hit">catches fire</b> and flashes away.');
-  T.forEach(f=>{fDrop(f,'webbed','burned');if(f.M.fireImmune)return;const n=d(4)+d(4);CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+  T.forEach(f=>{fDrop(f,'webbed','burned');if(f.M.fireImmune)return;const n=d(4)+d(4);CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;}
     line('The burning web: <b>'+n+'</b> damage to the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>'+(f.dead?' — <b class="hit">it falls</b>.':'.'));});
 }
-function slay(f,how){if(f.hp>0)CombatFeedback.solo(f,f.hp);f.hp=Math.min(f.hp,0);f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;line(how);moraleCheck(f.gid);}
+function slay(f,how){if(f.hp>0)CombatFeedback.solo(f,f.hp);f.hp=Math.min(f.hp,0);f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;line(how);moraleCheck(f.gid);}
 
 // ── who casts ──
 const wChar=w=>w===ME0?CUR:w.ch;
@@ -8656,7 +8681,7 @@ function resolveSpell(P){
   {const dn=w===ME0?CB.pcDownAt:w.downAt,now=P.done!=null&&dn&&dn.r===P.round&&dn.s===P.done;     // struck down in the very segment it goes off: it still does (GM ruling, 14 Dec 2026)
    if(w===ME0?(CB.pcOut||curHp()<=0&&!now):(!allyUp(w)&&!now)){line(wTag(w)+'’s <b>'+ESC(I.name)+'</b> spell is lost.');return;}}
   const resisted=f=>monsterSpellDefense(f,k,L,fxActorId(w))||Barghest.resists(f,L);
-  const dmgFoe=(f,n,how)=>{CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;f.constricting=false;}
+  const dmgFoe=(f,n,how)=>{CombatFeedback.solo(f,n);f.hp-=n;if(f.hp<=0){f.dead=true;fDrop(f,()=>true,'death');f.diedRound=CB.round;f.diedSeg=CB.seg;}
     line(how+': <b>'+n+'</b> damage to the <b class="foe">'+ESC(f.name.toLowerCase())+'</b>'+(f.dead?' — <b class="hit">it falls</b>.':', '+ESC(woundWord(f))+'.'));};
   if(k==='magic missile'){let f=t;if(!fighting(f)){f=nearestOf(w,CB.foes.filter(x=>fighting(x)&&canSee(x.x,x.y)&&dist(w,x)<=(rangeSq(I)||99)));if(!f){line('The missiles find no target.');return;}}
     if(resisted(f))return;
@@ -8669,7 +8694,7 @@ function resolveSpell(P){
     bands.forEach(g=>{const cap=SPB.sleepCreatureCapacity(g.L[0].hd);hit.push(...g.L.slice(0,cap.count));
       sys('Sleep: '+cap.band.label+' — '+(cap.rolls.length?'rolled '+cap.rolls.join('+')+' → ':'')+cap.count+' creature'+(cap.count===1?'':'s')+'.');});
     for(let i=hit.length-1;i>=0;i--)if(resisted(hit[i].f)||resistEnchantment(hit[i].f,'Sleep'))hit.splice(i,1);
-    hit.forEach(o=>{fAdd(o.f,'sleep',{to:CB.round+5*L,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});o.f.routing=false;});
+    hit.forEach(o=>{fAdd(o.f,'sleep',{to:CB.round+5*L,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});fDrop(o.f,'routed','routing ended');o.f.routing=false;});
     line(hit.length?hit.map(o=>'the <b class="foe">'+ESC(o.f.name.toLowerCase())+'</b>').join(', ')+' '+(hit.length>1?'drop':'drops')+' into a magical sleep.':'<b>Sleep</b> touches nothing that it can overcome.');return;}
   if(k==='hold person'){
     // PG pp. 133, 217: bipedal persons of Medium size or smaller; the save is harder the fewer are chosen
@@ -8680,7 +8705,7 @@ function resolveSpell(P){
     const dur=I.cls==='cleric'?4+L:2*L;
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if(foeSave(f,mod)){line(nm+' shakes off the hold.');return;}
-      fAdd(f,'held',{to:CB.round+dur,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;f.cmd=null;line(nm+' stiffens and stands rigid — <b class="hit">held</b> for '+dur+' rounds.');});
+      fAdd(f,'held',{to:CB.round+dur,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});fDrop(f,'routed','routing ended');f.routing=false;fDrop(f,'command','incapacitated');line(nm+' stiffens and stands rigid — <b class="hit">held</b> for '+dur+' rounds.');});
     T.forEach(f=>moraleCheck(f.gid));return;}
   if(k==='color spray'){
     // PG p. 183: a 45° cone, 10 ft long per level; no more than 1d6 creatures, the fewest hit dice first; those above the
@@ -8692,7 +8717,7 @@ function resolveSpell(P){
     if(!hit.length){line('The colours wash over empty air.');return;}
     hit.forEach(o=>{const f=o.f;if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if((o.hd>L||o.hd>=6)&&foeSave(f,0)){line(nm+' blinks the colours away.');return;}
-      if(o.hd<=L){const n=d(4)+d(4);fAdd(f,'out',{to:CB.round+n-1+late1(f),casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;f.cmd=null;line(nm+' drops <b class="hit">unconscious</b> for '+n+' rounds.');}
+      if(o.hd<=L){const n=d(4)+d(4);fAdd(f,'out',{to:CB.round+n-1+late1(f),casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});fDrop(f,'routed','routing ended');f.routing=false;fDrop(f,'command','incapacitated');line(nm+' drops <b class="hit">unconscious</b> for '+n+' rounds.');}
       else if(o.hd<=L+2){const n=d(4);fAdd(f,'blind',{to:CB.round+n-1+late1(f),casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});line(nm+' is <b class="hit">blinded</b> for '+n+' round'+(n===1?'':'s')+'.');}
       else{const n=d(4)+d(4);fAdd(f,'stunned',{seg:absSeg()+n,hit:4,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});line(nm+' is <b class="hit">stunned</b> for '+n+' segments.');}});
     hit.forEach(o=>moraleCheck(o.f.gid));return;}
@@ -8703,7 +8728,7 @@ function resolveSpell(P){
     if(!T.length){line('The plants writhe and lash, but catch nothing.');return;}
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if(foeSave(f,0)){line(nm+' tears loose of the grasping plants.');return;}
-      fAdd(f,'entangled',{to:CB.round+9+late1(f),hit:0,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;line(nm+' is <b class="hit">held fast by the plants</b> for a turn.');});
+      fAdd(f,'entangled',{to:CB.round+9+late1(f),hit:0,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});fDrop(f,'routed','routing ended');f.routing=false;line(nm+' is <b class="hit">held fast by the plants</b> for a turn.');});
     return;}
   if(k==='web'){
     // sixteen 5 ft squares, taken as a 20 ft square about the point; feet through the web a turn by size (GM ruling)
@@ -8712,7 +8737,7 @@ function resolveSpell(P){
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>',edge=Math.max(0,(half-Math.max(Math.abs(f.x-t.x),Math.abs(f.y-t.y)))*ftSq()),pass=foeSave(f,-2),sz=f.M.size||'M';
       if(pass&&edge<=5){line(nm+' leaps clear of the web.');return;}
       const sp=pass?Math.max(1,2*(ftT[sz]||0)):(ftT[sz]||0),need=sp?Math.ceil(Math.max(edge,1)/sp*10):Infinity,late=CB.acted&&CB.acted.has(f)?1:0;
-      fAdd(f,'webbed',{to:Math.min(last,CB.round+need-1+late),hit:0,fail:!pass,from:CB.round,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;
+      fAdd(f,'webbed',{to:Math.min(last,CB.round+need-1+late),hit:0,fail:!pass,from:CB.round,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});fDrop(f,'routed','routing ended');f.routing=false;
       line(nm+(sp?' is caught, and must fight '+Math.round(Math.max(edge,1))+' ft through the strands at '+sp+' ft a turn':' is <b class="hit">trapped fast</b> in the web')+' — it can do nothing else'+(need<=20*L?' for '+(need+late)+' round'+(need+late===1?'':'s'):' while the web lasts')+'.');});
     return;}
   if(k==='hypnotism'){
@@ -8724,7 +8749,7 @@ function resolveSpell(P){
     line(wTag(w)+' speaks softly: “You have no quarrel with us.”');
     T.forEach(f=>{if(resisted(f))return;const nm='The <b class="foe">'+ESC(f.name.toLowerCase())+'</b>';
       if(foeSave(f,0)){line(nm+' is not taken in.');return;}
-      fAdd(f,'hypnotised',{to:CB.round+L+late1(f),hit:0,hp:f.hp,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});f.routing=false;line(nm+' lowers its guard and <b class="hit">stands aside</b> for '+(L+1)+' rounds — a blow will end it.');});
+      fAdd(f,'hypnotised',{to:CB.round+L+late1(f),hit:0,hp:f.hp,casterId:fxActorId(w),src:spSrc(w,I),lvl:I.L});fDrop(f,'routed','routing ended');f.routing=false;line(nm+' lowers its guard and <b class="hit">stands aside</b> for '+(L+1)+' rounds — a blow will end it.');});
     return;}
   if(k==='fireball'){
     const area=fireCells(t),inB=o=>area?area.has(o):Math.hypot(o.x-t.x,o.y-t.y)<=sq5(4.05),dice=Array.from({length:L},()=>d(6)),dmg=dice.reduce((a,b)=>a+b,0);
@@ -8762,7 +8787,7 @@ function resolveSpell(P){
     if(resisted(t)||resistEnchantment(t,'Charm'))return;
     const need=monSave(t),r=d(20);sys('Save vs spells: d20 <b>'+r+'</b>, needs '+need+'.');
     if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> shakes off the charm.');return;}
-    t.surrendered=true;t.charmed=true;t.routing=false;fDrop(t,e=>HELPLESS[e.k],'charmed');fAdd(t,'charmed',{casterId:fxActorId(w),src:spSrc(w,I),lvl:L});line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
+    t.surrendered=true;t.charmed=true;fDrop(t,'routed','routing ended');t.routing=false;fDrop(t,e=>HELPLESS[e.k],'charmed');fAdd(t,'charmed',{casterId:fxActorId(w),src:spSrc(w,I),lvl:L});line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> lowers its weapon and looks on '+ESC(firstName())+' as a friend — <b class="hit">charmed</b>.');moraleCheck(t.gid);return;}
   if(k==='command'){if(!fighting(t)){line('The word falls on no one.');return;}
     // PG p. 128: golems, constructs, elementals and undead are immune; the target must hear the word but need not know the
     // language (GM ruling, Dec 2026); it saves only with High Intelligence or better, or 6 or more hit dice
@@ -8770,8 +8795,11 @@ function resolveSpell(P){
     if(resisted(t))return;
     const why=cmdSaveWhy(t.M);
     if(why){const need=monSave(t),r=d(20);sys('Save vs spells ('+why+'): d20 <b>'+r+'</b>, needs '+need+'.');if(r>=need){line('The <b class="foe">'+ESC(t.name.toLowerCase())+'</b> ignores the command.');return;}}
-    t.cmd=P.word||'halt';t.cmdBy=w;line(wTag(w)+' commands: “'+cap(t.cmd)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({approach:'turns toward '+(w===ME0?'you':aFirst(w)),die:'drops to the ground as if dead',dive:'throws itself to the ground',flee:'turns to run',grovel:'falls on its face and grovels',halt:'stops where it stands'}[t.cmd]||'hears it')+'.');
-    if(CMD_PRONE.has(t.cmd))t.prone=true;return;}
+    const word=P.word||'halt',casterId=fxActorId(w),src=spSrc(w,I);
+    const order=fAdd(t,'command',{word,casterId,src,lvl:L});
+    if(CMD_PRONE.has(word))fAdd(t,'prone',{casterId,src,word,commandId:order.foeFx.id});
+    line(wTag(w)+' commands: “'+cap(word)+'!” — the <b class="foe">'+ESC(t.name.toLowerCase())+'</b> '+({approach:'turns toward '+(w===ME0?'you':aFirst(w)),die:'drops to the ground as if dead',dive:'throws itself to the ground',flee:'turns to run',grovel:'falls on its face and grovels',halt:'stops where it stands'}[word]||'hears it')+'.');
+    return;}
   if(CURES[k]){const n=cureRoll(k),was=t===ME0?curHp():aHp(t),mx=t===ME0?+CUR.hpMax:aMax(t),now=Math.min(mx,was+n);
     if(t===ME0){if(was<=0)CUR.bound=true;setHp(now);}else{setAHp(t,now);if(was<=0){t.ko=true;t.bound=true;}saveRet();}
     line(wTag(w)+(k==='cure light wounds'?' lays on hands':' casts <b>'+ESC(I.name.toLowerCase())+'</b>')+': <b class="hit">+'+(now-was)+'</b> hit points for '+(t===ME0?'<b>'+ESC(firstName())+'</b>':allyName(t))+' ('+was+' → '+now+')'+(was<=0?' — alive, but out of the fight.':'.'));hud();return;}
@@ -8973,7 +9001,7 @@ function scoutLook(){const T=SCOUT;if(!T)return;const poly=visPoly(T.x,T.y,60),d
 }
 // a foe it comes within reach of strikes at it once; whatever happens, it turns for home
 function scoutDanger(){const T=SCOUT,F=CUR.familiar;
-  const f=FOES.find(f=>alive(f)&&!f.surrendered&&!helpless(f)&&!f.prone&&f.M.attacks&&f.M.attacks.length&&Math.hypot(f.x-T.x,f.y-T.y)<=1.6&&!segCache.move.some(s=>crosses(T.x,T.y,f.x,f.y,s))&&(litAt(T.x,T.y)||f.M.infravision||f.M.mindless));
+  const f=FOES.find(f=>alive(f)&&!f.surrendered&&!helpless(f)&&!fRec(f,'prone')&&f.M.attacks&&f.M.attacks.length&&Math.hypot(f.x-T.x,f.y-T.y)<=1.6&&!segCache.move.some(s=>crosses(T.x,T.y,f.x,f.y,s))&&(litAt(T.x,T.y)||f.M.infravision||f.M.mindless));
   if(!f)return false;const a=f.M.attacks[0],gate=campaignTarget(monThac0(f.M),F.ac??7),r=d(20),nm=f.name.toLowerCase(),An=cap(famArticle(nm));
   if(attackHits(gate,r,r)){const n=Math.max(1,ADNDMonsters.rollDice(a.dmg));F.hp=Math.max(0,F.hp-n);
     logl(An+' '+ESC(nm)+' strikes at your '+F.kind+': hit, '+n+' damage ('+F.hp+'/'+F.hpMax+' left). <span class="sys">d20 '+r+', needs '+rollRequirement(gate)+'</span>');
@@ -9142,7 +9170,7 @@ function combatCondition(w){
   if(w.routing||w.fleeing)return isTurned(w)?'Turned · Fleeing':'Fleeing';
   if(casting(w))return 'Casting';
   if(w.charging)return 'Charging';
-  if(w.prone)return 'Prone';
+  if(fRec(w,'prone'))return 'Prone';
   return '';
 }
 function trackerHud(){
@@ -9688,8 +9716,8 @@ function gmWin(tab){
     W('gm-healco').onclick=()=>{party().forEach(m=>{setAHp(m,aMax(m));m.recoverUntil=null;});saveRet();gmLog('healed your company.');hud();draw();};
     W('gm-givexp').onclick=()=>{const n=Math.max(1,Math.floor(+W('gm-xp').value||0));awardXP(n);gmLog('gave '+n.toLocaleString()+' experience.');hud();gmWin('powers');};
     W('gm-train').onclick=()=>{{const cl=clsList(CUR),o=trainedLevels(CUR),n=readyLevels();cl.forEach((k,i)=>addBookPick(CUR,k,Math.max(0,(+n[i]||0)-(+o[i]||0))));}CUR.levelTrained=readyLevels().join('/');CUR.level=CUR.levelTrained;saveChar(CUR);gmLog('trained you to level '+ESC(CUR.level)+'.');hud();gmWin('powers');};
-    if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;fDrop(f,()=>true,'death');f.routing=false;f.diedRound=CB.round;f.diedSeg=-1;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
-    if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;f.routing=false;f.constricting=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
+    if(W('gm-win'))W('gm-win').onclick=()=>{closeWin();if(!CB)return;CB.foes.filter(fighting).forEach(f=>{f.hp=Math.min(f.hp,0);f.dead=true;fDrop(f,()=>true,'death');fDrop(f,'routed','routing ended');f.routing=false;f.diedRound=CB.round;f.diedSeg=-1;});gmLog('struck down every foe.');CB.hturn=null;endCheck();};
+    if(W('gm-stop'))W('gm-stop').onclick=()=>{closeWin();if(!CB)return;CB.foes.forEach(f=>{if(fighting(f)){f.x=f.hx;f.y=f.hy;fDrop(f,'routed','routing ended');f.routing=false;}});CB.hturn=null;gmLog('ended the fight.');endCombat();};
   }
   if(T==='world'){
     W('gm-dungeon-editor').onclick=()=>DungeonEditor.open();

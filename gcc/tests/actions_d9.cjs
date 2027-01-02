@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const ctx = vm.createContext({structuredClone,crypto:require('node:crypto').webcrypto});
 ctx.window = ctx;
-for (const name of ['gcc-effects.js','gcc-lighting.js','gcc-area-effects.js','gcc-shared-lighting.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
+for (const name of ['gcc-effects.js','gcc-party-effects.js','gcc-lighting.js','gcc-area-effects.js','gcc-shared-lighting.js','adnd-monsters.js', 'adnd-treasure.js']) vm.runInContext(read(name), ctx);
 // Inspect private functions in this test context only.
 vm.runInContext(read('adnd-shared-dungeon.js').replace('root.SharedDungeon={',
   'root.SharedDungeon={create,act,declarations,readKit,supplies,applyDoses,drinkReceipt,utilityAction,options9,thrownEnd,spentShot,seekSegment,available,barriers,'),ctx);

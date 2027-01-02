@@ -374,10 +374,13 @@ function placeEscort(s,map,h){
  const t=paths(map,s,h,1).find(x=>x.steps&&!escorts(s).some(a=>distance(x,a)<.7));
  if(t)h.trail=pos(t);
 }
+function recoveringWeapon(s,unit,key){
+ return unit.roundEffects?.some(e=>e.data.key===key&&e.status==='active'&&e.data.untilRound>s.rounds);
+}
 function missileReason(s,lines,h,f){
  const r=h.kit?.shot;
  if(!r||!r.count)return 'Out of ammunition';
- if(r.rof<1&&h.reloadUntil>s.rounds)return 'Reloading';
+ if(r.rof<1&&recoveringWeapon(s,h,'reload'))return 'Reloading';
  if(!f||!clear(lines,h,f))return 'Choose a visible foe';
  if(distance(h,f)>r.inc)return 'Beyond five range increments';
  if(engaged(s,lines,h).length)return 'Already in melee';
@@ -398,13 +401,13 @@ function available(s,lines,h,key){
  const k=h.kit,near=engaged(s,lines,h).length;
  if(!k)return key==='melee';
  switch(key){
-  case 'charge':return !near&&martial(s,h)&&!k.heavy&&!(h.chargeUntil>s.rounds);
+  case 'charge':return !near&&martial(s,h)&&!k.heavy&&!(recoveringWeapon(s,h,'charge'));
   case 'move':case 'close':return !near;
   case 'flee':return near>0;
   case 'parry':return martial(s,h)&&parryValue(s,h)>0;
   case 'set':return martial(s,h)&&k.set;
   case 'heroic':return martial(s,h)&&k.fighter>=2&&heroicTargets(s,lines,h).length>0;
-  case 'shoot':return !!k.shot?.count&&!near&&!(h.reloadUntil>s.rounds)&&group(s).some(f=>!missileReason(s,lines,h,f));
+  case 'shoot':return !!k.shot?.count&&!near&&!(recoveringWeapon(s,h,'reload'))&&group(s).some(f=>!missileReason(s,lines,h,f));
   case 'turn':return k.turn>0&&!s.battle.turned.includes(h.id)&&group(s).some(f=>ADNDMonsters.get(f.type).undead&&clear(lines,h,f));
   case 'talk':return !s.battle.talked&&group(s).some(f=>ADNDMonsters.get(f.type).person);
   default:return ['melee','wait','none'].includes(key);
@@ -491,7 +494,7 @@ function shoot(s,lines,h,f){
   strike(s,h,t,h.th,r.hit+mod,t.type&&ADNDMonsters.get(t.type).size==='L'?r.large:r.dmg,r.bonus,r.name,true);
   interrupts(s);
  }
- if(r.rof<1)h.reloadUntil=s.rounds+2;
+ if(r.rof<1)root.GHPartyEffects.delay(s,h,'reload',2);
 }
 function turnDead(s,lines,h){
  const b=s.battle;
@@ -517,7 +520,7 @@ function chargeAttack(s,map,h,f){
  check(f&&available(s,lines,h,'charge'),'Charge blocked. End your turn or use your contingency.');
  const route=approach(s,map,h,f,fullMove(h)*2);
  check(route&&route.steps<=Math.floor(b.seg*fullMove(h)/5),'Target moved beyond charge distance.');
- Object.assign(h,pos(route));h.chargeUntil=s.rounds+10;
+ Object.assign(h,pos(route));root.GHPartyEffects.delay(s,h,'charge',10);
  planOf(s,h).charging=true;
  const w=weaponOf(f),can=!helplessFoe(s,f)&&!b.casts.some(c=>c.id===f.id)&&!b.reacted.includes(f.id);
  const set=can&&b.braced.includes(f.id);
@@ -530,7 +533,7 @@ function chargeAttack(s,map,h,f){
 }
 function rush(s,map,f,t,end,M){
  const b=s.battle,p=planOf(s,t);
- Object.assign(f,pos(end));f.chargeUntil=s.rounds+10;
+ Object.assign(f,pos(end));root.GHPartyEffects.delay(s,f,'charge',10);
  b.rushing.push(f.id);
  note(s,f.name+' charges '+t.name+'.');
  contingency(s,map,t,true);
@@ -649,7 +652,7 @@ function supplies(h,p,old,bounded,s={}){
  h.bags=(p.bags||[]).map(([id,k,n])=>({id:String(id),k:k==='extra'?k:'healing',n:clamp(n,0,9999)}));
  h.lighting=null;h.lamp=0;h.lit=false;h.bare=clamp(p.bare,-20,10);
  h.drinks=old?.drinks||[];h.castAway=[];h.bound=false;h.bleed=0;
- h.chargeUntil=old?.chargeUntil||0;h.reloadUntil=old?.reloadUntil||0;
+ if(old?.roundEffects)h.roundEffects=old.roundEffects;
  if(p.lighting)lightsAPI.adopt(h,p.lighting,lightMinute(s));
  equip(h,0);
 }
@@ -1204,7 +1207,7 @@ function enemies(s,map,actors){
    const near=targets.find(t=>M.ranged&&distance(t,f)<=M.ranged.squares&&clear(lines,t,f));
    if(near){strike(s,f,near,monThac0(M),0,M.ranged.dmg,0,M.ranged.name,true);continue}
    const b=s.battle;
-   if(b?.plans&&s.heroes.some(x=>x.kit)&&f.hp&&M.attacks[0]?.weapon&&!(f.chargeUntil>s.rounds)){
+   if(b?.plans&&s.heroes.some(x=>x.kit)&&f.hp&&M.attacks[0]?.weapon&&!(recoveringWeapon(s,f,'charge'))){
     const t=targets.filter(x=>clear(lines,f,x)).sort((a,z)=>distance(f,a)-distance(f,z))[0];
     if(t){
      const end=approach(s,map,f,t,Math.floor(M.move*2/5));

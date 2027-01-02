@@ -7,11 +7,13 @@ for(const file of ['vendor/gc-map-tools/foundry-shim','vendor/gc-map-tools/dunge
 const rand=OSRICDungeon.mulberry32(84);
 Math.random=rand;
 let rolls=0;
+const interruptions=[];
 for(let depth=1;depth<=10;depth++)for(let i=0;i<100;i++){
  const m=OSRICDungeon.wandering(depth,GCCMonsterBook.placeable);
  assert(m&&m.number>=1&&(m.gmOnly?m.name&&!GCCMonsterBook.placeable(ADNDBestiary.get(m.id)):GCCMonsterBook.placeable(ADNDBestiary.get(m.id))));rolls++;
 }
 Object.assign(global,{
+ logSceneRest:(...args)=>interruptions.push(args),
  SC:'dungeon',SCENES:{dungeon:{dungeon:true}},CUR:{},LV:'L2',segCache:{},FOES:[],CB:null,
  S:{cols:50,rows:1},NC:50,NR:1,FT:10/3,ci:Math.floor,cc:i=>i+.5,ftSq:()=>FT,sq5:n=>n*5/FT,
  tok:{x:.5,y:.5},sneaking:false,dist:(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),
@@ -51,6 +53,7 @@ DungeonRest.noise('Battle',new Set([guard.gid]));assert(!guard.sense);
 assert.equal(DungeonRest.noise('Battle',new Set()),null);
 assert.equal(guard.sense.state,'Suspicious');assert.equal(guard.x,17.5);assert(!CB);
 assert(DungeonRest.check(80,[{name:'Sam'}]));
+assert.deepEqual(interruptions,[[28,2,[{name:'Sam'}],true]]);
 assert.equal(clock,30);assert(CB.guard);assert.equal(CB.g.id,guard.gid);
 assert.equal(FOES.length,1);assert.equal(guard.x,6.5);
 assert.equal(DungeonRest.check(80),false);assert.equal(checks,2);

@@ -63,7 +63,14 @@ globalThis.GHEffectPanel=(()=>{
       (e.data.scope==='equipment-light'&&items.has(e.targetId)))).sort((a,b)=>b.endedAt-a.endedAt);
     const seen=new Set(rows.map(r=>r.instanceId||r.id));
     for(const e of book){
-      if(!active(e)||e.targetId!==target||e.category!=='equipment'||seen.has(e.id))continue;
+      if(!active(e)||e.targetId!==target||seen.has(e.id))continue;
+      if(e.category==='combat'){
+        rows.push({id:e.id,instanceId:e.id,grp:e.status==='suppressed'?'supp':'temp',
+          name:e.name,src:'Combat',does:e.type==='combat_rout'?'Fleeing':'Cannot charge again yet',
+          dur:'Until combat ends'});
+        continue;
+      }
+      if(e.category!=='equipment')continue;
       const item=c.actor?.items?.find(r=>String(r._id)===e.sourceId);
       if(!item||(!gm&&item.unid))continue;
       rows.push({id:e.id,grp:e.status==='suppressed'?'supp':'passive',name:e.name,
