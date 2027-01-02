@@ -1,3 +1,4 @@
+import {editSite,validName} from "./sites.mjs";
 import { rosterScope } from "./read-scope.mjs";
 import { addBattle, isLive, occupiedCharacters } from "./campaign-service.mjs";
 import { disposition, negotiate, passageTerms } from "./meeting.mjs";
@@ -50,7 +51,7 @@ import { nearby, bodyRows, transferPack } from "./aftermath.mjs";
 // Rulings (Kurt, Oct 2026): a lone character walks as a party of one; the players start knowing the home village and its ring.
 
 import { isReferee, campaignDay } from "./campaign-service.mjs";
-import { createDungeonOps, DUNGEONS, dungeonPath } from "./dungeon-service.mjs";
+import { createDungeonOps, DUNGEONS as initialLevels, dungeonPath } from "./dungeon-service.mjs";
 import { delvePath, createDelveOps, marching, widthOf } from "./delve-service.mjs";
 
 import { account, ledger, validWage, DEFAULT_WAGE, newContract, MONTH } from "./contracts.mjs";
@@ -71,19 +72,17 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1040.04";
+export const SERVER_BUILD = "v1.1040.05";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
-  const dungeons = rules.dungeonGen ? createDungeonOps({ rules, now, rollDie }) : null;
-  const delves = rules.dungeonGen && rules.delve ? createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, firstDescent:dungeons.firstDescent, placeKey: (name) => W.key(PLACES[name].q, PLACES[name].r), hexKey: (ch) => { const h = ch.hex ?? PLACES[W.WESTMARK.home]; return W.key(h.q, h.r); }, openFightIn: fights?.openIn ?? null, isReferee }) : null;
   const refuse = (code, error) => ({ ok: false, code, error });
   const clean = (o) => JSON.parse(JSON.stringify(o));
   const d6 = () => rollDie(6);
   const owns = (ch, uid) => roster.levelOf(ch, uid) >= roster.OWNERSHIP.OWNER;
   const hexOf = (ch) => ch.hex ?? { q: PLACES[W.WESTMARK.home].q, r: PLACES[W.WESTMARK.home].r };
   const placeAt = (map, h) => map[W.key(h.q, h.r)]?.place ?? null;
-  const placeInfo = (name) => (name && PLACES[name]) || null;
+  const initialPlaces=PLACES;
   /** The monster record behind an encounter's kind ("Goblins" -> goblin; "Scorpions" -> the giant scorpion, W.KIND_RECORDS), or null for men and the rest. */
   const monsterOf = (kind,key=null)=>W.wildernessRecord(rules.MONSTERS,kind,rollDie,key);
   /** The meeting (pass 9): how many (Book II No. Appearing; the referee's option adjusts it), surprise, the distance, their speed against the party's. */
@@ -169,10 +168,18 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const camp = { ...stored, day: campaignDay(stored, now()) }; // the campaign day by the calendar (v1.565.00)
       const ref = isReferee(camp, uid);
       if (!ref && !(camp.members ?? []).includes(uid)) return refuse("forbidden", "you are not in this game");
+      const catalogPath=p.campaign+"/world/sites";
+      const savedBook=await tx.get(catalogPath);
+      const book=savedBook??clean({revision:0,places:initialPlaces,levels:initialLevels});
+      const PLACES=book.places,DUNGEONS=book.levels;
+      const placeInfo=name=>Object.hasOwn(PLACES,name)?PLACES[name]:null;
+      const dungeons = rules.dungeonGen ? createDungeonOps({ rules, now, rollDie, levels:DUNGEONS }) : null;
+      const delves = rules.dungeonGen && rules.delve ? createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, firstDescent:dungeons.firstDescent, placeKey: (name) => W.key(PLACES[name].q, PLACES[name].r), hexKey: (ch) => { const h = ch.hex ?? PLACES[W.WESTMARK.home]; return W.key(h.q, h.r); }, openFightIn: fights?.openIn ?? null, isReferee }) : null;
+      if(op==="siteSave"&&!ref)return refuse("forbidden","Only referees edit places.");
       // A manual board may include a PC on either side and has no
       // exploration encounter link. Abort the entire transaction on overlap,
       // including indirect party movement, trades and companion writes.
-      const readsOnly=["map","parties","delve","fallen","companyRead","encounterDesk"].includes(op)
+      const readsOnly=["siteSave","map","parties","delve","fallen","companyRead","encounterDesk"].includes(op)
         || String(op).startsWith("dungeon");
       const locked=readsOnly?new Set():await occupiedCharacters(tx,cid,camp,true);
       if(camp.live || locked.size){
@@ -207,7 +214,12 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           areas:{wild:"Wilderness",...Object.fromEntries(Object.entries(DUNGEONS).map(([k,v])=>[k,v.name]))}};
       }
       if (String(op ?? "").startsWith("delve")) return delves ? delves.handle(tx, { op, data, cid, uid, ref, camp, stored, p, log }) : refuse("bad-request", "exploring isn't deployed");
-      if (String(op ?? "").startsWith("dungeon")) return dungeons ? dungeons.handle(tx, { op, data, cid, ref }) : refuse("bad-request", "the dungeon levels aren't deployed");
+      if (String(op ?? "").startsWith("dungeon")) {
+        if(!dungeons)return refuse("bad-request","the dungeon levels aren't deployed");
+        const result=await dungeons.handle(tx,{op,data,cid,ref});
+        if(result.ok&&op==="dungeonOpen")tx.set(p.campaign,{...stored,atlasVersion:(stored.atlasVersion??0)+1});
+        return result;
+      }
       if(op==="companyLimit"){
         if(!ref)return refuse("forbidden","Only the referee sets the company limit.");
         if(!Number.isInteger(data.limit)||data.limit<1||data.limit>12)return refuse("bad-request","Choose a limit from 1 to 12.");
@@ -218,7 +230,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const byId = (id) => all.find((c) => c.id === id) ?? null;
       // Full sheets are for the atlas and referee editing. Other commands
       // project the existing map documents, preserving old campaigns in place.
-      const atlas=["map","paint","layout"].includes(op)||(op==="gm"&&data.set?.place);
+      const atlas=["map","paint","layout","siteSave"].includes(op)||(op==="gm"&&data.set?.place);
       const terrain=["move","camp","evade","enter","companyRest","resupply","rest","rumour",
         "seek","offer","recruits","recruit","notice","hire","dismiss","stow","fetch","shop"];
       const discover=["move","evade","rumour"].includes(op);
@@ -258,6 +270,20 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           await region(cells);
         }
       }else if(op==="gm"&&Number.isInteger(data.set?.hex?.q)&&Number.isInteger(data.set.hex.r))await region([data.set.hex]);
+      if(atlas&&!savedBook){
+        for(const [key,h] of Object.entries(map.hexes))if(h.place&&validName(h.place)&&!PLACES[h.place])
+          PLACES[h.place]={...W.parse(key),kind:h.kind||"village",hidden:!!h.hidden,desc:""};
+      }
+      if(op==="siteSave"){
+        const result=editSite(book,map,data);
+        if(!result.ok)return result;
+        const k=result.key,cur=known.hexes[k];
+        if(cur)known.hexes[k]=knownOf(map.hexes[k],!!cur.rumoured,!!cur.far);
+        tx.set(catalogPath,clean(book));
+        tx.set(p.campaign,{...stored,atlasVersion:(stored.atlasVersion??0)+1});
+        tx.set(p.map,clean(map));tx.set(p.known,clean(known));
+        return result;
+      }
       const save=()=>{
         if(full){
           if(seeded)tx.set(p.map,clean(map));
@@ -339,10 +365,16 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const loyalty = ref ? ((await tx.get(p.loyalty)) ?? {}).of ?? {} : undefined;
         const every = dungeons ? await dungeons.summary(tx, cid) : undefined;
         const levels = !every ? undefined : ref ? every : Object.fromEntries(Object.entries(every).filter(([, d]) => d.status === "open")); // the players hear of a level once it is open
+        if(!savedBook)tx.set(catalogPath,clean(book));
         if (seeded) save();
         const places = { ...PLACES };
         for (const [k, h] of Object.entries(map.hexes)) if (h.place && !places[h.place]) { const { q, r } = W.parse(k); places[h.place] = { q, r, kind: h.kind ?? "village", desc: "" }; }
-        return { ok: true, home: W.WESTMARK.home, places, hexes: ref ? map.hexes : known.hexes, full: ref, laidOut: !!map.laidOut, ...(ref ? { known: known.hexes } : {}), ...(ref ? { loyalty } : {}), ...(ref ? { rumours, defaults: { [W.WESTMARK.home]: W.WESTMARK.rumours } } : {}), ...(levels ? { dungeons: levels } : {}), parties: summary(), server: { build: SERVER_BUILD, rules: rules.fightStore?.RULES_VERSION ?? null } };
+        if(!ref){
+          const found=new Set(Object.values(known.hexes).map(h=>h.place));
+          for(const [name,pl] of Object.entries(places))if(pl.hidden&&!found.has(name))delete places[name];
+          for(const [id,d] of Object.entries(levels??{}))if(!places[d.place])delete levels[id];
+        }
+        return { ok: true, ...(ref?{siteRevision:book.revision}:{}), home: W.WESTMARK.home, places, hexes: ref ? map.hexes : known.hexes, full: ref, laidOut: !!map.laidOut, ...(ref ? { known: known.hexes } : {}), ...(ref ? { loyalty } : {}), ...(ref ? { rumours, defaults: { [W.WESTMARK.home]: W.WESTMARK.rumours } } : {}), ...(levels ? { dungeons: levels } : {}), parties: summary(), server: { build: SERVER_BUILD, rules: rules.fightStore?.RULES_VERSION ?? null } };
       }
 
       if (op === "rumours") {
@@ -370,9 +402,17 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           if (data.hidden != null) { next.hidden = !!data.hidden; patch.hidden = !!data.hidden; }
           if (data.place !== undefined) { if (data.place) { next.place = String(data.place).slice(0, 40); next.kind = ["village", "town", "ruin", "castle", "city", "abbey"].includes(data.kind) ? data.kind : "village"; } else { delete next.place; delete next.kind; } patch.place = next.place ?? ""; patch.kind = next.kind ?? ""; }
           if (!next.track) delete next.track; if (!next.ford) delete next.ford; if (!next.hidden || !next.place) delete next.hidden;
+          if(cur.place!==next.place && cur.place && PLACES[cur.place])return refuse("bad-request","Saved places keep their map hex.");
+          if(next.place && (data.place!==undefined||data.hidden!=null)){
+            const prev=PLACES[next.place];
+            if(!validName(next.place)|| (prev&&(prev.q!==q||prev.r!==r)))return refuse("bad-request","Choose a unique place name.");
+            if(prev)next.kind=patch.kind=prev.kind;
+            PLACES[next.place]={...prev,q,r,kind:next.kind??"village",hidden:!!next.hidden};
+          }
           map.hexes[k] = next; map.painted[k] = patch; last = next;
           if (known.hexes[k]) known.hexes[k] = knownOf(next, !!known.hexes[k].rumoured, !!known.hexes[k].far);
         }
+        book.revision++;tx.set(catalogPath,clean(book));
         map.paintedAt = now();
         tx.set(p.map, clean(map)); tx.set(p.known, clean(known));
         return { ok: true, hex: last, count: list.length };
@@ -381,6 +421,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         // the referee lays the kingdom out over an old radius-5 map (or again): the generator's sheet, his painting kept, the players' known hexes refreshed
         if (!ref) return refuse("forbidden", "only the referee lays out the map");
         if (!WM) return refuse("bad-request", "the generator isn't deployed");
+        book.revision++;tx.set(catalogPath,clean(book));
         map.hexes = layOut(map.painted ?? {}); map.laidOut = true; map.laidOutAt = now();
         for (const k of Object.keys(known.hexes)) { if (map.hexes[k]) known.hexes[k] = knownOf(map.hexes[k], !!known.hexes[k].rumoured, !!known.hexes[k].far); else delete known.hexes[k]; }
         tx.set(p.map, clean(map)); tx.set(p.known, clean(known));

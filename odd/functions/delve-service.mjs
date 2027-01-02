@@ -218,7 +218,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
 
     /* ---------- going down ---------- */
     if (op === "delveEnter") {
-      if(info.above)return refuse("bad-request","Enter Fosscraig through Level 1.");
+      if(info.above)return refuse("bad-request","Enter "+info.place+" through Level 1.");
       if (L.status !== "open") return refuse("bad-request", "the level isn't open to the players yet");
       const above = all.filter((c) => !c.under), pt = P.partyOf(above, String(data.id ?? ""), hexKey);
       if (!pt) return refuse("not-found", "no such party on the map");

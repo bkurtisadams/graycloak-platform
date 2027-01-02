@@ -34,7 +34,10 @@ const UNDO = 10;
 const TOOLS = { floor: null, rock: "#", door: "+", secret: "s", oneway: "o", stairs: null, trap: null };
 const int = (v) => (Number.isInteger(Number(v)) ? Number(v) : NaN);
 
-export function createDungeonOps({ rules, now, rollDie }) {
+export function createDungeonOps({ rules, now, rollDie, levels = DUNGEONS }) {
+  return levelOps(rules,now,rollDie,levels);
+}
+function levelOps(rules,now,rollDie,DUNGEONS) {
   const G = rules.dungeonGen, U = rules.underworld;
   const rng = () => (rollDie(1000000) - 1) / 1000000;
   const refuse = (code, error) => ({ ok: false, code, error });
@@ -156,7 +159,7 @@ export function createDungeonOps({ rules, now, rollDie }) {
     if (op === "dungeonMake") {
       if (L?.status === "open") return refuse("bad-request", "the players can go down already; edit it instead of laying it out again");
       const [flag,layout]=prepared[lid]??[];
-      const fresh = layout && data.opts?.[flag]===true ? G.clearGeneratedEntrance(layout(now)) : make(lid, options(data.opts));
+      const fresh = layout && data.opts?.[flag]===true ? G.clearGeneratedEntrance(layout(now)) : make(lid, options({rooms:DUNGEONS[lid].target,...data.opts}));
       tx.set(path, clean(fresh));
       return { ok: true, level: view(fresh) };
     }

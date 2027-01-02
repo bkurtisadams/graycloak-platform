@@ -689,6 +689,16 @@ try {
     mark("G3 referee village excludes dungeon levels");
     const gm=await player("ref",1280,800,false);
     await gm.locator('[data-sbtab="scenes"]').click();
+    mark("M3 create a two-level ruin in Scenes");
+    await gm.locator("#scSites").click();
+    const editor=gm.locator("#siteEditor");
+    await editor.locator('[name=title]').fill("Old Keep");
+    await editor.locator('[name=q]').fill("3");
+    await editor.locator('[name=r]').fill("-3");
+    await editor.locator('[name=kind]').selectOption("ruin");
+    await editor.locator('[name=depth]').fill("2");
+    await editor.locator('[type=submit]').click();
+    await gm.locator('[data-sc-dungeon^="site-"]').nth(1).waitFor();
     await gm.locator('[data-sc-place="Langstead"]').click();
     await gm.locator(".vgscene").waitFor();
     await gm.waitForFunction(()=>!document.querySelector("[data-sc-dungeon]"));

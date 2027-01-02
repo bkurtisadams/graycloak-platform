@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1040.04">
-<link rel="stylesheet" href="./exploration.css?v=1.1040.04">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1040.04">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1040.04">
+<link rel="stylesheet" href="./table-shell.css?v=1.1040.05">
+<link rel="stylesheet" href="./exploration.css?v=1.1040.05">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1040.05">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1040.05">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1040.04">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1040.05">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -158,7 +158,7 @@
    <section class="sb-pane" id="trackerPane" data-sbpane="tracker" aria-label="Tracker"><div class="sb-head"><button type="button" class="sbtn" id="tkActive" hidden>Active battles</button><button type="button" class="sbtn" id="tkHistory">History</button><button type="button" class="sbtn" id="tkPop" aria-controls="trackerWindow">Pop out Tracker</button><button id="otherBattle" class="sbtn" aria-live="polite" hidden></button><div class="tk-pick" id="tkPick" hidden><select id="tkFight" aria-label="Fight"></select><button type="button" class="sbtn" id="tkNew" title="Set up a new fight">New</button><button type="button" class="sbtn" id="tkEnd" title="End the live fight: its outcome goes back to the characters">End</button></div>
     <div class="tk-filters" id="tkFilters"><button type="button" data-tkf="all" class="on">All</button><button type="button" data-tkf="waiting">Waiting</button><button type="button" data-tkf="mine">Mine</button><span class="tk-when" id="tkWhen"></span></div></div>
     <div id="tkSummary" hidden></div><div class="sb-list" id="tracker"></div></section>
-   <section class="sb-pane" data-sbpane="scenes" aria-label="Scenes"><div class="sb-head"><input type="search" id="scSearch" placeholder="Search scenes" aria-label="Search scenes"><button type="button" class="sbtn" id="scRumours" title="What a round of drinks buys at each inn" hidden>Rumours</button></div><div class="sb-list" id="gamePlaces"></div></section>
+   <section class="sb-pane" data-sbpane="scenes" aria-label="Scenes"><div class="sb-head"><input type="search" id="scSearch" placeholder="Search scenes" aria-label="Search scenes"><button type="button" class="sbtn" id="scSites" hidden>Places</button><button type="button" class="sbtn" id="scRumours" title="What a round of drinks buys at each inn" hidden>Rumours</button></div><div class="sb-list" id="gamePlaces"></div></section>
    <section class="sb-pane" data-sbpane="settings" aria-label="Settings"><div class="sb-head" id="setHead" hidden></div><div class="sb-body" id="setBody"></div></section>
   </div>
   <div class="sb-players" id="sbPlayers" aria-label="Players" hidden></div>
@@ -253,29 +253,29 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1040.04";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1040.04";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1040.04";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1040.04";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1040.04";
+import { esc } from "./ui-text.mjs?v=1.1040.05";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1040.05";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1040.05";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1040.05";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1040.05";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
-import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1040.04";
-import {bindCamera, mapPoint, fingers, fitBounds} from "./map-camera.mjs?v=1.1040.04";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1040.04";
-import {directory,battleRows} from "./active-battles.mjs?v=1.1040.04";
-import {openHistory} from "./battle-history.mjs?v=1.1040.04";
+import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1040.05";
+import {bindCamera, mapPoint, fingers, fitBounds} from "./map-camera.mjs?v=1.1040.05";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1040.05";
+import {directory,battleRows} from "./active-battles.mjs?v=1.1040.05";
+import {openHistory} from "./battle-history.mjs?v=1.1040.05";
 import { connectOnline } from "./online.mjs";
-import {itinerary,roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1040.04";
-import { compareBuild } from "./build-version.mjs?v=1.1040.04";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1040.04";
+import {itinerary,roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1040.05";
+import { compareBuild } from "./build-version.mjs?v=1.1040.05";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1040.05";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1040.04";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1040.04";
+import * as dmap from "./dungeon-map.mjs?v=1.1040.05";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1040.05";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1040.04";
+import * as vg from "./village-ui.mjs?v=1.1040.05";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -988,10 +988,12 @@ function startTableWatchers() {
     api.watchGame(table.cid, (g) => { if (g) {
       const updated=table.game && (g.encounterRules?.revision!==table.game.encounterRules?.revision ||
         g.dungeonMode!==table.game.dungeonMode);
+      const atlasChanged=(g.atlasVersion??0)!==(table.game?.atlasVersion??0);
       const previous=table.game?.battles??[];
       table.game = { ...(table.game ?? {}), ...routeBattles(g) }; applyGame();
       if(table.game.battles.some(b=>!previous.some(old=>old.fid===b.fid))) loadTableFights();
       if(updated){refreshParties();refreshDelve();}
+      if(atlasChanged&&world.loaded)loadWorld(true).then(renderScenes);
     } else tableProblem("Campaign unavailable."); }, tableProblem, ok=>tableConnection(ok && !!table.game)),
     api.watchPresence(table.cid, (p) => { table.presence = p; renderPresence(); renderGamePlayers(); }),
     api.watchFolders(table.cid, (list) => { table.folders = list; if (sbTab === "party") renderRoster(); }),
@@ -1009,7 +1011,7 @@ function followRefereeCharacter(previous, list) {
   openDelve(character.under.lid, character.id);
   return true;
 }
-function stopTableWatchers() { battleDirectory.close(); stopOtherBattles(); for (const u of table.unsubs ?? []) u(); table.unsubs = []; }
+function stopTableWatchers() { $("#siteEditor")?.close(); battleDirectory.close(); stopOtherBattles(); for (const u of table.unsubs ?? []) u(); table.unsubs = []; }
 /** Leaving the table (sign-out): every listener and the presence heartbeat go with it. */
 function stopTable() {
   drafting=false; pendingBoard=null;
@@ -1929,9 +1931,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1040.04";
+const BUILD = "v1.1040.05";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1040.04";
+const SERVER_NEEDED = "v1.1040.05";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -1952,7 +1954,7 @@ async function loadWorld(force = false) {
   const r = await online.api.world("map", table.cid);
   world.loading = false;
   if(world.reloadPending || role!==PLAYER){world.reloadPending=false;return loadWorld(true);}
-  if (r.ok) { world.loaded = true; world.hexes = r.hexes ?? {}; world.known = r.known ?? null; world.places = r.places ?? {}; world.home = r.home ?? "Langstead"; world.full = !!r.full; world.laidOut = r.laidOut !== false; world.rumours = r.rumours ?? {}; world.loyalty = r.loyalty ?? null; world.defaults = r.defaults ?? {}; world.dungeons = r.dungeons ?? {}; world.parties = r.parties ?? []; world.server = r.server ?? null; world.error = ""; }
+  if (r.ok) { world.siteRevision=r.siteRevision; world.loaded = true; world.hexes = r.hexes ?? {}; world.known = r.known ?? null; world.places = r.places ?? {}; world.home = r.home ?? "Langstead"; world.full = !!r.full; world.laidOut = r.laidOut !== false; world.rumours = r.rumours ?? {}; world.loyalty = r.loyalty ?? null; world.defaults = r.defaults ?? {}; world.dungeons = r.dungeons ?? {}; world.parties = r.parties ?? []; world.server = r.server ?? null; world.error = ""; }
   else world.error = r.error ?? "Couldn't load the map.";
   renderVersion();
   renderLobbyStage();
@@ -1998,7 +2000,7 @@ async function worldOp(op, data) {
   }
   if (r.ok && r.parties) { applyPartyReply(r); if (sbTab === "party") renderRoster(); }
   if(r.ok && r.discovered && world.loaded)Object.assign(world.full?world.known:world.hexes,r.discovered);
-  if(r.ok && !r.partialParties && !r.discovered && ["move","camp","rumour","evade"].includes(op))await loadWorld(true);
+  if(r.ok && (Object.values(r.discovered??{}).some(h=>h.place&&!world.places[h.place]) || (!r.partialParties && !r.discovered && ["move","camp","rumour","evade"].includes(op))))await loadWorld(true);
   else renderLobbyStage();
   return r;
 }
@@ -2964,6 +2966,7 @@ function renderScenes() {
   const inIt = inFight ? ready.filter((c) => mine(c) && state.figures.some((x) => x.charId === c.id)) : [];
   if (live) html += row({ title: lf?.title ?? "The fight", kind: `battle${lf?.round ? ` · round ${lf.round}` : ""}`, who: names(inIt), on: inFight, act: `data-sc-fight="${esc(live)}"`, tag: "live" });
   el.innerHTML = html || `<div class="note">${q ? "No scene by that name." : "No scenes yet."}</div>`;
+  $("#scSites").hidden = PLAYER;
   $("#scRumours").hidden = PLAYER;
   const go = (b, fn) => { b.addEventListener("click", (e) => { if (!e.target.closest("button")) fn(); }); b.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === b) fn(); }); };
   el.querySelectorAll("[data-sc-kingdom]").forEach((b) => go(b, () => { if (PLAYER) { const c = roadFolk.find(mine) ?? myChars(uid)[0]; if (c) openWorld(c.id); } else openWorld(null); }));
@@ -2974,6 +2977,19 @@ function renderScenes() {
   $("#scMore")?.addEventListener("click", () => { scn.more = !scn.more; renderScenes(); });
 }
 $("#scSearch").addEventListener("input", (e) => { scn.q = e.target.value; renderScenes(); });
+import {editPlaces} from "./site-editor.mjs?v=1.1040.05";
+$("#scSites").onclick=async()=>{
+  const cid=table.cid;
+  if(PLAYER)return;
+  await loadWorld(true);
+  if(PLAYER||cid!==table.cid||!world.full||world.error)return;
+  editPlaces({...world,sel:lobby.view?.sel},async fields=>{
+    if(PLAYER||cid!==table.cid)return {ok:false,error:"Reopen this campaign."};
+    const result=await online.api.world("siteSave",cid,fields);
+    if(result.ok&&cid===table.cid){await loadWorld(true);renderScenes();}
+    return result;
+  });
+};
 $("#scRumours").addEventListener("click", openRumours);
 /** The Level key, popped out of the Scenes tab: it follows the level on the stage and closes when the stage leaves it. */
 function openKeyDialog() { dlg.kind = "key"; openDialog(`Level key: ${world.dungeons?.[dungeon.lid]?.name ?? "the level"}`, "", sideAt()); renderKeyDialog(); }
@@ -3003,7 +3019,7 @@ async function loadDungeon() {
   const r = await online.api.world("dungeon", table.cid, { lid });
   dungeon.loading = false;
   if(lid!==dungeon.lid) { if(lobby.view?.dungeon) loadDungeon(); return; }
-  if (r.ok) { dungeon.level = r.level; dungeon.loaded = true; dungeon.error = ""; if (!r.level) dungeon.gen ??= r.info?.level>1 ? {...DG_GEN(),rooms:r.info.target,width:110,height:84} : DG_GEN(); }
+  if (r.ok) { dungeon.level = r.level; dungeon.loaded = true; dungeon.error = ""; if (!r.level) dungeon.gen ??= r.info?.level>1 ? {...DG_GEN(),rooms:r.info.target,width:110,height:84} : {...DG_GEN(),rooms:r.info?.target??36}; }
   else dungeon.error = r.error ?? "Couldn't load the level.";
   renderLobbyStage();
 }
@@ -3397,9 +3413,9 @@ function dungeonGenHtml(info) {
   const num = (k, v, w = 90, lo = 0, hi = 999999) => `<input type="number" data-dg-gen="${k}" value="${v}" min="${lo}" max="${hi}" style="width:${w}px">`;
   return `<div class="dg-gen"><form id="dgGen" onsubmit="return false">
     <div><h2>${esc(info.name)} isn\u2019t mapped yet</h2><p>Lay it out with the DMG\u2019s random dungeon tables (simplified), stock it by Book III, then edit what you like before anyone goes down.</p>${info.level>1?"<p>Without a draft, the first descent generates and opens this level. Saving a draft keeps it closed until you open it.</p>":""}</div>
-    ${info.level===4?`<div><button type="button" class="primary" data-dg="ossuary" ${busy}>Prepare the Silent Ossuary</button><p>55 keyed rooms and a funeral bell puzzle. First descent uses this map by default. The settings below generate a random alternative.</p></div>`:""}
-    ${info.level===3?`<div><button type="button" class="primary" data-dg="warrens" ${busy}>Prepare the Goblin Warrens</button><p>50 keyed rooms with two sluices and a flooded treasury. First descent uses this map by default. The settings below generate a random alternative.</p></div>`:""}
-    ${info.level===2?`<div><button type="button" class="primary" data-dg="barracks" ${busy}>Prepare the Forgotten Barracks</button><p>45 keyed rooms and a sealed payroll. This is the default on first descent. Use the settings below for a random alternative.</p></div>`:""}
+    ${dungeon.lid==="fosscraig-4"?`<div><button type="button" class="primary" data-dg="ossuary" ${busy}>Prepare the Silent Ossuary</button><p>55 keyed rooms and a funeral bell puzzle. First descent uses this map by default. The settings below generate a random alternative.</p></div>`:""}
+    ${dungeon.lid==="fosscraig-3"?`<div><button type="button" class="primary" data-dg="warrens" ${busy}>Prepare the Goblin Warrens</button><p>50 keyed rooms with two sluices and a flooded treasury. First descent uses this map by default. The settings below generate a random alternative.</p></div>`:""}
+    ${dungeon.lid==="fosscraig-2"?`<div><button type="button" class="primary" data-dg="barracks" ${busy}>Prepare the Forgotten Barracks</button><p>45 keyed rooms and a sealed payroll. This is the default on first descent. Use the settings below for a random alternative.</p></div>`:""}
     <label class="fld">Seed<span>${num("seed", o.seed, 90, 0, 2147483647)}<button type="button" data-dg="seed">New seed</button></span></label>
     <label class="fld">Rooms<span>${num("rooms", o.rooms, 70, 4, 80)}<span class="hint">stops here and closes what\u2019s still open</span></span></label>
     <label class="fld">Sheet<span>${num("width", o.width, 60, 30, 120)}\u00d7${num("height", o.height, 60, 30, 90)}<span class="hint" id="dgFeet">squares \u00b7 ${o.width * 10}\u2032 \u00d7 ${o.height * 10}\u2032</span></span></label>

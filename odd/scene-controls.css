@@ -222,3 +222,13 @@
 #activeBattles strong {color:#215e58}
 #activeBattles .ab-priority strong {color:#954215}
 @media(max-width:480px){#activeBattles article {flex-direction:column;align-items:stretch}#activeBattles {padding:10px}}
+
+#siteEditor{width:min(28rem,94vw);max-height:90dvh;overflow:auto;background:#f8efda;color:#33291e;border:2px solid #745634;border-radius:.6rem;padding:1rem}
+#siteEditor::backdrop{background:#100e0b99}
+#siteEditor header,#siteEditor .pair{display:flex;align-items:center;justify-content:space-between;gap:.8rem}
+#siteEditor h2{margin:0;font-size:1.25rem}
+#siteEditor label{display:block;flex:1;min-width:0;margin:.55rem 0;font-weight:600}
+#siteEditor :is(input:not([type=checkbox]),textarea,select){display:block;width:100%;box-sizing:border-box;padding:.4rem;margin-top:.2rem;background:#fffdf7;color:#292216;border:1px solid #aa9472;border-radius:.2rem;font:inherit;font-weight:400}
+#siteEditor p{font-size:.9rem;line-height:1.35}
+#siteEditor strong{display:block;color:#93251c;margin-bottom:.6rem}
+#siteEditor button{padding:.45rem .8rem;cursor:pointer}

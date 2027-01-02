@@ -53,7 +53,7 @@ export async function rosterScope(tx,p,{op,data,uid,ref,home,lid,owns}){
     }
     return result();
   }
-  if(["paint","layout","rumours"].includes(op))return [];
+  if(["paint","layout","rumours","siteSave"].includes(op))return [];
   const many=["move","camp","party","evade","stand","companyRest"].includes(op)&&Array.isArray(data.ids);
   const ids=many?[]:[data.id];
   if(many)
