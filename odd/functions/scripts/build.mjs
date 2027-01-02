@@ -7,6 +7,8 @@
 // node_modules there is kept between builds and brought up to date with
 // npm install, because the CLI loads the functions locally before deploying.
 
+import { ENFORCE_APP_CHECK } from '../protection.mjs';
+import { ODD_APP_CHECK_SITE_KEY } from '../../firebase-config.js';
 import { cp, rm, mkdir, writeFile, readdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -18,9 +20,12 @@ const platform = path.resolve(functionsDir, '..', '..');
 const rulesSource = path.join(platform, 'packages', 'odd-chainmail-rules');
 const out = path.join(platform, 'graycloak-adnd', 'odd-functions');
 
+if (ENFORCE_APP_CHECK && !ODD_APP_CHECK_SITE_KEY.trim())
+  throw Error("Configure the OD&D App Check site key before enforcement.");
 await mkdir(out, { recursive: true });
 for (const entry of await readdir(out)) if (entry !== 'node_modules') await rm(path.join(out, entry), { recursive: true, force: true });
-for (const file of ['index.js', 'history-query.mjs', 'aftermath.mjs', 'meeting.mjs', 'fight-service.mjs', 'campaign-service.mjs', 'character-service.mjs', 'world-service.mjs', 'read-scope.mjs', 'sites.mjs', 'contracts.mjs', 'recruitment.mjs', 'company.mjs', 'ossuary.mjs', 'warrens.mjs', 'barracks.mjs', 'dungeon-service.mjs', 'delve-service.mjs', 'package.json']) await cp(path.join(functionsDir, file), path.join(out, file));
+for (const file of ['index.js', 'protection.mjs', 'history-query.mjs', 'aftermath.mjs', 'meeting.mjs', 'fight-service.mjs', 'campaign-service.mjs', 'character-service.mjs', 'world-service.mjs', 'read-scope.mjs', 'sites.mjs', 'contracts.mjs', 'recruitment.mjs', 'company.mjs', 'ossuary.mjs', 'warrens.mjs', 'barracks.mjs', 'dungeon-service.mjs', 'delve-service.mjs', 'package.json']) await cp(path.join(functionsDir, file), path.join(out, file));
+await cp(path.join(platform,'odd','firebase-config.js'),path.join(out,'firebase-config.js'));
 for (const entry of ['index.js', 'package.json', 'src']) await cp(path.join(rulesSource, entry), path.join(out, 'app', 'rules', entry), { recursive: true });
 await writeFile(path.join(out, '.gitignore'), '# Built by odd\\functions\\scripts\\build.mjs; not source.\n*\n');
 await writeFile(path.join(out, 'README.txt'), 'Built by odd\\functions\\scripts\\build.mjs (deploy.bat). Do not edit: every build replaces this folder.\n');

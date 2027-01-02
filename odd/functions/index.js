@@ -19,6 +19,8 @@
 // builds the deployable folder graycloak-adnd\odd-functions ("odd" codebase).
 // ---------------------------------------------------------------------------
 
+import { ENFORCE_APP_CHECK, protect } from "./protection.mjs";
+import { ODD_FIREBASE_CONFIG } from "./firebase-config.js";
 import { runWithHistory } from "./history-query.mjs";
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { setGlobalOptions } from 'firebase-functions/v2';
@@ -83,18 +85,18 @@ const resolveUser = async (email) => {
 };
 const service = createFightService({ rules, store, newSeed: () => randomInt(2 ** 31), resolveUser, rollDie: (n) => randomInt(1, n + 1) });
 
-const signedIn = (request) => {
-  if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in first.');
-  return request.auth.uid;
-};
+function callable(endpoint,options,handler) {
+  return onCall({...options,enforceAppCheck:ENFORCE_APP_CHECK},
+    protect({db,HttpsError,appId:ODD_FIREBASE_CONFIG.appId},endpoint,handler));
+}
 
-export const oddCreateFight = onCall({ timeoutSeconds: 60, memory: '512MiB' }, (request) => service.create({ uid: signedIn(request), name: request.auth.token.name || request.auth.token.email, data: request.data }));
-export const oddDeleteFight = onCall({ timeoutSeconds: 120, memory: '512MiB' }, (request) => service.remove({ uid: signedIn(request), data: request.data }));
-export const oddAction = onCall({ timeoutSeconds: 60, memory: '512MiB' }, (request) => service.act({ uid: signedIn(request), data: request.data }));
-export const oddChat = onCall({ timeoutSeconds: 30, memory: '256MiB' }, (request) => service.chat({ uid: signedIn(request), data: request.data }));
+export const oddCreateFight = callable("oddCreateFight", { timeoutSeconds: 60, memory: '512MiB' }, (request) => service.create({ uid: request.auth.uid, name: request.auth.token.name || request.auth.token.email, data: request.data }));
+export const oddDeleteFight = callable("oddDeleteFight", { timeoutSeconds: 120, memory: '512MiB' }, (request) => service.remove({ uid: request.auth.uid, data: request.data }));
+export const oddAction = callable("oddAction", { timeoutSeconds: 60, memory: '512MiB' }, (request) => service.act({ uid: request.auth.uid, data: request.data }));
+export const oddChat = callable("oddChat", { timeoutSeconds: 30, memory: '256MiB' }, (request) => service.chat({ uid: request.auth.uid, data: request.data }));
 const games = createCampaignService({ palette: rules.fightView.PLAYER_COLOURS, refereeColour: rules.fightView.REFEREE_COLOUR, store, newCode: () => Array.from({ length: 8 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('') });
-export const oddCampaign = onCall({ timeoutSeconds: 30, memory: '256MiB' }, (request) => games.handle({ uid: signedIn(request), email: request.auth.token.email, name: request.auth.token.name || request.auth.token.email, data: request.data }));
+export const oddCampaign = callable("oddCampaign", { timeoutSeconds: 30, memory: '256MiB' }, (request) => games.handle({ uid: request.auth.uid, email: request.auth.token.email, name: request.auth.token.name || request.auth.token.email, data: request.data }));
 const roster = createCharacterService({ rules, store, rollDie: (n) => randomInt(1, n + 1), newId: () => `ch${Date.now().toString(36)}${randomInt(36 ** 4).toString(36)}` });
-export const oddCharacter = onCall({ timeoutSeconds: 30, memory: '256MiB' }, (request) => roster.handle({ uid: signedIn(request), data: request.data }));
+export const oddCharacter = callable("oddCharacter", { timeoutSeconds: 30, memory: '256MiB' }, (request) => roster.handle({ uid: request.auth.uid, data: request.data }));
 const world = createWorldService({ rules, store, rollDie: (n) => randomInt(1, n + 1), fights: service });
-export const oddWorld = onCall({ timeoutSeconds: 30, memory: '256MiB' }, (request) => world.handle({ uid: signedIn(request), data: request.data }));
+export const oddWorld = callable("oddWorld", { timeoutSeconds: 30, memory: '256MiB' }, (request) => world.handle({ uid: request.auth.uid, data: request.data }));

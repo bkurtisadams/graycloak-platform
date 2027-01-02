@@ -24,7 +24,7 @@
 // ---------------------------------------------------------------------------
 
 import { fightChannel } from './fight-sync.mjs?v=1.1038.52';
-import { ODD_FIREBASE_CONFIG } from './firebase-config.js';
+import { ODD_FIREBASE_CONFIG, ODD_APP_CHECK_SITE_KEY } from './firebase-config.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
 
@@ -33,16 +33,26 @@ export async function connectOnline({ emulators = false } = {}) {
     import(`${SDK}/firebase-app.js`), import(`${SDK}/firebase-auth.js`),
     import(`${SDK}/firebase-firestore.js`), import(`${SDK}/firebase-functions.js`)
   ]);
-  return onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators);
+  const siteKey=ODD_APP_CHECK_SITE_KEY.trim();
+  const checkSdk=siteKey&&!emulators?await import(`${SDK}/firebase-app-check.js`):null;
+  return onlineClient({appSdk,authSdk,fsSdk,fnSdk,checkSdk,siteKey},emulators);
 }
 
 // Keep the transport injectable for offline listener and reconnect tests.
-export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
+const checkedApps=new WeakSet();
+export function onlineClient({appSdk,authSdk,fsSdk,fnSdk,checkSdk,siteKey},emulators=false) {
   // GCC uses Firebase's default app. The app name is part of the persisted
   // Auth session key, so production must use the same name to share sign-in.
   const appName = emulators ? 'odd-emulator' : '[DEFAULT]';
   const app = appSdk.getApps().find(candidate => candidate.name === appName)
     ?? appSdk.initializeApp(ODD_FIREBASE_CONFIG, appName);
+  if(!emulators && siteKey && !checkedApps.has(app)){
+    checkSdk.initializeAppCheck(app,{
+      provider:new checkSdk.ReCaptchaEnterpriseProvider(siteKey),
+      isTokenAutoRefreshEnabled:true
+    });
+    checkedApps.add(app);
+  }
   const auth = authSdk.getAuth(app);
   const db = fsSdk.getFirestore(app);
   const fns = fnSdk.getFunctions(app, 'us-central1');
@@ -65,7 +75,14 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
     if (paused && !(fn===gameCall && ["here","open"].includes(data.op)))
       return {ok:false,code:"syncing",error:"Reconnecting. Wait for the current campaign before acting."};
     try { return (await fn(data)).data; }
-    catch (error) { return { ok: false, code: error?.code ?? 'error', error: error?.message ?? String(error) }; }
+    catch (error) {
+      const seconds=error?.details?.retryAfterSeconds;
+      if(error?.code==="functions/resource-exhausted"&&Number.isInteger(seconds))
+        return {ok:false,code:error.code,retryAfterSeconds:seconds,error:error.message};
+      if(error?.code==="functions/unauthenticated"&&auth.currentUser)
+        return {ok:false,code:error.code,error:"Session or app verification failed. Reload the game and sign in again."};
+      return { ok: false, code: error?.code ?? 'error', error: error?.message ?? String(error) };
+    }
   };
 
   async function recentPage(cid,cursor=null) {

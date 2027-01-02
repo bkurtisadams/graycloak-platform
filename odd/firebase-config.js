@@ -11,3 +11,7 @@ export const ODD_FIREBASE_CONFIG = Object.freeze({
   messagingSenderId: '367365603870',
   appId: '1:367365603870:web:5a854f86d68ddbddd9e40f'
 });
+
+// Public reCAPTCHA Enterprise web site key. See functions/M4.md.
+// Leave empty until this web app is registered with Firebase App Check.
+export const ODD_APP_CHECK_SITE_KEY = '';
