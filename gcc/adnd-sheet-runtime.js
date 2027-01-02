@@ -6095,6 +6095,8 @@ var api = {
     if (ret) RET = ret;
     else loadRet();
     const owner=String(CUR._id);
+    GHEffects.migrate(owner,CUR);
+    for(const m of RET.members||[])GHEffects.migrate(m.personalPC?String(m.ch._id):owner,m.ch||m,m.id);
     const floor=GHEffects.lastMinute(owner,[CUR,...(RET.members||[]).map(m=>m.ch||m)]);
     GHTime.sync([owner],null,floor);
     GHHealth.prepare(CUR,CUR,nowAbs(),owner);

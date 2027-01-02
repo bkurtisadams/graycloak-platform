@@ -50,6 +50,84 @@ globalThis.GHEffects=(()=>{
     return e;
   }
   const key=id=>ADNDWhere.scoped('gh-effects',text(id));
+  // EF18. Strict validation (including cloud imports) never invokes recovery.
+  // Only a damaged local save can reach the interactive path.
+  function shape(e){
+    check(e);
+    if(!e.data||!Array.isArray(e.modifiers)||!Array.isArray(e.triggers))
+      throw Error('Missing effect details');
+    for(const mod of e.modifiers)text(mod?.stat);
+    for(const trigger of e.triggers)text(trigger);
+    const d=e.data,s=d.scope,t=e.targetId;
+    if(s!==undefined)text(s);
+    if(s?.startsWith('health:')){
+      if(s!=='health:'+t||e.category!=='health'||e.type!=='health_'+text(d.key)||
+         (d.key==='recovery'&&(e.duration===null||e.expiresAt%10))||
+         (d.throughMinute!=null&&(!validTick(d.throughMinute)||tick(d.throughMinute)<e.startedAt)))
+        throw Error('Invalid wound');
+    }else if(s?.startsWith('character-spells:')){
+      const key=text(d.key),type=globalThis.GHCharacterSpells?.typeFor?.(key);
+      if(s!=='character-spells:'+t||!['spell','monster'].includes(e.category)||
+         (globalThis.GHCharacterSpells?.typeFor&&type!==e.type)||
+         (e.type.startsWith('monster_')!==(e.category==='monster'))||
+         (d.key==='shadowDrain'&&(!Array.isArray(d.expiries)||!d.expiries.every(validTick)||
+           d.sources!=null&&!Array.isArray(d.sources)))||
+         (d.key==='mirror'&&d.images!=null&&!validTick(d.images))||
+         (d.key==='str'&&d.bonus!=null&&!Number.isFinite(d.bonus)))throw Error('Invalid character spell');
+    }else if(s?.startsWith('spell-light:')){
+      if(s!=='spell-light:'+t||e.type!=='spell_light'||e.duration===null)throw Error('Invalid light spell');
+    }else if(s==='equipment-light'&&(!['torch_light','lantern_light'].includes(e.type)||
+      e.sourceId!==t||e.duration===null))throw Error('Invalid light source');
+    return e;
+  }
+  const declined=new Map(),repaired=new WeakSet();
+  function preserve(owner,kind,raw,summary){
+    writable();
+    const prefix=ADNDWhere.scoped('gh-recovery',owner)+':'+kind;
+    const stop='Effect recovery paused for '+owner+'. Reload to retry or restore a backup.';
+    if(declined.get(prefix)===raw)throw Error(stop);
+    if(!globalThis.confirm?.('Damaged '+kind+' effects for '+owner+'. '+summary+
+      ' Save the original locally and continue? Missing effects may change play. Cancel to leave this data unchanged.')){
+      declined.set(prefix,raw);
+      throw Error(stop);
+    }
+    const k=prefix+':'+newId();
+    try{
+      if(localStorage.getItem(k)!==null)throw Error();
+      localStorage.setItem(k,raw);
+      if(localStorage.getItem(k)!==raw)throw Error();
+    }catch{throw Error('Could not back up effects. Free browser storage and reload.')}
+    console.warn('Original effects saved locally',k);
+  }
+  function recover(id,k,raw){
+    let b;
+    try{b=JSON.parse(raw)}catch{}
+    if(b&&((b.owner!=null&&b.owner!==id)||(b.version!=null&&b.version!==1)))
+      throw Error('Different owner or unsupported effects version. Restore a matching backup for '+id+'.');
+    const identified=b?.owner===id&&b.version===1;
+    const rows=identified&&Array.isArray(b.records)?b.records:[];
+    const valid=new Map(),conflicts=new Set();
+    const timed=identified&&validTick(b.through);
+    let through=timed?b.through:0;
+    for(const e of rows){
+      try{shape(e)}catch{continue}
+      const at=Math.max(e.startedAt,e.endedAt??0);
+      if(timed&&at>through)continue;
+      const old=valid.get(e.id);
+      if(old&&JSON.stringify(old)!==JSON.stringify(e))conflicts.add(e.id);
+      else valid.set(e.id,e);
+    }
+    for(const id of conflicts)valid.delete(id);
+    const records=[...valid.values()];
+    for(const f of records)through=Math.max(through,f.startedAt,f.endedAt??0);
+    const book={owner:id,version:1,through,records};
+    decode(JSON.stringify(book),id);
+    preserve(id,'timeline',raw,rows.length?
+      'Keep '+records.length+' of '+rows.length+' records and isolate invalid or duplicate entries.':
+      'No readable records. Rebuild from available character data. Timeline-only effects may be lost.');
+    save({k,raw,book});
+    return {k,raw:JSON.stringify(book),book};
+  }
   function decode(raw,id){
     if(raw===null)return {version:1,owner:id,through:0,records:[]};
     const b=JSON.parse(raw);
@@ -57,7 +135,7 @@ globalThis.GHEffects=(()=>{
       throw Error('Invalid effects save for '+id);
     const seen=new Set();
     for(const e of b.records){
-      check(e);
+      shape(e);
       if(seen.has(e.id)||e.startedAt>b.through||e.endedAt>b.through)throw Error('Invalid effect history');
       seen.add(e.id);
     }
@@ -65,10 +143,91 @@ globalThis.GHEffects=(()=>{
   }
   function load(owner){
     const id=text(owner),k=key(id),raw=GHSave.getItem(k);
-    return {k,raw,book:decode(raw,id)};
+    try{return {k,raw,book:decode(raw,id)}}catch(error){
+      if(typeof globalThis.confirm!=='function')throw error;
+      return recover(id,k,raw);
+    }
   }
   // Reconnect before any character or inventory write. The local clock can
   // lag behind a restored effect book or the copy attached to a synced actor.
+  // Validate the actual projection before clock alignment. Only the affected
+  // fields are staged. Character HP, inventory quantities and clocks stay put.
+  function migrate(owner,h,fallback){
+    if(!h)return false;
+    const target=String(h._id||fallback||h.id||owner);
+    const {book,k,raw}=load(owner),index=new Map(book.records.map(e=>[e.id,e]));
+    const seen=new Set(),changes=[],backup={owner,target};
+    let issues=0;
+    function match(e,id,scope,type){
+      shape(e);
+      const ref=index.get(e.id);
+      if(e.targetId!==id||e.data.scope!==scope||type&&type!==e.type||
+        ref&&(ref.targetId!==id||ref.type!==e.type||ref.startedAt!==e.startedAt||ref.data.scope!==scope)||
+        seen.has(e.id))throw Error('Conflicting embedded effect');
+      seen.add(e.id);
+    }
+    function filter(field,test){
+      if(h[field]==null)return;
+      const old=h[field],rows=[];
+      if(Array.isArray(old)){
+        for(const row of old){
+          try{test(row);rows.push(row)}catch{issues++}
+        }
+        if(old.length===rows.length)return;
+      }else issues++;
+      backup[field]=old;
+      changes.push(()=>{h[field]=rows});
+    }
+    filter('healthFx',e=>match(e,target,'health:'+target));
+    filter('fx',row=>{
+      const name=text(row.k),light=name==='light',type=light?'spell_light':globalThis.GHCharacterSpells?.typeFor(name);
+      if(row.spellFx&&row.lightFx||light&&row.spellFx||!light&&row.lightFx)throw Error();
+      const e=row.lightFx||row.spellFx;
+      if(!light&&type&&!globalThis.GHCharacterSpells.tracked(row))throw Error();
+      if(e){
+        if(!light&&e.data.key!==name)throw Error();
+        match(e,target,(light?'spell-light:':'character-spells:')+target,type);
+      }else if(type){
+        if(row.open){if(row.until!=null||light)throw Error()}
+        else tick(row.until);
+        if(name==='shadowDrain'&&(!Array.isArray(row.expiries)||!row.expiries.every(validTick)||
+            row.sources!=null&&!Array.isArray(row.sources)))throw Error();
+        if(name==='mirror'&&row.n!=null&&!validTick(row.n)||name==='str'&&row.n!=null&&!Number.isFinite(row.n))throw Error();
+        if(row.casterId!=null)text(row.casterId);
+      }
+    });
+    for(const item of h.items||[]){
+      const st=item?.st;
+      if(!st?.lightFx)continue;
+      const id=String(item._id);
+      try{
+        if(st.travelThrough!=null){
+          const at=tick(st.travelThrough);
+          if(at<st.lightFx.startedAt||at>st.lightFx.expiresAt)throw Error();
+        }
+        match(st.lightFx,id,'equipment-light',/lantern/i.test(item.name)?'lantern_light':'torch_light');
+      }catch{
+        issues++;
+        (backup.lights??=[]).push({id,st});
+        const saved=index.get(st.lightFx.id);
+        changes.push(()=>{
+          if(saved&&active(saved)&&saved.targetId===id&&saved.data.scope==='equipment-light'&&
+             saved.type===(/lantern/i.test(item.name)?'lantern_light':'torch_light'))st.lightFx=copy(saved);
+          else delete st.lightFx;
+          if(!st.lightFx||!validTick(st.travelThrough)||!validTick(st.travelThrough*10)||
+             st.travelThrough*10<st.lightFx.startedAt||st.travelThrough*10>st.lightFx.expiresAt)
+            delete st.travelThrough;
+        });
+      }
+    }
+    if(!changes.length)return false;
+    preserve(owner,'sheet',JSON.stringify(backup),issues+' invalid or duplicate entries on '+(h.characterName||target)+
+      '. Isolate them and restore available effects from the timeline.');
+    if(GHSave.getItem(k)!==raw)throw Error('Effects changed. Reload before continuing.');
+    changes.forEach(apply=>apply());
+    repaired.add(h);
+    return true;
+  }
   function lastMinute(owner,actors=[]){
     let at=load(owner).book.through;
     for(const h of actors){
@@ -82,7 +241,7 @@ globalThis.GHEffects=(()=>{
       }
       const seen=new Set();
       for(const e of records)if(e!=null){
-        check(e);
+        shape(e);
         if(seen.has(e.id))throw Error('Duplicate embedded effect '+e.id);
         seen.add(e.id);
         at=Math.max(at,e.startedAt,e.endedAt??0);
@@ -292,7 +451,7 @@ globalThis.GHEffects=(()=>{
     listeners.add(fn);
     return ()=>listeners.delete(fn);
   }
-  return Object.freeze({tick,time,newId,combatTick,lastMinute,restoreSpells,define,instance,reconcile,create,list,advance,subscribe,
+  return Object.freeze({tick,time,newId,combatTick,migrate,repaired:h=>repaired.has(h),lastMinute,restoreSpells,define,instance,reconcile,create,list,advance,subscribe,
     remove:(o,id,reason='removed')=>change(o,id,'remove',reason),
     suppress:(o,id)=>change(o,id,'suppress'),resume:(o,id)=>change(o,id,'resume'),
     update:(o,id,details)=>change(o,id,'update',details),

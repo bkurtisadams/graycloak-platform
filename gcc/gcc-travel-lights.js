@@ -7,7 +7,9 @@ globalThis.GHTravelLights=(()=>{
     const group=new Set(ids.map(String));
     for(const c of list){
       const spent=[];
-      if(!group.has(String(c._id))||!GHLighting.burn(c,from,to,notes,spent))continue;
+      if(!group.has(String(c._id)))continue;
+      const repaired=GHEffects.migrate(String(c._id),c);
+      if(!GHLighting.burn(c,from,to,notes,spent)&&!repaired)continue;
       updates.push({c,spent});
       c._saved=Math.max(Date.now(),(+c._saved||0)+1);
       const view=ActorInventory.view(c);

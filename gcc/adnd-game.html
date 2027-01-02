@@ -593,14 +593,14 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef15"></script>
-<script src="gcc-effects.js?v=ef16"></script>
+<script src="gcc-effects.js?v=ef18"></script>
 <script src="gcc-party-effects.js?v=ef16"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
 <script src="gcc-effects-panel.js?v=ef16"></script>
 <script src="gcc-health.js?v=ef17"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef15"></script>
-<script src="gcc-character-spells.js?v=ef15"></script>
+<script src="gcc-character-spells.js?v=ef18"></script>
 <script src="gcc-eligibility.js?v=ef17"></script>
 <script src="gcc-monster-effects.js?v=ef16"></script>
 <script src="gcc-area-effects.js?v=ef15"></script>
@@ -5876,23 +5876,26 @@ async function assemblePersonal(id){
   // Keep a stranded companion on the rescue roster, never in the travel manifest.
   const stranded=c=>{
     const f=c.personalHommlet?.fallen;
-    return c!==sheets[0]&&f?.sc==='dungeon'&&!c.personalHommlet.carried&&
+    return String(c._id)!==String(id)&&f?.sc==='dungeon'&&!c.personalHommlet.carried&&
       (f.campaign===undefined||f.campaign===campId)&&(Number(c.hpCurrent)<=0||GHEligibility.condition(c,GHTime.latest([String(c._id)])));
   };
   const samePlace=c=>sheets[0]&&(stranded(c)||place(c)===place(sheets[0]));
-  if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)||!samePlace(c)))
+  if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)))
     throw Error('A party member is unavailable. Review the party on the campaign overview.');
-  const travelling=ids.filter((_,i)=>!stranded(sheets[i]));
-  restoreActorClocks(sheets.filter(c=>travelling.includes(String(c._id))).map(ActorInventory.view));
+  const views=sheets.map(ActorInventory.view);
+  for(const c of views)GHEffects.migrate(String(c._id),c);
+  if(views.some(c=>!samePlace(c)))throw Error('A party member is unavailable. Review the party on the campaign overview.');
+  const travelling=ids.filter((_,i)=>!stranded(views[i]));
+  restoreActorClocks(views.filter(c=>travelling.includes(String(c._id))));
   ADNDWhere.setCompany(uid,travelling);
   personalLeader=id;
-  personalMembers=sheets.slice(1).map(raw=>{
-    const c=ActorInventory.view(raw),st=c.personalHommlet||{};
+  personalMembers=views.slice(1).map(c=>{
+    const st=c.personalHommlet||{};
     return defM({...st,recoverUntil:c.recoverUntil??st.recoverUntil,restStreak:c.restStreak??st.restStreak,bound:c.bound??st.bound,id:String(c._id),personalPC:true,kind:'henchman',ch:c,name:c.characterName,hpMax:c.hpMax,
       sex:c.sex,race:c.race,classes:String(c.characterClass||'fighter').toLowerCase().split('/').map(v=>v.trim().replace(/\s+/g,'-')),
       dead:isDead(c),autoHench:false});
   });
-  return ActorInventory.view(sheets[0]);
+  return views[0];
 }
 function personalRecords(list){
   for(const m of personalMembers){
@@ -7911,8 +7914,16 @@ function roadComplete(id){
 function restoreActorClocks(actors){
   let floor=0;
   for(const c of actors){
-    const ret=lj(retKey(c))?.members||[];
-    floor=Math.max(floor,GHEffects.lastMinute(String(c._id),[c,...ret.map(m=>m.ch||m)]));
+    const id=String(c._id),key=retKey(c),raw=localStorage.getItem(key);
+    const roster=lj(key),ret=roster?.members||[];
+    GHEffects.migrate(id,c);
+    let changed=false;
+    for(const m of ret)if(GHEffects.migrate(id,m.ch||m,m.id))changed=true;
+    floor=Math.max(floor,GHEffects.lastMinute(id,[c,...ret.map(m=>m.ch||m)]));
+    if(changed){
+      if(localStorage.getItem(key)!==raw)throw Error('Company changed. Reload before continuing.');
+      localStorage.setItem(key,JSON.stringify(roster));
+    }
   }
   return GHTime.sync(actors.map(c=>String(c._id)),null,floor);
 }
@@ -7980,7 +7991,7 @@ async function enterReadyWorld(id){
   for(const m of personalMembers)gearSetup(m.ch);
   // A single saveRet publishes every member. Restore the entire roster
   // first, including casualties left on other floors.
-  let saveLeader=readyChanged,saveCompany=false;
+  let saveLeader=readyChanged||GHEffects.repaired(CUR),saveCompany=personalMembers.some(m=>GHEffects.repaired(m.ch));
   for(const w of [ME0,...companyRoster()]){
     const h=fxHolder(w),m=w===ME0?h:w;
     if(!h)continue;
@@ -9874,7 +9885,7 @@ async function boot(){
 <script src="adnd-charwin.js?v=ef12"></script>
 <script src="adnd-items.js?v=ef12"></script>
 <script src="adnd-traps.js?v=ef6"></script>
-<script src="adnd-sheet-runtime.js?v=ef17"></script>
+<script src="adnd-sheet-runtime.js?v=ef18"></script>
 <script src="adnd-windows.js?v=197600"></script>
 <link rel="stylesheet" href="adnd-sidebar.css?v=197900">
 <script src="adnd-compendium.js?v=199915"></script>

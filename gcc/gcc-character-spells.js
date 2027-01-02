@@ -118,5 +118,5 @@ globalThis.GHCharacterSpells=(()=>{
       }
     }
   }
-  return Object.freeze({tracked,live,enabled,remaining,sync,setMinutes});
+  return Object.freeze({typeFor:k=>defs.get(k),tracked,live,enabled,remaining,sync,setMinutes});
 })();
