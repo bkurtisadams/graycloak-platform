@@ -204,3 +204,21 @@
  #lobbyStage .lcard.world.vgscene>.vg-dock {max-height:32dvh}
  body.table.online-fight #stage .map-col:has(#actionbar.phone-folded):not(:has(#phaseSubmit:not([hidden]))) {grid-template-columns:minmax(0,1fr) auto}
 }
+
+#activeBattles {box-sizing:border-box;width:min(660px,95vw);max-height:88dvh;padding:16px;color:var(--ink);background:var(--card);border:1px solid #526579;border-radius:12px;font:15px/1.4 system-ui;overflow:hidden}
+#activeBattles[open] {display:flex;flex-direction:column;gap:10px}
+#activeBattles::backdrop {background:#14243999}
+#activeBattles :is(.ab-top,.ab-tools,article) {display:flex;gap:10px;align-items:center;justify-content:space-between}
+#activeBattles .ab-tools {flex-wrap:wrap}
+#activeBattles input {flex:1 1 200px;min-width:0;font-size:16px;padding:9px;border:1px solid #8595a3;border-radius:5px}
+#activeBattles button {min-height:42px;padding:6px 12px}
+#activeBattles [aria-pressed=true] {background:#20384b;color:white}
+#activeBattles :is(h2,h3,p) {margin:0}
+#activeBattles h2 {font:700 22px Georgia,serif}
+#activeBattles h3 {font:700 18px Georgia,serif;margin:3px 0}
+#activeBattles .ab-list {overflow:auto;overscroll-behavior:contain}
+#activeBattles article {border-top:1px solid #b7c7d2;padding:12px 5px;overflow-wrap:anywhere}
+#activeBattles article p {white-space:pre-line;font-size:14px}
+#activeBattles strong {color:#215e58}
+#activeBattles .ab-priority strong {color:#954215}
+@media(max-width:480px){#activeBattles article {flex-direction:column;align-items:stretch}#activeBattles {padding:10px}}
