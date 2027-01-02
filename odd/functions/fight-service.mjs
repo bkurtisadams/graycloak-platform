@@ -18,7 +18,7 @@ import { battlePack, drainedRecord, defendRoom } from "./aftermath.mjs";
 // two players' moves can't cross. A refused action writes nothing.
 // ---------------------------------------------------------------------------
 
-import { isReferee, isLive, closeBattle } from "./campaign-service.mjs";
+import { isReferee, isLive, closeBattle, addBattle, occupiedCharacters } from "./campaign-service.mjs";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Player colours live in the rules package (fightView.PLAYER_COLOURS), so a player's page offers the same palette.
@@ -121,6 +121,15 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
   /** Every write for a new rev: state, header, a view and a feed entry per viewer, the action record. */
   function writeFight(tx, p, state, events, { rev, uid, action, header }) {
     state.rev = rev;
+    if(rev===1){
+      const source=header.delve?"dungeon":header.wild?"wilderness":"manual";
+      const participants=state.figures.map(f=>({
+        figureId:f.id, charId:f.charId??null, side:f.side,
+        controller:state.control[f.id]??"referee"
+      }));
+      header={...header,ownerUid:uid,source};
+      tx.set(p.fight+"/server/participation",clean({ownerUid:uid,source,participants}));
+    }
     const decision = aftermath(state,header);
     const options = decision ? {caller:decision.caller,count:decision.count,bind:decision.bind,dispatch:decision.dispatch} : null;
     tx.set(p.state, clean(fightStore.toStored(state)));
@@ -197,9 +206,15 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       if (camp?.people?.[uid]) people.referee = { name: String(camp.people[uid].name).slice(0, 60), color: REFEREE_COLOUR };
       if (!camp && gcc && gcc.ownerUid !== uid) return refuse("forbidden", "only the campaign's owner on GCC opens its fights");
       if (existing) return refuse("exists", `fight ${fid} already exists`);
-      if (camp?.live?.fid) {
-        const active = await tx.get(fightPaths(cid, camp.live.fid).fight);
-        if (active && !active.settled) return refuse("live", "End the current fight before creating another.");
+      const bound=state.figures.filter(f=>f.charId);
+      const occupied=await occupiedCharacters(tx,cid,camp);
+      for(const f of bound){
+        if(typeof f.charId!=="string" || !ID.test(f.charId)) return refuse("bad-request","Invalid roster character.");
+        if(occupied.has(f.charId)) return refuse("live","This character already participates in a battle.");
+        const ch=await tx.get("oddCampaigns/"+cid+"/characters/"+f.charId);
+        if(!ch || ch.status!=="ready" || ch.doing==="dead") return refuse("bad-request","Choose a living, finished character.");
+        if(isLive(camp,ch.encounter?.fid))return refuse("live","This character is already fighting.");
+        occupied.add(f.charId);
       }
       // names as the GCC roster has them, where it has them (read before any write)
       if (gcc) for (const r of await tx.list(p.gccPlayers)) {
@@ -207,8 +222,8 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         for (const [k, raw] of Object.entries(players ?? {})) if (email && String(raw ?? "").trim().toLowerCase() === email) { const who = state.control[k]; if (people[who] && r.displayName) people[who].name = String(r.displayName).slice(0, 60); }
       }
       // the fight opened is the referee's manual board: only assigned players follow it
-      if (!camp) tx.set(p.campaign, { refereeUid: uid, referees: [], members: [uid], people: { [uid]: { name: String(name || "Referee").slice(0, 60), color: REFEREE_COLOUR, role: "creator" } }, joinCode: Math.random().toString(36).slice(2, 10).toUpperCase(), invited: [], live: { fid, at: now(), players: playersOf(state) }, system: "odd", createdAt: now(), name: gcc ? String(gcc.name ?? "").slice(0, 120) : "OD&D game" });
-      else tx.set(p.campaign, clean({ ...camp, live: { fid, at: now(), players: playersOf(state) } }));
+      if (!camp) tx.set(p.campaign, { refereeUid: uid, referees: [], members: [uid], people: { [uid]: { name: String(name || "Referee").slice(0, 60), color: REFEREE_COLOUR, role: "creator" } }, joinCode: Math.random().toString(36).slice(2, 10).toUpperCase(), invited: [], live: { fid, at: now(), players: playersOf(state), ownerUid:uid, source:"manual", encounter:true }, system: "odd", createdAt: now(), name: gcc ? String(gcc.name ?? "").slice(0, 120) : "OD&D game" });
+      else tx.set(p.campaign, clean(addBattle(camp,fid,now(),state.control,uid,"manual")));
       writeFight(tx, p, state, events, { rev: 1, uid, header: { title: String(title).slice(0, 120), createdBy: uid, createdAt: now() } });
       // the fight as it opened: Undo replays the accepted actions from here
       tx.set(p.initial, clean(fightStore.toStored(state)));
@@ -224,6 +239,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
    * it is over (header.auto). Writes only; the caller makes it the game's live fight.
    */
   function openIn(tx, { cid, fid, title = "", state, control, camp, uid, extra = {} }) {
+    if(isLive(camp,fid))return refuse("exists","Encounter changed. Retry.");
     state.control = { ...control };
     const people = { referee: { name: String(camp?.people?.[camp?.refereeUid]?.name ?? "Referee").slice(0, 60), color: REFEREE_COLOUR } };
     for (const v of Object.values(control)) if (v !== "referee" && v !== "game" && !people[v]) people[v] = { name: String(camp?.people?.[v]?.name ?? "Player").slice(0, 60), color: camp?.people?.[v]?.color ?? PLAYER_COLOURS[0] };
@@ -420,7 +436,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       day:Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1)),
       note:successfulEscape?[explanation,"Next rest takes 2 turns"].filter(Boolean).join(" · "):"" } }));
     // the lobby chat hears how it ended
-    const members = (header.auto ? (header.players ?? []) : (camp?.members ?? [])).filter((u) => !isReferee(camp, u));
+    const members = (header.players ?? []).filter((u) => !isReferee(camp, u));
     const at = now(), id = `${String(at).padStart(14, "0")}-fight-${Math.floor(Math.random() * 1e6)}`;
     // a fight with no roster characters in it changed nobody: only the referee's chat hears of it
     const headline=successfulEscape ? (chars.length===survivors.length?"Successful escape":"Escape with casualties") : result;

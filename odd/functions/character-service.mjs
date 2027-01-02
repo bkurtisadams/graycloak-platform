@@ -28,7 +28,7 @@
 //   folder-delete { folder }: its characters and folders move up to its parent
 // ---------------------------------------------------------------------------
 
-import { isReferee } from "./campaign-service.mjs";
+import { isReferee, occupiedCharacters, isLive } from "./campaign-service.mjs";
 
 const HOME = "Langstead"; // the Westmark's starting village (Kurt, Oct 2026)
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -63,6 +63,7 @@ export function createCharacterService({ rules, store, now = () => Date.now(), r
         // his owner may throw an unfinished one away (the ruling above); a finished character stands unless the referee says
         const mine = ch.status === "draft" && roster.levelOf(ch, uid) >= roster.OWNERSHIP.OWNER;
         if (!isReferee(camp, uid) && !mine) return refuse("forbidden", "only the referee throws a finished character away");
+        if ((await occupiedCharacters(tx,cid,camp)).has(id)) return refuse("live","Finish the battle before deleting this character.");
         return { ok: true };
       });
       if (!r.ok) return r;
@@ -137,6 +138,8 @@ export function createCharacterService({ rules, store, now = () => Date.now(), r
       if (STAFF.includes(op) && !ref) return refuse("forbidden", "only the referee does that");
       if (!ref && roster.levelOf(ch, uid) < roster.OWNERSHIP.OWNER) return refuse("forbidden", "that character isn't yours");
 
+      if (!["move","notes","rename"].includes(op) && (isLive(camp,ch.encounter?.fid) || (await occupiedCharacters(tx,cid,camp,true)).has(id)))
+        return refuse("bad-request","Finish the encounter before changing this character.");
       let r;
       if (op === "ownership") r = roster.setOwnership(ch, data.ownership ?? {}, members);
       else if (op === "move") {
@@ -153,9 +156,7 @@ export function createCharacterService({ rules, store, now = () => Date.now(), r
       else if (op === "finish") { r = roster.finish(ch, d6); if (r.ok) r.ch = { ...r.ch, where: HOME, doing: "town" }; } // the campaign board (pass 6): he starts in the home village, in town
       else if (op === "ready") r = roster.setReady(ch, Object.fromEntries(["weapon", "missile"].filter((k) => k in (data ?? {})).map((k) => [k, data[k] || null])));
       else if (op === "remember") {
-        const live = camp.live?.fid;
-        const fight = live && !ch.encounter ? await tx.get(`oddCampaigns/${cid}/fights/${live}/server/state`) : null;
-        if (ch.encounter || fight?.figures?.some(f => f.charId === id)) return refuse("bad-request", "Finish the encounter before changing spells.");
+        if (ch.encounter) return refuse("bad-request", "Finish the encounter before changing spells.");
         r = roster.remember(ch, data.spells);
       }
       else if (op === "rename") r = roster.rename(ch, data.name);

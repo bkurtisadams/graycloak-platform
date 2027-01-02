@@ -160,3 +160,22 @@ test("campaign closure can precede the successful settlement acknowledgement",as
   assert.ok((await request).ok);
   assert.equal(c.link.ready(),false);
 });
+
+test("M1.1 | switching from a background header to a full board ignores late snapshots",()=>{
+  const {api,watchers}=fakeClient();
+  const path="oddCampaigns/c/fights/other";
+  const seen=[];
+  const stop=api.watchBattleHeader("c","other",h=>seen.push(h.rev));
+  assert.deepEqual([...watchers.keys()],[path]);
+  const late=watchers.get(path);
+  late(doc({rev:1},true));
+  late(doc({rev:2}));
+  stop();
+  assert.equal(watchers.size,0);
+  api.openFight({cid:"c",fid:"other",viewer:"bob"});
+  late(doc({rev:3}));
+  assert.deepEqual(seen,[2]);
+  assert.equal(watchers.size,4);
+  api.closeFight();
+  assert.equal(watchers.size,0);
+});

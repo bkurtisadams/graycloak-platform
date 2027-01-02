@@ -208,8 +208,8 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
       }
       if (op === 'uninvite') return write({ ...camp, invited: (camp.invited ?? []).filter((e) => e !== String(data.email ?? '').toLowerCase()) });
       if (op === 'live') {
+        const target=data.fid!=null && ID.test(data.fid) && await tx.get(p.fight(data.fid));
         if (data.fid != null) {
-          const target = ID.test(data.fid) && await tx.get(p.fight(data.fid));
           if (!target) return refuse('not-found', 'no such fight');
           if (target.settled) return refuse('settled', 'That fight has already been settled.');
         }
@@ -218,7 +218,7 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
           const active = await tx.get(p.fight(camp.live.fid));
           if (active && !active.settled) return refuse('live', 'End the current fight before opening another.');
         }
-        return write({ ...camp, live: data.fid ? { fid: data.fid, at: now() } : null });
+        return write({ ...camp, parallel:[], live: target ? { fid: data.fid, at: now(),players:target.players??[] } : null });
       }
 
       if (!creator) return refuse('forbidden', 'only the Creator does that');
@@ -240,6 +240,8 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
         return write({ ...camp, referees, people });
       }
       if (op === 'remove') {
+        if (activeBattles(camp).some(b=>b.players?.includes(data.uid)))
+          return refuse("live","Finish or cancel this player's battles before removal.");
         if (!(camp.members ?? []).includes(data.uid) || data.uid === camp.refereeUid) return refuse('bad-request', 'not a player in this game');
         const people = { ...camp.people }; delete people[data.uid];
         // removing someone resets the link, as on Roll20, so his old link stops working
@@ -259,12 +261,26 @@ export function activeBattles(camp) {
 export function isLive(camp, fid) {
   return !!fid && activeBattles(camp).some(b => b.fid === fid);
 }
-export function addBattle(camp, fid, at, control) {
+export function addBattle(camp, fid, at, control, ownerUid, source) {
   const players = [...new Set(Object.values(control))].filter(id => id !== "referee" && id !== "game");
-  const [live,...parallel] = [...activeBattles(camp), {fid, at, players, encounter:true}];
+  const [live,...parallel] = [...activeBattles(camp), {fid, at, players, ownerUid, source, encounter:true}];
   return {...camp,live,parallel};
 }
 export function closeBattle(camp, fid) {
   const [live=null,...parallel] = activeBattles(camp).filter(b => b.fid !== fid);
   return {...camp,live,parallel};
+}
+
+// Character bindings stay under the server-only fight path. M1 and earlier
+// boards have no participation document, so read their opening figures.
+export async function occupiedCharacters(tx,cid,camp,manualOnly=false) {
+  const ids=new Set();
+  for(const b of activeBattles(camp)) {
+    if(manualOnly && b.encounter && b.source!=="manual") continue;
+    const path="oddCampaigns/"+cid+"/fights/"+b.fid+"/server/";
+    const membership=await tx.get(path+"participation");
+    const rows=membership?.participants ?? (await tx.get(path+"state"))?.figures ?? [];
+    for(const row of rows) if(row.charId) ids.add(row.charId);
+  }
+  return ids;
 }

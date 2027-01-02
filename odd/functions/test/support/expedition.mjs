@@ -98,6 +98,7 @@ export function campaign({ seed = 7, saved } = {}) {
     oddCharacter: chars.handle,
     oddWorld: world.handle,
     oddAction: fights.act,
+    oddCreateFight: fights.create,
   };
   async function request(uid, name, data) {
     assert.ok(services[name], name);

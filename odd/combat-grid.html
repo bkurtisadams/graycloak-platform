@@ -7,12 +7,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./table-shell.css?v=1.1040.01">
-<link rel="stylesheet" href="./exploration.css?v=1.1040.01">
-<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1040.01">
-<link rel="stylesheet" href="./combat-layout.css?v=1.1040.01">
+<link rel="stylesheet" href="./table-shell.css?v=1.1040.02">
+<link rel="stylesheet" href="./exploration.css?v=1.1040.02">
+<link rel="stylesheet" href="./characters-and-tracker.css?v=1.1040.02">
+<link rel="stylesheet" href="./combat-layout.css?v=1.1040.02">
 <link rel="stylesheet" href="./desktop.css?v=1.1000.13">
-<link rel="stylesheet" href="./scene-controls.css?v=1.1040.01">
+<link rel="stylesheet" href="./scene-controls.css?v=1.1040.02">
 <style>
 #roadManage{margin-top:12px}
 #roadManage summary{cursor:pointer;padding:8px 0}
@@ -155,7 +155,7 @@
   </form>
    </section>
    <section class="sb-pane" data-sbpane="party" aria-label="Actors"><div class="sb-head"><input type="search" id="acSearch" placeholder="Search actors" aria-label="Search actors"><button type="button" class="sbtn" id="acRoll">Roll a character</button></div><div class="sb-list" id="actorsList"></div></section>
-   <section class="sb-pane" id="trackerPane" data-sbpane="tracker" aria-label="Tracker"><div class="sb-head"><button type="button" class="sbtn" id="tkHistory">History</button><button type="button" class="sbtn" id="tkPop" aria-controls="trackerWindow">Pop out Tracker</button><div class="tk-pick" id="tkPick" hidden><select id="tkFight" aria-label="Fight"></select><button type="button" class="sbtn" id="tkNew" title="Set up a new fight">New</button><button type="button" class="sbtn" id="tkEnd" title="End the live fight: its outcome goes back to the characters">End</button></div>
+   <section class="sb-pane" id="trackerPane" data-sbpane="tracker" aria-label="Tracker"><div class="sb-head"><button type="button" class="sbtn" id="tkHistory">History</button><button type="button" class="sbtn" id="tkPop" aria-controls="trackerWindow">Pop out Tracker</button><button id="otherBattle" class="sbtn" aria-live="polite" hidden></button><div class="tk-pick" id="tkPick" hidden><select id="tkFight" aria-label="Fight"></select><button type="button" class="sbtn" id="tkNew" title="Set up a new fight">New</button><button type="button" class="sbtn" id="tkEnd" title="End the live fight: its outcome goes back to the characters">End</button></div>
     <div class="tk-filters" id="tkFilters"><button type="button" data-tkf="all" class="on">All</button><button type="button" data-tkf="waiting">Waiting</button><button type="button" data-tkf="mine">Mine</button><span class="tk-when" id="tkWhen"></span></div></div>
     <div id="tkSummary" hidden></div><div class="sb-list" id="tracker"></div></section>
    <section class="sb-pane" data-sbpane="scenes" aria-label="Scenes"><div class="sb-head"><input type="search" id="scSearch" placeholder="Search scenes" aria-label="Search scenes"><button type="button" class="sbtn" id="scRumours" title="What a round of drinks buys at each inn" hidden>Rumours</button></div><div class="sb-list" id="gamePlaces"></div></section>
@@ -253,28 +253,28 @@ import {
   drainLevels, risesAs, ghoulTouch, trollRound, stopsRegeneration, gazeCheck, reflectedGaze, poisonBite, petrifySave, BLIND, areaSpellDice, saveForHalf, lightningStartOk,
   fightStore, fightStart, looting as lt, readiness as rd, fightView as fv, orders as od, roster as rs, wilderness as wl, westmark as wm, underworld as uw, delve as dl, menAtArms as maa
 } from "../packages/odd-chainmail-rules/index.js";
-import { esc } from "./ui-text.mjs?v=1.1040.01";
-import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1040.01";
-import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1040.01";
-import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1040.01";
-import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1040.01";
+import { esc } from "./ui-text.mjs?v=1.1040.02";
+import {compactQuery,battleDrawer,mapDrawer,cameraSubject} from "./mobile-actions.mjs?v=1.1040.02";
+import { createCombatCamera, clusters } from "./combat-camera.mjs?v=1.1040.02";
+import { encounterDeskHtml, generationHtml, encounterFacts, encounterPromptHtml, delveMeetingCard, delveSurprise, delveLead } from "./encounter-ui.mjs?v=1.1040.02";
+import { aftermathView, fightListHtml, replacementButtons } from "./battle-ui.mjs?v=1.1040.02";
 import { cacheHtml, bindCache } from "./treasure-ui.mjs?v=1.1000.07";
 import { living, fallen as isFallen, memorial, newestFirst, mapRecovery } from "./actor-directory.mjs?v=1.1000.13";
-import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1040.01";
-import {bindCamera, mapPoint, fingers, fitBounds} from "./map-camera.mjs?v=1.1040.01";
-import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1040.01";
-import {openHistory} from "./battle-history.mjs?v=1.1040.01";
-import { connectOnline } from "./online.mjs";
-import {itinerary,roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1040.01";
-import { compareBuild } from "./build-version.mjs?v=1.1040.01";
-import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1040.01";
+import {handoffId,beginRun,runBoundary,nextCommand,sendOnce} from "./combat-procedure.mjs?v=1.1040.02";
+import {bindCamera, mapPoint, fingers, fitBounds} from "./map-camera.mjs?v=1.1040.02";
+import { boardFor, bindWalk, snapshot, guidance, lightStatus, packPanel, statusStrip, turnActions } from "./exploration-ui.mjs?v=1.1040.02";
+import {openHistory} from "./battle-history.mjs?v=1.1040.02";
+import { connectOnline } from "./online.mjs?v=1.1040.02";
+import {itinerary,roadSnapshot,preview as roadPreview,nearby as roadPlaces} from "./travel-plan.mjs?v=1.1040.02";
+import { compareBuild } from "./build-version.mjs?v=1.1040.02";
+import { roadControls, roadBlocked, actionGuide, journeyGuide, dungeonGuide, combatGuide } from "./player-controls.mjs?v=1.1040.02";
 import { gameplay } from "./gameplay.mjs?v=1.1038.05";
 import * as wmap from "./world-map.mjs";
 import * as atlas from "./atlas.mjs";
-import * as dmap from "./dungeon-map.mjs?v=1.1040.01";
-import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1040.01";
+import * as dmap from "./dungeon-map.mjs?v=1.1040.02";
+import {badge as classBadge,arrangeDelve,bindDesktop,appendMessage,updateLog} from "./desktop-ui.mjs?v=1.1040.02";
 import * as rui from "./roster-ui.mjs";
-import * as vg from "./village-ui.mjs?v=1.1040.01";
+import * as vg from "./village-ui.mjs?v=1.1040.02";
 { const st = document.createElement("style"); st.textContent = rui.ROSTER_CSS + rui.DIRECTORY_CSS + vg.VILLAGE_CSS; document.head.appendChild(st); }
 
 /* ---------- data ---------- */
@@ -1008,9 +1008,10 @@ function followRefereeCharacter(previous, list) {
   openDelve(character.under.lid, character.id);
   return true;
 }
-function stopTableWatchers() { for (const u of table.unsubs ?? []) u(); table.unsubs = []; }
+function stopTableWatchers() { stopOtherBattles(); for (const u of table.unsubs ?? []) u(); table.unsubs = []; }
 /** Leaving the table (sign-out): every listener and the presence heartbeat go with it. */
 function stopTable() {
+  drafting=false; pendingBoard=null;
   clearTimeout(connection.retry);
   online.api?.closeFight();
   stopTableWatchers(); stopLobbyChat();
@@ -1064,11 +1065,55 @@ $("#tkHistory").hidden=!TABLE;
 $("#tkHistory").onclick=showHistory;
 /** The game changed: names, presence, roles, and which fight is live. */
 // Keep the campaign registry intact when projecting it onto this browser.
+const notices=new Map();
+let drafting=false, pendingBoard=null;
+const focusKey=()=>JSON.stringify(["odd.focus",table.cid,online.api?.user?.uid]);
 function routeBattles(game, preferred=online.api?.fight?.fid) {
-  const uid=online.api?.user?.uid;
+  const uid=online.api?.user?.uid, ref=isRefOf(game,uid);
   const battles=[game.live,...(game.parallel??[])].filter(b=>b &&
-    (isRefOf(game,uid) || !b.players || b.players.includes(uid)));
-  return {...game,battles,live:battles.find(b=>b.fid===preferred)??battles[0]??null};
+    (ref || !b.players || b.players.includes(uid)));
+  if(!ref){ drafting=false; pendingBoard=null; }
+  if(drafting && !battles.some(b=>b.fid===pendingBoard)) return {...game,battles,live:null};
+  if(!preferred) try { preferred=sessionStorage.getItem(focusKey()); } catch {}
+  const live=battles.find(b=>b.fid===pendingBoard)??battles.find(b=>b.fid===preferred)??battles[0]??null;
+  if(live && live.fid===pendingBoard){drafting=false;pendingBoard=null;}
+  return {...game,battles,live};
+}
+function switchBoard(fid){
+  const target=table.game?.battles?.find(b=>b.fid===fid);
+  if(!target || drafting && !confirm("Discard this setup and switch battles?")) return;
+  drafting=false; pendingBoard=null;
+  table.game.live=target;
+  applyGame();
+}
+function showOtherBattles(){
+  const button=$("#otherBattle");
+  const rows=[...notices.values()].filter(r=>!r.header?.settled);
+  const next=rows.find(r=>r.header?.waitingOn?.includes(meUid()))??rows[0];
+  button.hidden=!next;
+  if(next){
+    const ready=next.header?.waitingOn?.includes(meUid());
+    button.textContent=ready?"Your move · Switch":rows.length+" other "+(rows.length===1?"battle":"battles");
+    button.title=next.error?"Updates paused. Switch to reconnect.":next.header?.title||next.fid;
+    button.onclick=()=>switchBoard(next.fid);
+  } else button.onclick=null;
+}
+function watchOtherBattles(battles,focused){
+  // Only the selected board streams figures, actions and chat.
+  const wanted=new Set(battles.filter(b=>b.fid!==focused).map(b=>b.fid));
+  for(const [id,row] of notices) if(!wanted.has(id)){ row.stop(); notices.delete(id); }
+  for(const fid of wanted) if(!notices.has(fid)){
+    const row={fid};
+    notices.set(fid,row);
+    row.stop=online.api.watchBattleHeader(table.cid,fid,h=>{
+      row.header=h; showOtherBattles(); renderTrackerHead();
+    },()=>{row.error=true;showOtherBattles();});
+  }
+  showOtherBattles();
+}
+function stopOtherBattles(){
+  for(const row of notices.values()) row.stop();
+  notices.clear(); showOtherBattles();
 }
 function applyGame() {
   const g = table.game, api = online.api; if (!g || !api) return;
@@ -1078,6 +1123,8 @@ function applyGame() {
   const me = g.people?.[api.user.uid];
   $("#subline").textContent = PLAYER ? `Original D&D \u00b7 you are ${me?.name ?? "a player"}` : `Original D&D \u00b7 ${g.refereeUid === api.user.uid ? "you are the Creator" : "you are a referee"}`;
   const live = g.live?.fid ?? null, open = api.fight?.fid ?? null;
+  watchOtherBattles(g.battles??[],live);
+  if(live) try {sessionStorage.setItem(focusKey(),live);} catch {}
   if (live) table.setup = false; // a fight is live: Setup is done
   if (live && live !== open) { if(open) clearFightInteraction(); rememberScene(live); stopLobbyChat(); table.setup = false; openOnline(table.cid, live); }
   else if (!live && open) leaveFight();
@@ -1873,9 +1920,9 @@ const tradePanelHtml = (c, uid, here, placeName) => vg.tradePanelHtml({...villag
 const villageDockHtml = (c, uid, placeName) => vg.villageDockHtml({...villageEnv(uid), player:PLAYER, travel:partyFor(c.id), place:world.places[placeName]}, c, townParty(c, placeName)?.members ?? villageGroup(c, uid, placeName), placeName);
 const TERRAIN_FILL = wmap.TERRAIN_FILL;
 /** The platform build of this page (the number in the commit message), shown in the header beside the game's name. */
-const BUILD = "v1.1040.01";
+const BUILD = "v1.1040.02";
 /** The oldest game server this page works with: raised only when a change needs the server redeployed. */
-const SERVER_NEEDED = "v1.1040.01";
+const SERVER_NEEDED = "v1.1040.02";
 /** The header's version: the page's build, and a red flag when the game server is on another. */
 function renderVersion() {
   const el = $("#ver"); if (!el) return;
@@ -3466,7 +3513,7 @@ function renderTrackerHead() {
   const pick = $("#tkPick"), g = TABLE ? table.game : null; if (!pick) return;
   pick.hidden = !g; if (!g) return;
   const live = g.live?.fid ?? null, list = table.fights, sel = $("#tkFight");
-  const label = (x) => `${x.title || x.fid}${g.battles?.some(b=>b.fid===x.fid) ? " · live" : x.settled ? " · settled" : x.phase === "over" ? " · over" : x.phase === "fight" ? ` · round ${x.round ?? 0}` : ""}`;
+  const label = (x) => `${x.title || x.fid}${notices.get(x.fid)?.header?.waitingOn?.includes(meUid()) ? " · Your move" : g.battles?.some(b=>b.fid===x.fid) ? " · live" : x.settled ? " · settled" : x.phase === "over" ? " · over" : x.phase === "fight" ? ` · round ${x.round ?? 0}` : ""}`;
   const active=g.battles??[];
   const rows = [...active.map(b=>list?.find(x=>x.fid===b.fid)??{fid:b.fid,title:b.fid}),
     ...(list??[]).filter(x=>!active.some(b=>b.fid===x.fid)).slice(0,20)];
@@ -3484,7 +3531,7 @@ $("#tkFight").addEventListener("change", async (e) => {
   renderTrackerHead();
   if (!fid || fid === live || x?.settled) return;
   const target=table.game?.battles?.find(b=>b.fid===fid);
-  if(target){ table.game.live=target; applyGame(); return; }
+  if(target){ switchBoard(fid); return; }
   if (PLAYER) return;
   if (live) { alert("End the current fight before opening another."); return; }
   if (!confirm("Open " + (x?.title || "this fight") + " for the whole party?")) return;
@@ -3492,8 +3539,14 @@ $("#tkFight").addEventListener("change", async (e) => {
   if (!result.ok) { alert(result.error || "Could not open the fight."); loadTableFights(); }
 });
 $("#tkNew").addEventListener("click", async () => {
-  if (table.game?.live?.encounter) { alert("Finish active encounters before starting a manual board."); return; }
-  if (table.game?.live?.fid) { if (!confirm("A fight is live. End it first? Its outcome goes back to the characters.")) return; if (!(await endLiveFight())) return; }
+  if(PLAYER || drafting)return;
+  drafting=true;
+  if(online.api?.fight){
+    stopAuto();
+    table.game.live=null;
+    resetFight();
+    watchOtherBattles(table.game.battles,null);
+  }
   table.setup = true; renderLobbyStage(); openDrawer("setup");
 });
 $("#tkEnd").addEventListener("click", () => { if (confirm("End the fight? Its outcome goes back to the characters.")) endLiveFight(); });
@@ -3703,9 +3756,10 @@ async function createOnline() {
   const control = Object.fromEntries(state.figures.map((f) => [f.id, f.playerUid ? f.playerUid : f.side === "B" && $("#autoB").checked ? "game" : "referee"]));
   const players = Object.fromEntries(state.figures.filter((f) => f.playerEmail && !f.playerUid).map((f) => [f.id, f.playerEmail]));
   renderOnlineNote("Opening the fight on the server\u2026");
+  if(TABLE && drafting) pendingBoard=fid;
   const res = await api.createFight({ cid, fid, title: $("#ftitle").value.trim() || `${LAYOUT_NAME[$("#layout").value]}, ${state.figures.length} figures`, rules: fightStore.RULES_VERSION, fight: fightStore.toStored(state), control, players });
   if(TABLE && (PLAYER || (table.game?.live && table.game.live.fid!==fid))) return;
-  if (!res.ok) { resetFight(); $("#onlineNote").textContent = `The fight didn't open: ${res.error ?? res.code}`; openDrawer("setup"); return; }
+  if (!res.ok) { pendingBoard=null; resetFight(); $("#onlineNote").textContent = `The fight didn't open: ${res.error ?? res.code}`; openDrawer("setup"); return; }
   // The campaign listener opens the committed fight once for every table member.
   if (!TABLE) openOnline(cid, fid);
   refreshRefFights();
@@ -6317,7 +6371,14 @@ $("#openSetup").addEventListener("click", () => {
 $("#returnToScene").addEventListener("click",()=>{
   if(!table.setup || PLAYER || online.api?.fight || table.game?.live || state.phase!=="setup")return;
   table.setup=false;
+  drafting=false;pendingBoard=null;
   $("#drawer").hidden=true;
+  if(table.game?.battles?.length){
+    let saved;
+    try {saved=sessionStorage.getItem(focusKey());} catch {}
+    switchBoard(table.game.battles.find(b=>b.fid===saved)?.fid??table.game.battles[0].fid);
+    return;
+  }
   renderLobbyStage();
 });
 $("#bannerLog").addEventListener("click", (e) => { e.preventDefault(); showTab("chat"); setLogOpen(true); const log = $("#log"); log.scrollTop = log.scrollHeight; });

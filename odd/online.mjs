@@ -175,6 +175,14 @@ export function onlineClient({appSdk,authSdk,fsSdk,fnSdk},emulators=false) {
     /** The game (slice 5 pass 3): one request to oddCampaign. */
     game: (op, cid, data = {}) => call(gameCall, { ...data, op, cid }),
     /** Follow the game document: cb(game | null). Returns the unsubscribe. */
+    watchBattleHeader(cid, fid, cb, onError) {
+      let current=true;
+      const stop=fsSdk.onSnapshot(fsSdk.doc(db,'oddCampaigns',cid,'fights',fid),
+        {includeMetadataChanges:true},snap=>{
+          if(current && !snap.metadata.fromCache) cb(snap.exists()?snap.data():null);
+        },error=>{if(current)onError?.(error);});
+      return ()=>{ current=false; stop(); };
+    },
     watchGame(cid, cb, onError, onConnection) {
       return fsSdk.onSnapshot(fsSdk.doc(db, 'oddCampaigns', cid), {includeMetadataChanges:true}, snap => {
         if (snap.metadata.fromCache) { onConnection?.(false); return; }

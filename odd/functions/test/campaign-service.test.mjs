@@ -109,7 +109,9 @@ test("a co-referee runs fights; the live fight is set when a fight opens and cle
   store.docs.set(fightPaths("c3", "old").fight, { rev: 1 });
   assert.equal((await live("old")).code, "live");
   assert.equal((await live(null)).code, "live");
-  assert.equal((await fs.create({uid:"ann",data:{cid:"c3",fid:"new",rules:rules.fightStore.RULES_VERSION,fight:rules.fightStore.toStored(tester())}})).code,"live");
+  assert.equal((await fs.create({uid:"ann",data:{cid:"c3",fid:"new",rules:rules.fightStore.RULES_VERSION,fight:rules.fightStore.toStored(tester())}})).ok,true);
+  assert.equal(store.docs.get("oddCampaigns/c3").parallel[0].fid,"new");
+  assert.ok((await fs.act({uid:"ann",data:{cid:"c3",fid:"new",rev:1,rules:rules.fightStore.RULES_VERSION,action:{type:"cancel"}}})).ok);
   assert.equal(store.docs.get("oddCampaigns/c3").live.fid,"f1");
   const settle = () => fs.act({uid:"ann",data:{cid:"c3",fid:"f1",rev:store.docs.get(path).rev,rules:rules.fightStore.RULES_VERSION,action:{type:"settle"}}});
   assert.equal((await settle()).ok,true);

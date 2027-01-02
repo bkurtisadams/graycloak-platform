@@ -1,4 +1,4 @@
-import { addBattle, isLive } from "./campaign-service.mjs";
+import { addBattle, isLive, occupiedCharacters } from "./campaign-service.mjs";
 import { disposition, negotiate, passageTerms } from "./meeting.mjs";
 import { nearby, bodyRows, transferPack } from "./aftermath.mjs";
 // odd/functions/world-service.mjs — pass 7 (Oct 2026): the map. oddWorld.
@@ -70,7 +70,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1040.01";
+export const SERVER_BUILD = "v1.1040.02";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -161,12 +161,31 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
     const { op, cid } = data ?? {};
     if (!ID.test(cid ?? "")) return refuse("bad-request", "no such game");
     const p = worldPaths(cid);
-    return store.run(async (tx) => {
+    const busy=new Error("Finish the active battle before changing its participants.");
+    try { return await store.run(async (tx) => {
       const stored = await tx.get(p.campaign);
       if (!stored) return refuse("not-found", "no such game");
       const camp = { ...stored, day: campaignDay(stored, now()) }; // the campaign day by the calendar (v1.565.00)
       const ref = isReferee(camp, uid);
       if (!ref && !(camp.members ?? []).includes(uid)) return refuse("forbidden", "you are not in this game");
+      // A manual board may include a PC on either side and has no
+      // exploration encounter link. Abort the entire transaction on overlap,
+      // including indirect party movement, trades and companion writes.
+      const locked=await occupiedCharacters(tx,cid,camp,true);
+      if(camp.live || locked.size){
+        const original=tx;
+        tx={...original,async list(path){
+          const rows=await original.list(path);
+          // The existing roster read carries automatic encounter links.
+          if(path===p.characters) for(const ch of rows??[]){
+            if(isLive(camp,ch?.encounter?.fid)) locked.add(ch.id);
+          }
+          return rows;
+        },set(path,value){
+          if(path.startsWith(p.characters+"/") && locked.has(path.slice(p.characters.length+1))) throw busy;
+          original.set(path,value);
+        }};
+      }
       const settings={revision:0,shift:0,percent:100,faces:1,regional:false,...stored.encounterRules,
         mode:stored.dungeonMode??"referee"};
       if(op==="encounterDesk" || op==="encounterSave"){
@@ -204,7 +223,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       if (["fallen","recoverPack","battleIdentify","unpackGear"].includes(op)) {
         const ch = byId(data.id);
         if (!ch || (!ref && !owns(ch,uid))) return refuse("forbidden","Choose a character you control.");
-        if (ch.status!=="ready" || ch.doing==="dead" || !(ch.hp>0) || ch.encounter || (camp.live && !camp.live.encounter))
+        if (ch.status!=="ready" || ch.doing==="dead" || !(ch.hp>0) || ch.encounter)
           return refuse("bad-request","A living carrier outside an encounter is required.");
         if (op==="battleIdentify" || op==="unpackGear") {
           const item = (ch.valuables ?? []).find(v=>v.id===data.item && v.id);
@@ -415,7 +434,6 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
             else if(m.owner!==uid && !m.retainer)return refuse("bad-request","Leave the multiplayer party before assembling your company.");
           }
         }
-        if(camp.live && !camp.live.encounter)return refuse("bad-request","Finish the active fight before assembling.");
         company={path,record:{revision,name,abreast,ids:selected,...(order?{order}:{})},movers:[...new Set([...selected,...followers])]};
       }
       // the characters this op is about
@@ -719,7 +737,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       if(op==="contractStart"||op==="contractPay"){
         const r=byId(ids[0]),m=byId(r.retainer?.of);
         if(!m||!owns(m,uid)||!owns(r,uid))return refuse("forbidden","Only the employer’s player may settle this contract.");
-        if((camp.live && !camp.live.encounter)||r.hp<=0||m.hp<=0||m.under||m.encounter||r.encounter||!["town","road"].includes(m.doing)||r.doing!==m.doing||hk(m)!==hk(r))
+        if(r.hp<=0||m.hp<=0||m.under||m.encounter||r.encounter||!["town","road"].includes(m.doing)||r.doing!==m.doing||hk(m)!==hk(r))
           return refuse("bad-request","Meet above ground outside combat to settle wages.");
         const {day,months,due}=account(r,m,day0);
         let contract,text;
@@ -919,7 +937,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const heads=m?.key==="hydra" ? enc.heads??W.hydraHeads(enc.kind,rollDie) : null;
           const got = m ? { monsterKey: m.key, ...(heads?{heads}:{}), ...(na ? { number: na.n, max: na.max, dice: na.dice } : {}) } : {};
           const rolled = Math.max(0, Math.trunc(Number(na ? na.n : enc.number)) || 0), n = Math.min(MAXB, rolled);
-          const why = !fights?.openIn ? "the fight service isn't there" : camp.live && !camp.live.encounter ? "A referee or legacy battle is open" : !fighters.length ? "no one in the party can fight" : enc.band ? "" : !m ? `${enc.kind} have no fighting statistics yet` : !n ? "none of them came" : "";
+          const why = !fights?.openIn ? "the fight service isn't there" : !fighters.length ? "no one in the party can fight" : enc.band ? "" : !m ? `${enc.kind} have no fighting statistics yet` : !n ? "none of them came" : "";
           if (why) return { fid: null, why, crowd: "", got };
           const walls = Array.from({ length: FH }, (_, y) => Array.from({ length: FW }, (_, x) => x === 0 || y === 0 || x === FW - 1 || y === FH - 1));
           const taken = new Set(), ROWS = [14, 13, 15, 12, 16, 11, 17, 10, 18, 9, 19, 8, 20, 7, 21, 6, 22, 5, 23, 4, 24, 3, 25, 2, 26, 1, 27];
@@ -953,7 +971,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const r = fights.openIn(tx, { cid, fid, title: `${enc.kind} \u00b7 day ${enc.day ?? camp.day ?? 1} \u00b7 ${place ?? "the road"}`, uid, camp, control, extra: { wild: { hex: location, number:total } },
             state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: FW, height: FH, walls, chests: [], outdoors: true } });
           if (!r.ok) return { fid: null, why: r.error ?? "the fight couldn't be opened", crowd: "", got };
-          tx.set(p.campaign, clean(addBattle(stored,fid,now(),control)));
+          tx.set(p.campaign, clean(addBattle(stored,fid,now(),control,uid,"wilderness")));
           return { fid, why: "", crowd, got };
         };
         const fightLine = (b) => (b.fid ? `The fight is on.${b.crowd}` : `The referee opens the fight (${b.why}).`);
@@ -1160,7 +1178,10 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       }
 
       return refuse("bad-request", `unknown op ${op}`);
-    });
+    }); } catch(error) {
+      if(error===busy)return refuse("live",busy.message);
+      throw error;
+    }
   }
 
   return { handle };

@@ -465,7 +465,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const man = m ? null : npcOf({ name: e.kind });
       const specs=man ? e.escort ?? Array.from({length:e.number},(_,i)=>({...man,name:e.number>1 ? oneOf(e.kind)+" "+(i+1) : oneOf(e.kind)})) : [];
       const men2=specs.map(spec=>W.classedNpc(spec,{roll:rollDie,hitDiceFor:rules.hitDiceFor,name:spec.name}));
-      why = !openFightIn ? "the fight service isn't there" : camp.live && !camp.live.encounter ? "A referee or legacy battle is open" : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
+      why = !openFightIn ? "the fight service isn't there" : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
       if (why) return null;
       // his hired men (v1.575.00) stand behind the characters, each a normal man in his type's kit, moved by his master's player
       const men = M ? fighters.flatMap((c) => M.soldiersOf(c.troops).map((rec) => ({ rec, by: c }))) : [];
@@ -529,7 +529,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
           returning:e.returning??null, kind:e.kind, monsterKey:m?.key??e.monsterKey??null, ...(m?.key==="hydra"?{heads:headsOf(e)}:{}) }) } },
         state: { figures, ...(waitingRanks.length?{waitingRanks}:{}), ...(reserveWounds.length?{reserveWounds}:{}), nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
       if (!r.ok) { why = r.error ?? "the fight couldn't be opened"; return null; }
-      tx.set(`oddCampaigns/${cid}`, clean(addBattle(stored,fid,now(),control)));
+      tx.set(`oddCampaigns/${cid}`, clean(addBattle(stored,fid,now(),control,uid,"dungeon")));
       const armed = figures.filter((f) => f.npc && f.magic?.length);
       if (armed.length) say(`${armed.map((f) => `${f.name} (${roster.CLASS_LABEL?.[f.cls] ?? f.cls} ${f.level}) has magic: ${f.magic.join(", ")}`).join("; ")}. Book II's 5% a level; which item, and what it does in the fight, is the referee's to apply.`, [], "ruling");
       return fid;

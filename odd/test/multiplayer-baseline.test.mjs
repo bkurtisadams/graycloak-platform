@@ -240,3 +240,49 @@ test("M1 | unrelated players cannot act in a different party's live fight", asyn
   assert.deepEqual(active(g), []);
   for (const p of [...A, ...B, ...C]) assert.equal(record(g, p).encounter, null);
 });
+
+import {manual} from "../functions/test/support/manual.mjs";
+
+test("M1.1 | manual and automatic boards reserve only participating characters",async()=>{
+  const {g,A,B,C,D}=await setup();
+  const [first,duplicate]=await Promise.all([manual(g,"one",D[0]),manual(g,"two",D[0])]);
+  assert.equal(first.ok,true,first.error);
+  assert.equal(duplicate.code,"live");
+  assert.equal(g.read(fight("two")),null);
+  const before=record(g,D[0]);
+  assert.equal((await call(D[0],"shop",{buy:"dagger"})).code,"live");
+  assert.deepEqual(record(g,D[0]),before);
+  await act(D[1],"shop",{buy:"dagger"});
+  const up=await stand(A[0],lid);
+  const down=await stand(B[0],lower);
+  const road=await stand(C[0]);
+  assert.equal((await manual(g,"duplicate",B[1])).code,"live");
+  await ok("another PC under the same controller",manual(g,"extra",D[1],D[0].uid));
+  assert.equal(active(g).length,5);
+  for(const [fid,source,owner] of [["one","manual","ref"],[up.fid,"dungeon",A[0].uid],
+    [down.fid,"dungeon",B[0].uid],[road.fid,"wilderness",C[0].uid]]){
+    const membership=g.read(fight(fid)+"/server/participation");
+    assert.equal(membership.source,source);
+    assert.equal(membership.ownerUid,owner);
+    assert.ok(membership.participants.some(p=>p.charId));
+    assert.equal(g.read(fight(fid)).ownerUid,owner);
+  }
+  assert.equal((await g.request("ref","oddCampaign",{op:"remove",uid:D[0].uid,cid})).code,"live");
+  assert.equal((await g.request("ref","oddCharacter",{op:"delete",id:D[0].id,cid})).code,"live");
+  await referee(g,"one","cancel");
+  await act(D[0],"shop",{buy:"dagger"});
+  assert.equal((await call(D[1],"shop",{buy:"dagger"})).code,"live");
+  await referee(g,"extra","settle");
+  await act(D[1],"shop",{buy:"dagger"});
+  assert.equal(active(g).length,3);
+});
+
+test("M1.1 | a manual reservation prevents a second automatic fight and releases on cancel",async()=>{
+  const {g,A}=await setup();
+  await ok("manual",manual(g,"patrol",A[1]));
+  const before=g.save().docs;
+  assert.equal((await call(A[0],"delveStand",{lid})).code,"live");
+  assert.deepEqual(g.save().docs,before);
+  await referee(g,"patrol","cancel");
+  checkFight(g,A,(await stand(A[0],lid)).fid);
+});
