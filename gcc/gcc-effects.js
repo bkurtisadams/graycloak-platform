@@ -254,6 +254,7 @@ globalThis.GHEffects=(()=>{
     const next=JSON.stringify(book);
     GHSave.setItem(k,next);
     if(GHSave.getItem(k)!==next)throw Error('Effects save failed');
+    globalThis.GHEffectSync?.changed(book.owner);
   }
   function emit(events){
     events.sort((a,b)=>a.at-b.at||a.effect.id.localeCompare(b.effect.id));

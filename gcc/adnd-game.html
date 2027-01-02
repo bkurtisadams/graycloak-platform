@@ -593,10 +593,10 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <script src="adnd-bestiary.js?v=pt4"></script>
 <script src="adnd-locations.js?v=bf0c90ca"></script>
 <script src="gcc-time.js?v=ef15"></script>
-<script src="gcc-effects.js?v=ef18"></script>
-<script src="gcc-party-effects.js?v=ef16"></script>
+<script src="gcc-effects.js?v=ef19"></script>
+<script src="gcc-party-effects.js?v=ef19"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
-<script src="gcc-effects-panel.js?v=ef16"></script>
+<script src="gcc-effects-panel.js?v=ef19"></script>
 <script src="gcc-health.js?v=ef17"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef15"></script>
@@ -658,7 +658,8 @@ body:has(#world.on #win.on:not([hidden]) .sp-page) .gcc-pane.live-tracker{visibi
 <link rel="stylesheet" href="adnd-dungeon-editor.css?v=1103600">
 <script src="adnd-dungeon-editor.js?v=1103600"></script>
 <script src="adnd-personal-party.js"></script>
-<script src="adnd-party.js?v=ef11"></script>
+<script src="adnd-party.js?v=ef19"></script>
+<script src="gcc-effect-sync.js?v=ef19"></script>
 <script>
 // adnd-game.html v0.26.2 — 2026-12-08
 // v0.26.2: the lobby lists your saved characters the campaign has not taken on under "Not in <campaign>"; the
@@ -5882,6 +5883,7 @@ async function assemblePersonal(id){
   const samePlace=c=>sheets[0]&&(stranded(c)||place(c)===place(sheets[0]));
   if(GCCAuth.getUser()?.uid!==uid||sheets.some(c=>!c||!PersonalParty.eligible(c,camp,uid,gm,players)||ADNDMembership.reason(c)))
     throw Error('A party member is unavailable. Review the party on the campaign overview.');
+  await GHEffectSync.open(ids);
   const views=sheets.map(ActorInventory.view);
   for(const c of views)GHEffects.migrate(String(c._id),c);
   if(views.some(c=>!samePlace(c)))throw Error('A party member is unavailable. Review the party on the campaign overview.');
@@ -7955,7 +7957,7 @@ async function enterReadyWorld(id){
     try{c=await assemblePersonal(id)}catch(e){show('lobby');renderLobby();toast(e.message);return}
   }else{personalMembers=[];personalLeader=null;c=playable().find(x=>String(x._id)===String(id));}
   if(!c){show('lobby');renderLobby();toast('This character is no longer available in this campaign.');return;}
-  if(!personalMode())restoreActorClocks([c]);
+  if(!personalMode()){await GHEffectSync.open([id]);restoreActorClocks([c]);}
   try{localStorage.setItem(ACTIVE_KEY,c._id);}catch(e){}
   // Outdoors: the world map is where this character is.
   const entry=String(id)===ADNDWhere.pc&&outdoors(c)&&!(ADNDRoad.pending(c._id)&&!roadComplete(c._id))&&
@@ -9805,6 +9807,7 @@ async function startRoad(id){
       roadStatus('No saved encounter found for this character. Return to the map to resume travel.');
       return;
     }
+    await GHEffectSync.open([id,...ADNDWhere.company(id)]);
     if(!await ADNDRoad.begin(id)) throw new Error('Encounter or character unavailable');
     window.GCCSidebar?.resume();
     $('road-status').hidden=true;

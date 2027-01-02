@@ -451,7 +451,7 @@ const ADNDParty = (function(){
   }
 
   return {
-    useDb, me, ready, AWAY_MS,
+    useDb, me, ready, effectDatabase:db, AWAY_MS,
     pace, milesPerDay, without, laterAbs, isLeader, travelling, isAway, followerRows,
     fromAbs, dayText, dateText, partOfDay,
     seatOf, campaignOf, isCampaignGM, rescueRule, myPlayer, joinWith, requestJoin, withdrawJoin, roster, invitations, clearReady, load, watch, watchLog, watchParties, invitesFor,

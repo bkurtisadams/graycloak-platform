@@ -61,6 +61,7 @@ def load(p, user, pc, cls, first=True):
         """async u=>{
  firebase.initializeApp({projectId:'demo-d2'});window.db=firebase.firestore();db.settings({experimentalForceLongPolling:true});db.useEmulator('127.0.0.1',8242,{mockUserToken:{sub:u}});
  ADNDParty.useDb(db,u);CUR._campaign='demo';window.A=ADNDParty;
+ ADNDWhere.camp=()=>'demo';await GHEffectSync.open([CUR._id]);
  }""",
         user,
     )

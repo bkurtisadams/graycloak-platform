@@ -143,15 +143,16 @@ globalThis.GHPartyEffects=(()=>{
       x.busy=true;
       try{
         await GHSave.ready;
-        if(!local(x))return;
+        if(!local(x)||globalThis.GHEffectSync&&!GHEffectSync.publishable(x.id))return;
         const payload=project(x.id,E.list(x.id)),minute=GHTime.latest([x.id]);
         const expected=x.rev;
-        if(payload===x.payload||minute<x.minute)return;
+        if(minute<x.minute||payload===x.payload&&minute===x.minute)return;
         const data={uid:x.uid,revision:expected+1,minute,payload};
         read(data,x.uid);
         const saved=await db.runTransaction(async tx=>{
           const doc=await tx.get(x.ref);
-          if(!local(x)||(doc.exists?doc.data().revision:0)!==expected)return;
+          if(!local(x)||(doc.exists?doc.data().revision:0)!==expected||
+             globalThis.GHEffectSync&&!GHEffectSync.publishable(x.id))return;
           tx.set(x.ref,data);
           return true;
         });
@@ -183,7 +184,7 @@ globalThis.GHPartyEffects=(()=>{
         }catch(err){console.warn('Party effects rejected',err);return}
         notify();
         // An idle second browser must never clear a live owner's effects.
-        if(first&&local(x)&&(!data||x.changed||GHTime.latest([id])>x.minute))schedule(x);
+        if(first&&local(x)&&(!data||x.changed||globalThis.GHEffectSync?.confirmed(id)||GHTime.latest([id])>x.minute))schedule(x);
       },err=>{
         if(!current(x))return;
         // A departing seat can lose read access before the roster arrives.
@@ -196,6 +197,10 @@ globalThis.GHPartyEffects=(()=>{
     }
     const off=E.subscribe(({owner})=>{
       const x=seats.get(owner);
+      if(x&&local(x)){x.changed=true;schedule(x)}
+    });
+    const detach=globalThis.GHEffectSync?.committed(id=>{
+      const x=seats.get(id);
       if(x&&local(x)){x.changed=true;schedule(x)}
     });
     function update(p){
@@ -217,7 +222,7 @@ globalThis.GHPartyEffects=(()=>{
       }
       return out;
     }
-    return {update,decorate,stop(){off();update(null)}};
+    return {update,decorate,stop(){detach?.();off();update(null)}};
   }
   return Object.freeze({watch,cast,normalize,project,read,delay});
 })();

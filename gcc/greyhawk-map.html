@@ -1051,10 +1051,10 @@
 
 <script src="adnd-locations.js"></script>
 <script src="gcc-time.js?v=ef15"></script>
-<script src="gcc-effects.js?v=ef18"></script>
-<script src="gcc-party-effects.js?v=ef16"></script>
+<script src="gcc-effects.js?v=ef19"></script>
+<script src="gcc-party-effects.js?v=ef19"></script>
 <link rel="stylesheet" href="gcc-effects-panel.css?v=ef10">
-<script src="gcc-effects-panel.js?v=ef16"></script>
+<script src="gcc-effects-panel.js?v=ef19"></script>
 <script src="gcc-health.js?v=ef17"></script>
 <script src="gcc-rest-effects.js?v=ef7"></script>
 <script src="gcc-lighting.js?v=ef15"></script>
@@ -8560,7 +8560,10 @@ function init(){
     GHTravelStorage.prepare();
     const restored = loadActiveJourney();
     const clockOwner=activePcId();
-    if(clockOwner)GHTime.saved(clockOwner);
+    if(clockOwner){
+      try{await GHEffectSync.open([clockOwner,...ADNDWhere.company(clockOwner)]);GHTime.saved(clockOwner)}
+      catch(e){showToast(e.message);return}
+    }
     if(window.GCCMapOwner&&!GCCMapOwner.resuming&&restored)return GCCMapOwner.fail();
     if(!window.GCCMapOwner)GHTravelBackup.start();
     if (restored){
@@ -8860,7 +8863,8 @@ body.phud.walking #phud-bar:not(:has([data-b="goon"])){display:none}
 })();
 </script>
 <script src="adnd-class-data.js?v=1100108"></script>
-<script src="adnd-party.js?v=ef11"></script>
+<script src="adnd-party.js?v=ef19"></script>
+<script src="gcc-effect-sync.js?v=ef19"></script>
 <script src="adnd-dungeon-entrances.js?v=pt93"></script>
 <script src="osric-dungeon.js?v=pt92" data-plan-only></script>
 <script src="adnd-campaign-dungeons.js?v=pt991"></script>

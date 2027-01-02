@@ -109,7 +109,7 @@ globalThis.GHEffectPanel=(()=>{
       '<label hidden id="fx-amount-label"><span></span> <input type="number" min="1" step="1" id="fx-amount"></label>'+
       '<div hidden id="fx-note"><label>Name <input id="fx-name" maxlength="80"></label><label>Description <input id="fx-detail" maxlength="240"></label>'+
       '<small>For GM adjudication only. Leave minutes blank for no expiry.</small></div>'+button('addgo','','Apply effect')+'</div>':'';
-    return '<div class="ef-panel"><header><div><b>'+esc(c.name)+'</b><small>'+esc(time(E.tick(minute)))+'</small></div>'+
+    return '<div class="ef-panel"><header><div><b>'+esc(c.name)+'</b><small>'+esc(time(E.tick(minute)))+esc(globalThis.GHEffectSync?' · '+GHEffectSync.status(owner):'')+'</small></div>'+
       (gm?button('add','',ui.add?'Cancel':'+ Add effect'):'')+'</header>'+add+'<div role="alert"></div>'+body+
       (history.length?'<details class="ef-history"><summary>Recent history · '+Math.min(20,history.length)+'</summary>'+
         history.slice(0,20).map(e=>'<div><b>'+esc(e.name)+'</b> · '+esc(e.endReason||e.status)+'<small>'+esc(time(e.startedAt))+' → '+esc(time(e.endedAt))+'</small></div>').join('')+'</details>':'')+'</div>';
