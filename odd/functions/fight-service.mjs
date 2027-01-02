@@ -18,7 +18,7 @@ import { battlePack, drainedRecord, defendRoom } from "./aftermath.mjs";
 // two players' moves can't cross. A refused action writes nothing.
 // ---------------------------------------------------------------------------
 
-import { isReferee } from "./campaign-service.mjs";
+import { isReferee, isLive, closeBattle } from "./campaign-service.mjs";
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Player colours live in the rules package (fightView.PLAYER_COLOURS), so a player's page offers the same palette.
@@ -206,9 +206,9 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         const email = String(r.email ?? "").toLowerCase();
         for (const [k, raw] of Object.entries(players ?? {})) if (email && String(raw ?? "").trim().toLowerCase() === email) { const who = state.control[k]; if (people[who] && r.displayName) people[who].name = String(r.displayName).slice(0, 60); }
       }
-      // the fight opened is the game's live fight: every connected page is pulled into it
-      if (!camp) tx.set(p.campaign, { refereeUid: uid, referees: [], members: [uid], people: { [uid]: { name: String(name || "Referee").slice(0, 60), color: REFEREE_COLOUR, role: "creator" } }, joinCode: Math.random().toString(36).slice(2, 10).toUpperCase(), invited: [], live: { fid, at: now() }, system: "odd", createdAt: now(), name: gcc ? String(gcc.name ?? "").slice(0, 120) : "OD&D game" });
-      else tx.set(p.campaign, clean({ ...camp, live: { fid, at: now() } }));
+      // the fight opened is the referee's manual board: only assigned players follow it
+      if (!camp) tx.set(p.campaign, { refereeUid: uid, referees: [], members: [uid], people: { [uid]: { name: String(name || "Referee").slice(0, 60), color: REFEREE_COLOUR, role: "creator" } }, joinCode: Math.random().toString(36).slice(2, 10).toUpperCase(), invited: [], live: { fid, at: now(), players: playersOf(state) }, system: "odd", createdAt: now(), name: gcc ? String(gcc.name ?? "").slice(0, 120) : "OD&D game" });
+      else tx.set(p.campaign, clean({ ...camp, live: { fid, at: now(), players: playersOf(state) } }));
       writeFight(tx, p, state, events, { rev: 1, uid, header: { title: String(title).slice(0, 120), createdBy: uid, createdAt: now() } });
       // the fight as it opened: Undo replays the accepted actions from here
       tx.set(p.initial, clean(fightStore.toStored(state)));
@@ -420,7 +420,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       day:Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1)),
       note:successfulEscape?[explanation,"Next rest takes 2 turns"].filter(Boolean).join(" · "):"" } }));
     // the lobby chat hears how it ended
-    const members = (camp?.members ?? []).filter((u) => !isReferee(camp, u));
+    const members = (header.auto ? (header.players ?? []) : (camp?.members ?? [])).filter((u) => !isReferee(camp, u));
     const at = now(), id = `${String(at).padStart(14, "0")}-fight-${Math.floor(Math.random() * 1e6)}`;
     // a fight with no roster characters in it changed nobody: only the referee's chat hears of it
     const headline=successfulEscape ? (chars.length===survivors.length?"Successful escape":"Escape with casualties") : result;
@@ -428,7 +428,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
     const entry = clean({ id, at, uid: "world", person: "The fight", color: null, as: null, side: null, to: lines.length ? "all" : "referee", toName: null, kind: lines.length ? "fight" : "ruling", text: `Day ${Math.max(camp.day ?? 1,...chars.map(({ch})=>ch.day ?? 1))} · ${title} · ${headline} · round ${state.round ?? 0}${escapeInfo}${forceSummary?" · "+forceSummary:""}${room ? (cleared ? " · room cleared" : " · "+remaining+" defenders remain") : ""}. ${lines.join("; ") || "no roster characters in it"}.` });
     for (const r of ["referee", ...(lines.length ? members : [])]) tx.set(`oddCampaigns/${cid}/chat/${r}/entries/${id}`, entry);
     // Close only this fight in the same transaction as its rewards.
-    if (camp?.live?.fid === fid) tx.set(p.campaign, clean({ ...camp, live: null }));
+    if (isLive(camp,fid)) tx.set(p.campaign, clean(closeBattle(camp,fid)));
     return { ok: true, rev: header.rev, settled: out };
   }
 
@@ -449,15 +449,15 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       if (!who) return refuse("forbidden", "you are not in this fight");
       if (header.settled) {
         // Repair a legacy pointer without repeating rewards.
-        if (action.type === "settle" && camp?.live?.fid === fid && (who.referee || header.auto))
-          tx.set(p.campaign, clean({ ...camp, live: null }));
+        if (action.type === "settle" && isLive(camp,fid) && (who.referee || header.auto))
+          tx.set(p.campaign, clean(closeBattle(camp,fid)));
         return refuse("settled","This fight has already been settled.");
       }
-      if (camp?.live?.fid && camp.live.fid !== fid)
+      if (camp?.live?.fid && !isLive(camp,fid))
         return refuse("closed", "Another fight is live. Return to the campaign.");
       if(action.type==="restart" || action.type==="cancel"){
         if(!who.referee)return refuse("forbidden","Only a referee can restart or cancel a fight.");
-        if(camp?.live?.fid!==fid)return refuse("closed","Only the current live fight can be changed.");
+        if(!isLive(camp,fid))return refuse("closed","Only the current live fight can be changed.");
         const next=header.rev+1,at=now();
         if(action.type==="restart"){
           const initial=await tx.get(p.initial);
@@ -481,7 +481,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         writeFight(tx,p,state,[],{rev:next,uid,action:{type:"cancel"},
           header:{...header,cancelled:true,settled:{result:"Cancelled",at,by:uid,day:camp.day??1,
             awards:[],note:"Cancelled by the referee. No combat results applied."}}});
-        tx.set(p.campaign,clean({...camp,live:null,lastCancelledFid:fid}));
+        tx.set(p.campaign,clean({...closeBattle(camp,fid),lastCancelledFid:fid}));
         return {ok:true,rev:next,cancelled:true};
       }
       if (action.type === "undo") return who.referee ? undo(tx, p, uid, camp, header) : refuse("forbidden", "only the referee undoes");
@@ -509,7 +509,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
       const camp = await tx.get(p.campaign), header = await tx.get(p.fight);
       if (!header) return refuse("not-found", "no such fight");
       if (camp?.refereeUid !== uid) return refuse("forbidden", "only the campaign's referee deletes fights");
-      if (!header.settled || camp.live?.fid === fid) return refuse("unsettled", "End and settle the fight before deleting it.");
+      if (!header.settled || isLive(camp,fid)) return refuse("unsettled", "End and settle the fight before deleting it.");
       return { ok: true };
     });
     if (!check.ok) return check;

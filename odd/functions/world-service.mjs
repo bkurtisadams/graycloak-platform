@@ -1,3 +1,4 @@
+import { addBattle, isLive } from "./campaign-service.mjs";
 import { disposition, negotiate, passageTerms } from "./meeting.mjs";
 import { nearby, bodyRows, transferPack } from "./aftermath.mjs";
 // odd/functions/world-service.mjs — pass 7 (Oct 2026): the map. oddWorld.
@@ -69,7 +70,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1038.52";
+export const SERVER_BUILD = "v1.1040.01";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -203,7 +204,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       if (["fallen","recoverPack","battleIdentify","unpackGear"].includes(op)) {
         const ch = byId(data.id);
         if (!ch || (!ref && !owns(ch,uid))) return refuse("forbidden","Choose a character you control.");
-        if (ch.status!=="ready" || ch.doing==="dead" || !(ch.hp>0) || ch.encounter || camp.live)
+        if (ch.status!=="ready" || ch.doing==="dead" || !(ch.hp>0) || ch.encounter || (camp.live && !camp.live.encounter))
           return refuse("bad-request","A living carrier outside an encounter is required.");
         if (op==="battleIdentify" || op==="unpackGear") {
           const item = (ch.valuables ?? []).find(v=>v.id===data.item && v.id);
@@ -414,7 +415,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
             else if(m.owner!==uid && !m.retainer)return refuse("bad-request","Leave the multiplayer party before assembling your company.");
           }
         }
-        if(camp.live)return refuse("bad-request","Finish the active fight before assembling.");
+        if(camp.live && !camp.live.encounter)return refuse("bad-request","Finish the active fight before assembling.");
         company={path,record:{revision,name,abreast,ids:selected,...(order?{order}:{})},movers:[...new Set([...selected,...followers])]};
       }
       // the characters this op is about
@@ -718,7 +719,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       if(op==="contractStart"||op==="contractPay"){
         const r=byId(ids[0]),m=byId(r.retainer?.of);
         if(!m||!owns(m,uid)||!owns(r,uid))return refuse("forbidden","Only the employer’s player may settle this contract.");
-        if(camp.live||r.hp<=0||m.hp<=0||m.under||m.encounter||r.encounter||!["town","road"].includes(m.doing)||r.doing!==m.doing||hk(m)!==hk(r))
+        if((camp.live && !camp.live.encounter)||r.hp<=0||m.hp<=0||m.under||m.encounter||r.encounter||!["town","road"].includes(m.doing)||r.doing!==m.doing||hk(m)!==hk(r))
           return refuse("bad-request","Meet above ground outside combat to settle wages.");
         const {day,months,due}=account(r,m,day0);
         let contract,text;
@@ -888,7 +889,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       // the encounter prompt (pass 9, approved board 11): the party's choice, the dice, the referee's say
       if (op === "evade" || op === "stand" || op === "parley" || op === "adjust" || op === "resolve") {
         const met = party.members.filter((c) => c.doing === "encounter");
-        if(camp.live?.fid && met.some(c=>c.encounter?.fid===camp.live.fid))
+        if(camp.live?.fid && met.some(c=>isLive(camp,c.encounter?.fid)))
           return refuse("bad-request","The fight is on already. Settle or cancel it first.");
         const enc0 = met[0]?.encounter;
         if (!enc0) return refuse("bad-request", "no encounter waits");
@@ -918,7 +919,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const heads=m?.key==="hydra" ? enc.heads??W.hydraHeads(enc.kind,rollDie) : null;
           const got = m ? { monsterKey: m.key, ...(heads?{heads}:{}), ...(na ? { number: na.n, max: na.max, dice: na.dice } : {}) } : {};
           const rolled = Math.max(0, Math.trunc(Number(na ? na.n : enc.number)) || 0), n = Math.min(MAXB, rolled);
-          const why = !fights?.openIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : !fighters.length ? "no one in the party can fight" : enc.band ? "" : !m ? `${enc.kind} have no fighting statistics yet` : !n ? "none of them came" : "";
+          const why = !fights?.openIn ? "the fight service isn't there" : camp.live && !camp.live.encounter ? "A referee or legacy battle is open" : !fighters.length ? "no one in the party can fight" : enc.band ? "" : !m ? `${enc.kind} have no fighting statistics yet` : !n ? "none of them came" : "";
           if (why) return { fid: null, why, crowd: "", got };
           const walls = Array.from({ length: FH }, (_, y) => Array.from({ length: FW }, (_, x) => x === 0 || y === 0 || x === FW - 1 || y === FH - 1));
           const taken = new Set(), ROWS = [14, 13, 15, 12, 16, 11, 17, 10, 18, 9, 19, 8, 20, 7, 21, 6, 22, 5, 23, 4, 24, 3, 25, 2, 26, 1, 27];
@@ -952,7 +953,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           const r = fights.openIn(tx, { cid, fid, title: `${enc.kind} \u00b7 day ${enc.day ?? camp.day ?? 1} \u00b7 ${place ?? "the road"}`, uid, camp, control, extra: { wild: { hex: location, number:total } },
             state: { figures, nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: FW, height: FH, walls, chests: [], outdoors: true } });
           if (!r.ok) return { fid: null, why: r.error ?? "the fight couldn't be opened", crowd: "", got };
-          tx.set(p.campaign, clean({ ...stored, live: { fid, at: now() } }));
+          tx.set(p.campaign, clean(addBattle(stored,fid,now(),control)));
           return { fid, why: "", crowd, got };
         };
         const fightLine = (b) => (b.fid ? `The fight is on.${b.crowd}` : `The referee opens the fight (${b.why}).`);
@@ -969,7 +970,7 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           return done({ ok: true, number });
         }
         if (!walks) return refuse("forbidden", "the party's leader answers for it");
-        const unopened = !enc0.fid || camp.live?.fid !== enc0.fid; // a fight that couldn't be opened, or one from before the game opened them, may be stood again
+        const unopened = !isLive(camp,enc0.fid); // a fight that couldn't be opened, or one from before the game opened them, may be stood again
         if (enc0.choice && !ref && !(op === "stand" && unopened && ["stand", "attacked", "caught", "parley"].includes(enc0.outcome))) return refuse("bad-request", `the party already chose to ${enc0.choice}: the referee has it`);
         if (op === "stand" && !unopened) return refuse("bad-request", "the fight is on already");
         if (op === "parley" && data.offer != null) {

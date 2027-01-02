@@ -5,7 +5,7 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { campaign, arrive, root, cid, playBattle } from "./support/expedition.mjs";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
-const scenario = process.env.TEST_CANCEL ? "cancel" : process.env.TEST_ESCAPE ? "escape" : process.env.TEST_PARTY ? "party" : "expedition";
+const scenario = process.env.TEST_M1 ? "multiplayer" : process.env.TEST_CANCEL ? "cancel" : process.env.TEST_ESCAPE ? "escape" : process.env.TEST_PARTY ? "party" : "expedition";
 const output = (process.env.ODD_RESULTS || "odd-test-results") + "/" + scenario;
 const consoleErrors = [];
 let step = "prepare characters and encounter";
@@ -18,7 +18,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
 });
 const base = new URL("../../../", import.meta.url);
-const trip = await arrive({ multi: true, seed: 7, torches: true });
+const trip = process.env.TEST_M1 ? await (await import("./support/multiplayer.mjs")).setup() : await arrive({ multi: true, seed: 7, torches: true });
 let g=trip.g;
 const { fid, players, bob, go, walk } = trip;
 const path = root + "/fights/" + fid;
@@ -29,6 +29,11 @@ const pages = new Map(),
 function records(uid) {
   return Object.fromEntries(
     g.save().docs.filter(([key, v]) => {
+      if (process.env.TEST_M1 && key.startsWith(root+"/fights/")) {
+        const [id,kind,viewer] = key.slice(root.length+8).split("/");
+        if (!kind) return uid==="ref" || v.players.includes(uid);
+        return ["views","feeds","chat"].includes(kind) && viewer===(uid==="ref"?"referee":uid);
+      }
       if (key === root || key === path) return true;
       if (key.startsWith(root + "/characters/")) return uid==="ref" || v.owner === uid;
       return (
@@ -112,6 +117,39 @@ async function synced(page) {
   await page.locator("#map").waitFor({state:"visible"});
 }
 try {
+  if (process.env.TEST_M1) {
+    mark("route three fights and keep Langstead outside combat");
+    const {stand,lower}=await import("./support/multiplayer.mjs");
+    const {A,B,C,D}=trip;
+    const town=await player(D[0].uid,1366,768,false);
+    await town.waitForFunction(()=>window.playerApi);
+    const up=await stand(A[0],"fosscraig-1");
+    const down=await stand(B[0],lower);
+    const road=await stand(C[0]);
+    const publish=async()=>{for(const [id,p] of pages) await p.evaluate(d=>window.updateDocs(d),records(id));};
+    await publish();
+    const onBoard=(p,id)=>p.waitForFunction(fid=>window.playerApi?.fight?.ready && window.playerApi.fight.fid===fid,id);
+    const a=await player(A[0].uid,1366,768,false);
+    const b=await player(B[0].uid,390,844,false);
+    const c=await player(C[0].uid,1366,768,false);
+    const gm=await player("ref",1366,768,false);
+    await Promise.all([onBoard(a,up.fid),onBoard(b,down.fid),onBoard(c,road.fid),onBoard(gm,up.fid)]);
+    assert.equal(await town.evaluate(()=>window.playerApi.fight),null);
+    await b.reload();
+    await onBoard(b,down.fid);
+    await gm.waitForFunction(id=>document.querySelector('#tkFight option[value="'+id+'"]'),down.fid);
+    await gm.locator("#tkFight").evaluate((el,id)=>{el.value=id;el.dispatchEvent(new Event("change"));},down.fid);
+    await onBoard(gm,down.fid);
+    const {rev,rules}=g.read(root+"/fights/"+up.fid);
+    const cancelled=await g.request("ref","oddAction",{cid,fid:up.fid,rev,rules,action:{type:"cancel"}});
+    assert.ok(cancelled.ok,cancelled.error);
+    await publish();
+    await a.waitForFunction(()=>!window.playerApi.fight);
+    await Promise.all([onBoard(b,down.fid),onBoard(c,road.fid),onBoard(gm,down.fid)]);
+    assert.equal(await town.evaluate(()=>window.playerApi.fight),null);
+    assert.deepEqual(errors,[]);
+    console.log("PASS three independent fights, town, reload, referee switching and cancellation");
+  } else {
   mark("load both players in Chromium " + browser.version());
   const desktop = await player("bob", 1366, 768),
     phone = await player("ann", 390, 844);
@@ -867,6 +905,7 @@ try {
   console.log(
     "PASS desktop initiative → offline phone → reconnect → phone submits → handoff → reload → automatic round → aftermath → dungeon and wilderness cameras → party follow → town → reload → negotiated passage",
   );
+  }
   }
   }
 } catch (error) {

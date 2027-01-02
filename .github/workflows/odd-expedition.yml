@@ -63,13 +63,17 @@ jobs:
         if: env.MODE != 'skip'
         shell: bash
         run: TEST_PARTY=1 node odd/functions/test/browser-expedition.mjs 2>&1 | tee "$ODD_RESULTS/party.log"
+      - name: Simultaneous dungeon and wilderness battles
+        if: env.MODE != 'skip'
+        shell: bash
+        run: TEST_M1=1 node odd/functions/test/browser-expedition.mjs 2>&1 | tee "$ODD_RESULTS/multiplayer.log"
       - name: Show failing stage in annotations
         if: failure()
         shell: bash
         run: |
           cd "$RUNNER_TEMP/odd-results"
           stage="checkout or Node setup"
-          for log in versions tests browser-setup expedition escape party; do
+          for log in versions tests browser-setup expedition escape party multiplayer; do
             if [[ -f "$log.log" ]]; then stage="$log"; fi
           done
           echo "::error title=OD&D release blocked::Failed during $stage. See the run summary and odd-browser artifact."

@@ -3,8 +3,7 @@
 //
 // An OD&D game as Roll20 and Foundry do it (approved mockups, 8 Oct 2026):
 // one permanent join link per campaign, one game URL, roles (Creator,
-// co-referee, player), who's here now, and the fight the referee has open,
-// which pulls every connected page into it.
+// co-referee, player), who's here now, and the active battle registry.
 //
 // oddCampaigns/{cid}:
 //   refereeUid      the Creator (made the game; one only)
@@ -19,7 +18,8 @@
 //   invited[]       emails invited by name: such a person joins without the code
 //                   (so does anyone on the GCC campaign's own roster, campaigns/{cid}/players/{uid}:
 //                   "Launch game" on GCC takes its players straight in, pass 5)
-//   live            { fid, at } the fight open now, or null (the lobby)
+//   live            first active battle, or null
+//   parallel        remaining active encounters with their player UIDs
 //   name, system, createdAt
 // oddCampaigns/{cid}/presence/{uid}: { seen } (a page says "here" every
 // couple of minutes; "online" is seen in the last three).
@@ -55,7 +55,7 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
   /** What the caller gets back: the game as he may see it (the join code only for referees). */
   const summary = (camp, uid) => ({
     name: camp.name ?? null, day: campaignDay(camp, now()), clock: camp.clock ?? null, refereeUid: camp.refereeUid, referees: camp.referees ?? [], members: camp.members ?? [], people: camp.people ?? {},
-    live: camp.live ?? null, invited: isReferee(camp, uid) ? camp.invited ?? [] : undefined, joinCode: isReferee(camp, uid) ? camp.joinCode : undefined,
+    live: camp.live ?? null, parallel: camp.parallel ?? [], invited: isReferee(camp, uid) ? camp.invited ?? [] : undefined, joinCode: isReferee(camp, uid) ? camp.joinCode : undefined,
     you: { uid, referee: isReferee(camp, uid), creator: camp.refereeUid === uid }
   });
 
@@ -79,7 +79,7 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
             return refuse("bad-request","Choose a battle and an archive action.");
           const path=p.fight(fid), h=await tx.get(path);
           if (!h) return refuse("not-found","Battle no longer available.");
-          if (!h.settled || camp.live?.fid===fid) return refuse("unsettled","Settle the fight first.");
+          if (!h.settled || isLive(camp,fid)) return refuse("unsettled","Settle the fight first.");
           if (archived !== (h.archivedAt!=null)) {
             if (archived) h.archivedAt=now();
             else delete h.archivedAt;
@@ -213,6 +213,7 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
           if (!target) return refuse('not-found', 'no such fight');
           if (target.settled) return refuse('settled', 'That fight has already been settled.');
         }
+        if (isLive(camp,data.fid)) return {ok:true,game:summary(camp,uid)};
         if (camp.live?.fid && camp.live.fid !== data.fid) {
           const active = await tx.get(p.fight(camp.live.fid));
           if (active && !active.settled) return refuse('live', 'End the current fight before opening another.');
@@ -248,4 +249,22 @@ export function createCampaignService({ palette, refereeColour, store, now = () 
     });
   }
   return { handle };
+}
+
+// The first entry retains the legacy live field. Every other entry is equally
+// active. Only the transaction opening or closing an encounter edits this list.
+export function activeBattles(camp) {
+  return camp?.live ? [camp.live, ...(camp.parallel ?? [])] : [];
+}
+export function isLive(camp, fid) {
+  return !!fid && activeBattles(camp).some(b => b.fid === fid);
+}
+export function addBattle(camp, fid, at, control) {
+  const players = [...new Set(Object.values(control))].filter(id => id !== "referee" && id !== "game");
+  const [live,...parallel] = [...activeBattles(camp), {fid, at, players, encounter:true}];
+  return {...camp,live,parallel};
+}
+export function closeBattle(camp, fid) {
+  const [live=null,...parallel] = activeBattles(camp).filter(b => b.fid !== fid);
+  return {...camp,live,parallel};
 }

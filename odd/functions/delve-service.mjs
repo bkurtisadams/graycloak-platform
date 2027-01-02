@@ -1,3 +1,4 @@
+import { addBattle, isLive } from "./campaign-service.mjs";
 import { divide, creditShare, describeCut } from "./contracts.mjs";
 import { chase, disposition, negotiate, passageTerms } from "./meeting.mjs";
 import { restoreDefenders } from "./aftermath.mjs";
@@ -337,7 +338,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     if (enc && (op==="delveMarch" || op==="delveLead")) return refuse("bad-request","Answer the encounter first.");
     if (op === "delveMarch") {
       if (!walks) return refuse("forbidden", "the party's leader sets the marching order");
-      if(camp.live?.fid && pt.members.some(m=>m.encounter?.fid===camp.live.fid))return refuse("bad-request","Finish the fight first.");
+      if(camp.live?.fid && pt.members.some(m=>isLive(camp,m.encounter?.fid)))return refuse("bad-request","Finish the fight first.");
       if(data.abreast!==undefined && ![1,2,3].includes(data.abreast))return refuse("bad-request","Choose one to three abreast.");
       const mine = new Set(pt.members.map((m) => m.id)), asked = [...new Set((Array.isArray(data.order) ? data.order : []).map(String))].filter((id) => mine.has(id));
       if(data.abreast!==undefined && (asked.length!==mine.size || data.order?.length!==mine.size))return refuse("stale","Review the current party order.");
@@ -464,7 +465,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       const man = m ? null : npcOf({ name: e.kind });
       const specs=man ? e.escort ?? Array.from({length:e.number},(_,i)=>({...man,name:e.number>1 ? oneOf(e.kind)+" "+(i+1) : oneOf(e.kind)})) : [];
       const men2=specs.map(spec=>W.classedNpc(spec,{roll:rollDie,hitDiceFor:rules.hitDiceFor,name:spec.name}));
-      why = !openFightIn ? "the fight service isn't there" : camp.live ? "another fight is under way" : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
+      why = !openFightIn ? "the fight service isn't there" : camp.live && !camp.live.encounter ? "A referee or legacy battle is open" : !m && !men2.length ? `${e.kind} have no fighting statistics yet` : !n ? "none of them came" : !fighters.length ? "no one in the party can fight" : "";
       if (why) return null;
       // his hired men (v1.575.00) stand behind the characters, each a normal man in his type's kit, moved by his master's player
       const men = M ? fighters.flatMap((c) => M.soldiersOf(c.troops).map((rec) => ({ rec, by: c }))) : [];
@@ -528,7 +529,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
           returning:e.returning??null, kind:e.kind, monsterKey:m?.key??e.monsterKey??null, ...(m?.key==="hydra"?{heads:headsOf(e)}:{}) }) } },
         state: { figures, ...(waitingRanks.length?{waitingRanks}:{}), ...(reserveWounds.length?{reserveWounds}:{}), nextId: id, phase: "setup", round: 0, step: "init", firstSide: null, contacts: new Map(), winner: null, width: D.FIGHT_W, height: D.FIGHT_H, walls: lay.walls, terrain: lay.terrain, chests: [] } });
       if (!r.ok) { why = r.error ?? "the fight couldn't be opened"; return null; }
-      tx.set(`oddCampaigns/${cid}`, clean({ ...camp, live: { fid, at: now() } }));
+      tx.set(`oddCampaigns/${cid}`, clean(addBattle(stored,fid,now(),control)));
       const armed = figures.filter((f) => f.npc && f.magic?.length);
       if (armed.length) say(`${armed.map((f) => `${f.name} (${roster.CLASS_LABEL?.[f.cls] ?? f.cls} ${f.level}) has magic: ${f.magic.join(", ")}`).join("; ")}. Book II's 5% a level; which item, and what it does in the fight, is the referee's to apply.`, [], "ruling");
       return fid;
@@ -567,7 +568,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       if(!walks && !ref) return refuse("forbidden","Only the leader can answer.");
       if(!ref && ["delveAdjust","delveResolve"].includes(op)) return refuse("forbidden","Only the referee can change the population.");
       const old=doc.roam?.[enc.returning];
-      if(camp.live?.fid && all.some(({encounter:m})=>m?.fid===camp.live.fid && m.lid===lid &&
+      if(camp.live?.fid && all.some(({encounter:m})=>isLive(camp,m?.fid) && m.lid===lid &&
           (enc.room ? m.room===enc.room : enc.returning && m.returning===enc.returning)))
         return refuse("bad-request","the fight is on already");
       const gone=enc.room ? doc.cleared[enc.room] || doc.peace?.[enc.room] : enc.returning && !old;
@@ -623,9 +624,9 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
       }
       if (!walks) return refuse("forbidden", "the party's leader answers for it");
       // a meeting already come to blows with no fight open (one from before the game opened them itself, or one it couldn't open) may be stood again
-      const noFight = op === "delveStand" && (!enc.fid || camp.live?.fid !== enc.fid);
+      const noFight = op === "delveStand" && (!isLive(camp,enc.fid));
       if (enc.choice && !ref && !noFight) return refuse("bad-request", `the party already chose to ${enc.choice}`);
-      if (op === "delveStand" && enc.fid && camp.live?.fid === enc.fid) return refuse("bad-request", "the fight is on already");
+      if (op === "delveStand" && isLive(camp,enc.fid)) return refuse("bad-request", "the fight is on already");
       if (op === "delveParley" && data.offer != null) {
         const deal = negotiate(enc,pt.leader,data.offer);
         if (deal.error) return refuse("bad-request",deal.error);

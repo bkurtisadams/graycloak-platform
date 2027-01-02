@@ -1,88 +1,17 @@
-// M0: a characterization suite. Keep the isolation checks when M1 replaces
-// the explicitly labelled single-fight expectations.
+// M1 extends the four-party M0 fixture with concurrent encounters.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { campaign, cid, lid, root, ok, playBattle } from "../functions/test/support/expedition.mjs";
-import { dungeonPath } from "../functions/dungeon-service.mjs";
-import { snapshot } from "../exploration-ui.mjs";
-
-const lower = "fosscraig-2";
-const record = (g, p) => g.read(root + "/characters/" + p.id);
-const fight = (fid) => root + "/fights/" + fid;
-const call = (p, op, args = {}) => p.api.world(op, cid, { id: p.id, ...args });
-const act = (p, op, args) => ok(p.uid + " " + op, call(p, op, args));
-const stand = (p, level) => (level ? act(p, "delveStand", { lid: level }) : act(p, "stand"));
-
-async function createPC(p, name) {
-  const character = (op, args) => ok(name + " " + op, p.api.character(op, cid, args));
-  const {
-    character: { id },
-  } = await character("roll");
-  await character("basics", { id, name });
-  for (const key of ["sword", "torches"]) await character("buy", { id, key });
-  await character("finish", { id });
-  return id;
-}
-
-async function setup({ sharedRoom = false } = {}) {
-  // Preload only the maps. Each level has its own copy of the same two rooms.
-  const saved = campaign().save();
-  const level = structuredClone(new Map(saved.docs).get(dungeonPath(cid, lid)));
-  saved.docs.push([
-    dungeonPath(cid, lower),
-    { ...level, id: lower, level: 2, name: "Fosscraig · Level 2" },
-  ]);
-  const g = campaign({ saved, seed: 7 });
-  const { game } = await ok("open", g.client("ref").api.game("open", cid, { name: "Westmark" }));
-  const teams = [];
-  for (const letter of "ABCD") {
-    const pair = [];
-    for (const n of [1, 2]) {
-      const p = g.client(letter + n);
-      await ok("join", p.api.game("join", cid, { code: game.joinCode }));
-      p.id = await createPC(p, "Hero " + p.uid);
-      pair.push(p);
-    }
-    const [leader, follower] = pair;
-    await act(follower, "party", { ids: [follower.id], with: leader.id });
-    assert.equal(record(g, follower).party, leader.id);
-    teams.push(pair);
-  }
-  const [A, B, C, D] = teams;
-  assert.equal(new Set(teams.flat().map((p) => record(g, p).owner)).size, 8);
-  for (const [p] of [A, B, C]) {
-    await act(p, "enter", { place: "road" });
-    await act(p, "move", { dir: "NE" });
-    if (p === C[0]) {
-      g.setDice(6, 3, 2, 5, 5, 1, 2, 3, 4, 3, 4, 5, 6);
-      await act(p, "camp");
-      assert.equal(record(g, p).encounter.kind, "Goblins");
-      await ok("adjust", g.request("ref", "oddWorld", { cid, op: "adjust", id: p.id, number: 1 }));
-      continue;
-    }
-    g.setDice(1);
-    await act(p, "camp");
-    const { delve } = await act(p, "delveEnter", { lid });
-    const party = delve.parties.find((x) => x.id === p.id);
-    await act(p, "delveLight", { lid, source: "torch", expected: snapshot(party) });
-    if (sharedRoom) continue;
-    if (p === B[0]) {
-      await act(p, "delveMove", { lid, to: { x: 3, y: 1 } });
-      await act(p, "delveStairs", { lid, dir: "down" });
-    }
-    const level = record(g, p).under.lid;
-    assert.equal(level, p === A[0] ? lid : lower);
-    const walk = (x, y = 1) => act(p, "delveMove", { lid: level, to: { x, y } });
-    await walk(4);
-    await walk(7);
-    g.setDice(2);
-    await act(p, "delveDoor", { lid: level, at: { x: 8, y: 1 }, act: "force" });
-    g.setDice(1, 4, 4);
-    await walk(10, 2);
-    assert.equal(record(g, p).encounter.lid, level);
-  }
-  return { g, A, B, C, D };
-}
+import {
+  lower,
+  record,
+  fight,
+  call,
+  act,
+  stand,
+  createPC,
+  setup,
+} from "../functions/test/support/multiplayer.mjs";
 
 function checkFight(g, pair, fid) {
   assert.ok(fid);
@@ -94,23 +23,38 @@ function checkFight(g, pair, fid) {
   }
 }
 
-function checkWait(g, pair, result) {
-  assert.equal(result.fid, null);
-  for (const p of pair) {
-    const e = record(g, p).encounter;
-    assert.equal(e.waits, "another fight is under way");
-    assert.equal(e.fid, null);
-  }
+function active(g) {
+  const camp = g.read(root);
+  return [camp.live, ...camp.parallel]
+    .filter(Boolean)
+    .map((b) => b.fid)
+    .sort();
+}
+async function referee(g, fid, type) {
+  const { rev, rules } = g.read(fight(fid));
+  return ok(type, g.request("ref", "oddAction", { cid, fid, rev, rules, action: { type } }));
 }
 
-test("M0 limitation | Level 1 blocks Level 2 and wilderness, then both can retry", async (t) => {
+test("M1 | three simultaneous encounters, lost response, settlement and reload", async (t) => {
   const { g, A, B, C, D } = await setup();
   const { fid } = await stand(A[0], lid);
   checkFight(g, A, fid);
   const initial = g.read(fight(fid) + "/server/state");
   const [below, road] = await Promise.all([stand(B[0], lower), stand(C[0])]);
-  checkWait(g, B, below);
-  checkWait(g, C, road);
+  checkFight(g, B, below.fid);
+  checkFight(g, C, road.fid);
+  assert.equal(new Set([fid, below.fid, road.fid]).size, 3);
+  assert.deepEqual(active(g), [fid, below.fid, road.fid].sort());
+  for (const [p, level] of [
+    [A[0], lid],
+    [B[0], lower],
+    [C[0], null],
+  ]) {
+    const again = await call(p, level ? "delveStand" : "stand", { lid: level });
+    assert.equal(again.ok, false);
+  }
+  const boards = () => [below, road].map((b) => g.read(fight(b.fid) + "/server/state"));
+  const unchanged = boards();
   assert.deepEqual(g.read(fight(fid) + "/server/state"), initial);
   const others = () => [...B, ...C, ...D].map((p) => record(g, p));
   const before = others();
@@ -135,30 +79,43 @@ test("M0 limitation | Level 1 blocks Level 2 and wilderness, then both can retry
     A.map((p) => record(g, p)),
     paid,
   );
-  // Fork the same post-settlement save so each waiting party retries first.
-  for (const [pair, level] of [
-    [B, lower],
-    [C, null],
-  ]) {
-    const reload = campaign({ saved: g.save() });
-    const p = Object.assign(reload.client(pair[0].uid), { id: pair[0].id });
-    const retry = await stand(p, level);
-    assert.notEqual(retry.fid, fid);
-    checkFight(reload, pair, retry.fid);
-    assert.deepEqual(
-      A.map((x) => record(reload, x)),
-      paid,
-    );
-  }
+  assert.deepEqual(boards(), unchanged);
+  const reload = campaign({ saved: g.save() });
+  assert.deepEqual(active(reload), [below.fid, road.fid].sort());
+  checkFight(reload, B, below.fid);
+  checkFight(reload, C, road.fid);
+  const clients = B.map((p) => reload.client(p.uid));
+  t.after(() => clients.forEach((p) => p.api.closeFight()));
+  await playBattle({ players: clients, bob: clients[0], fid: below.fid });
+  await ok("second settlement", clients[0].send({ type: "settle" }));
+  assert.deepEqual(active(reload), [road.fid]);
+  assert.deepEqual(reload.read(fight(road.fid) + "/server/state"), unchanged[1]);
+  const roadPlayers = C.map((p) => reload.client(p.uid));
+  t.after(() => roadPlayers.forEach((p) => p.api.closeFight()));
+  await playBattle({ players: roadPlayers, bob: roadPlayers[0], fid: road.fid });
+  await ok("road settlement", roadPlayers[0].send({ type: "settle" }));
+  assert.deepEqual(active(reload), []);
+  for (const p of [...B, ...C]) assert.equal(record(reload, p).encounter, null);
+  assert.deepEqual(
+    A.map((p) => record(reload, p)),
+    paid,
+  );
 });
 
-test("M0 limitation | wilderness wins the opening race, both dungeon parties wait", async () => {
+test("M1 | wilderness first, restart and cancel secondary fight independently", async () => {
   const { g, A, B, C } = await setup();
   // The memory store commits in submission order.
   const [road, up, down] = await Promise.all([stand(C[0]), stand(A[0], lid), stand(B[0], lower)]);
   checkFight(g, C, road.fid);
-  checkWait(g, A, up);
-  checkWait(g, B, down);
+  checkFight(g, A, up.fid);
+  checkFight(g, B, down.fid);
+  const other = () => [road, up].map((r) => g.read(fight(r.fid)));
+  const before = other();
+  await referee(g, down.fid, "restart");
+  await referee(g, down.fid, "cancel");
+  assert.deepEqual(other(), before);
+  assert.deepEqual(active(g), [road.fid, up.fid].sort());
+  for (const p of B) assert.equal(record(g, p).encounter, null);
   assert.equal(g.read(root).live.fid, road.fid);
 });
 
@@ -184,7 +141,7 @@ test("M0 | unrelated town shopping, rest and travel continue during combat", asy
   assert.deepEqual(state(), before);
 });
 
-test("M0 limitation | another party's combat blocks a valid company save", async () => {
+test("M1 | another party's combat allows a valid company save", async () => {
   const { g, A, D } = await setup();
   const p = D[0];
   const id = await createPC(p, "Reserve");
@@ -194,9 +151,11 @@ test("M0 limitation | another party's combat blocks a valid company save", async
   await act(control.client(p.uid), "companySave", args);
   await stand(A[0], lid);
   const result = await call(p, "companySave", args);
-  assert.equal(result.code, "bad-request");
-  assert.match(result.error, /finish the active fight/i);
-  assert.deepEqual((await act(p, "companyRead")).company, company);
+  assert.ok(result.ok, result.error);
+  assert.deepEqual(
+    (await act(p, "companyRead")).company,
+    (await act(control.client(p.uid), "companyRead")).company,
+  );
 });
 
 test("M0 | two parties claim one cache during a wilderness battle", async () => {
@@ -224,12 +183,12 @@ test("M0 | two parties claim one cache during a wilderness battle", async () => 
   assert.deepEqual(g.read(fight(fid) + "/server/state"), battle);
 });
 
-test("M0 limitation | Level 2 opens first and retains control through reload", async (t) => {
+test("M1 | Level 2 opens first and retains control through reload", async (t) => {
   const { g, A, B, C } = await setup();
   const { fid } = await stand(B[0], lower);
   checkFight(g, B, fid);
-  checkWait(g, A, await stand(A[0], lid));
-  checkWait(g, C, await stand(C[0]));
+  checkFight(g, A, (await stand(A[0], lid)).fid);
+  checkFight(g, C, (await stand(C[0])).fid);
   const reloaded = campaign({ saved: g.save() });
   const clients = B.map((p) => reloaded.client(p.uid));
   t.after(() => clients.forEach((p) => p.api.closeFight()));
@@ -244,4 +203,40 @@ test("M0 limitation | Level 2 opens first and retains control through reload", a
     [],
   );
   checkFight(reloaded, B, fid);
+});
+
+test("M1 | two parties cannot start separate battles with the same occupants", async () => {
+  const { g, A, B, C } = await setup({ sameLevel: true });
+  const road = await stand(C[0]);
+  const first = await stand(A[0], lid);
+  const second = await call(B[0], "delveStand", { lid });
+  assert.equal(second.ok, false);
+  assert.match(second.error, /fight is on already/);
+  assert.deepEqual(active(g), [road.fid, first.fid].sort());
+  checkFight(g, A, first.fid);
+});
+
+test("M1 | unrelated players cannot act in a different party's live fight", async () => {
+  const { g, A, B, C } = await setup();
+  const ids = await Promise.all([stand(A[0], lid), stand(B[0], lower), stand(C[0])]);
+  const headers = () => ids.map((r) => g.read(fight(r.fid)));
+  const before = headers();
+  const { rev, rules } = before[1];
+  const denied = await g.request(A[0].uid, "oddAction", {
+    cid,
+    fid: ids[1].fid,
+    rev,
+    rules,
+    action: { type: "ready", ids: [1] },
+  });
+  assert.equal(denied.code, "forbidden");
+  assert.deepEqual(headers(), before);
+  await Promise.all(ids.map((r) => referee(g, r.fid, "restart")));
+  assert.deepEqual(
+    headers().map((h) => h.rev),
+    before.map((h) => h.rev + 1),
+  );
+  await Promise.all(ids.map((r) => referee(g, r.fid, "cancel")));
+  assert.deepEqual(active(g), []);
+  for (const p of [...A, ...B, ...C]) assert.equal(record(g, p).encounter, null);
 });
