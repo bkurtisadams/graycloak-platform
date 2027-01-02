@@ -2474,135 +2474,63 @@ function setMem(c, cls, lv, name, d2) {
   if (!e.cls) e.cls = cls;
   if (!BOOK_CLS.has(cls) && e.qty === 0) c.spells = c.spells.filter((x) => x !== e);
 }
-function syncGearEffects(m=null,at=nowAbs()){
-  if(!CUR?._id||!RULES||!RET||globalThis.SceneEconomy?.current)return;
-  const c=m?m.ch:CUR;
-  if(!c?.items)return;
-  const target=String(c._id||m.id),owner=String(m?.personalPC?target:CUR._id);
-  const weapon=m?hWeapon(m):curWeapon();
-  const shieldUp=!(weapon?.twoHand||c.shieldSlung||(!m&&litRow(c)));
-  const load=loadInfo(m&&!m.personalPC?holdW(String(m.id)):0,c);
-  GHEquipmentEffects.sync(c,owner,target,at,{weapon,shieldUp,magicOf,load});
-}
-function fxHolder(t) {
-  return t === ME0 ? CUR : t.kind === "henchman" ? t.ch : t;
-}
-function fxOn(t, k) {
-  const h = fxHolder(t);
-  if (!h?.fx) return null;
-  const n = nowAbs();
-  return h.fx.find((e) => e.k === k && GHCharacterSpells.enabled(e, n)) || null;
-}
-function fxActorId(t) {
-  return String(t === ME0 ? CUR._id : fxHolder(t)?._id || t.id);
-}
-function addFx(t, k, mins, src, x) {
-  const h = fxHolder(t), n = nowAbs();
-  h.fx = (h.fx || []).filter((e) => e.k !== k && GHCharacterSpells.live(e, n));
-  h.fx.push(Object.assign({ k, until: x?.open && k === "invis" ? null : n + Math.max(1, mins), src: src || "" }, x || {}));
-  fxSave(t, "recast");
-}
-function syncActorSpells(t, reason) {
-  const h = fxHolder(t), owner = String(t === ME0 || !t.personalPC ? CUR._id : h._id);
-  const target = fxActorId(t), n = nowAbs();
-  GHLighting.magic(h, owner, target, n, reason);
-  GHCharacterSpells.sync(h, owner, target, n, reason);
-}
-function fxSave(t, reason) {
-  syncActorSpells(t, reason);
-  if (t === ME0) saveChar(CUR);
-  else saveRet();
-}
-function fxSrc(w) {
-  return w === ME0 ? firstName() : aFirst(w);
-}
-var FX_DEF = {
-  petrified:['Petrified','Cannot act in combat. GM resolves restoration.'],
-  shadowDrain:['Shadow touch',e=>'−'+(e.expiries||[]).filter(t=>t>nowAbs()).length+' Strength'],
-  paralysis:['Paralysis','Cannot act in combat'],
-  bless: ["Bless", "+1 to hit"],
-  pfe: ["Protection from evil", "evil foes \u22122 to hit; +2 on saves against them"],
-  shield: ["Shield", "AC 4 in melee, AC 3 against arrows and bolts"],
-  light: ["Light", "light glows from the caster\u2019s gear"],
-  rfire: ["Resist fire", "+3 on saves against fire; fire damage halved"],
-  haste: ["Haste", "moves and attacks twice as fast (not spells)"],
-  str: ["Strength", (e) => "+" + (e.n || 0) + " Strength"],
-  invis: ["Invisibility", "foes \u22124 to hit, none from behind; +4 on saves; ends on attacking"],
-  mirror: ["Mirror image", (e) => (e.n || 0) + " image" + (e.n === 1 ? "" : "s") + " \u2014 a blow may go to one instead"]
-};
-function fxLeft(m) {
-  m = Math.max(1, Math.ceil(m));
-  return CB ? m + " round" + (m === 1 ? "" : "s") : fuelText(m);
-}
-function effectsOf(t) {
-  const h = fxHolder(t), n = nowAbs(), me = t === ME0, R = [];
-  if (!h) return R;
-  (h.fx || []).filter((e) => GHCharacterSpells.live(e, n)).forEach((e) => {
-    const left2 = GHCharacterSpells.remaining(e, n), D = FX_DEF[e.k] || [cap(String(e.k)), ""];
-    R.push({ grp: e.off ? "off" : "temp", id: "fx:" + e.k, k: e.k, name: D[0], does: typeof D[1] === "function" ? D[1](e) : D[1], src: e.src || "\u2014", dur: e.open ? "until broken" : fxLeft(left2), mins: left2 ?? 1, instanceId: e.spellFx?.id || e.lightFx?.id, rec: true, on: !e.off });
-  });
-  {
-    const z = prayerAt(t);
-    if (z) R.push({ grp: "temp", id: "c:prayer", name: "Prayer", does: "+1 to hit, damage and saves while in the area", src: z.src || "prayer", dur: fxLeft(z.to - CB.round + 1) });
-  }
-  R.push(...GHHealth.rows(h,me?h:t,n));
-  R.push(...GHRestEffects.rows(String(me||!t.personalPC?CUR._id:h._id),me?String(CUR._id):String(t.id)));
-  {
-    const r = litRow(h);
-    if (r) {
-      const lan = isLanternRow(r), left2 = lan ? +r.st.fuel || 0 : +r.st.burn || 0;
-      R.push({ grp: "temp", id: r.st.lightFx?.id || "c:lit", name: lan ? "Lantern" : "Torch", does: "light " + (r.st.lightFx?.data.beam || /bull'?s?-?eye/i.test(r.name || "") ? "in an 80 ft beam" : lan ? "30 ft" : "40 ft"), src: me ? firstName() : aFirst(t), dur: fuelText(left2) + (lan ? " of oil" : "") });
-    }
-  }
-  {
-    const targetId=fxActorId(t),owner=t.personalPC?targetId:String(CUR._id);
-    const {load,notes}=GHEffectPanel.summary(owner,targetId,n);
-    R.push(...notes);
-    if(load){
-      const cat=load.data.category,move=load.modifiers[0].value;
-      R.push({grp:'passive',id:load.id,name:LOAD_WORD[cat]||'Loaded',
-        does:cat==='overloaded'?'cannot move':'movement '+move+'″',src:'what you carry',dur:'—'});
-    }
-  }
-  return R;
-}
-function effectsCount(t) {
-  try {
-    return effectsOf(t).filter((e) => e.grp === "temp" || e.grp === "passive").length;
-  } catch (e) {
-    return 0;
-  }
-}
-function fxRec(t, k) {
-  const h = fxHolder(t);
-  return h && (h.fx || []).find((e) => e.k === k && GHCharacterSpells.live(e, nowAbs())) || null;
-}
-function fxToggle(t, k) {
-  const e = fxRec(t, k);
-  if (!e) return;
-  e.off = !e.off;
-  fxSave(t);
-  visCache = null;
-  hud();
-  draw();
-}
-function fxDrop(t, k, reason) {
-  const h = fxHolder(t);
-  if (!h || !h.fx) return;
-  h.fx = h.fx.filter((e) => e.k !== k);
-  fxSave(t, reason);
-  visCache = null;
-  hud();
-  draw();
-}
-function fxSetMins(t, k, m) {
-  const e = fxRec(t, k);
-  if (!e) return;
-  GHCharacterSpells.setMinutes(e, nowAbs(), +m || 1);
-  fxSave(t);
-  hud();
-  draw();
-}
+// EF20 actor effects adapter
+const actorEffects=GHActorEffects({
+  get CUR(){return CUR},
+  get RULES(){return RULES},
+  get RET(){return RET},
+  get ME0(){return ME0},
+  get CB(){return CB},
+  get LOAD_WORD(){return LOAD_WORD},
+  get win(){return win},
+  get nowAbs(){return nowAbs},
+  get hWeapon(){return hWeapon},
+  get curWeapon(){return curWeapon},
+  get litRow(){return litRow},
+  get loadInfo(){return loadInfo},
+  get holdW(){return holdW},
+  get magicOf(){return magicOf},
+  get saveChar(){return saveChar},
+  get saveRet(){return saveRet},
+  get firstName(){return firstName},
+  get aFirst(){return aFirst},
+  get fuelText(){return fuelText},
+  get cap(){return cap},
+  get prayerAt(){return prayerAt},
+  get isLanternRow(){return isLanternRow},
+  get hud(){return hud},
+  get draw(){return draw},
+  get isGM(){return isGM},
+  get ESC(){return ESC},
+  get dateText(){return dateText},
+  get spellRefByKey(){return spellRefByKey},
+  get charWin(){return charWin},
+  get spellCard(){return spellCard},
+  get shieldUp(){return shieldUp},
+  get isWeaponRow(){return isWeaponRow},
+  get gName(){return gName},
+  get gearInfo(){return gearInfo},
+  invalidate(){visCache=null}
+});
+const syncGearEffects=actorEffects.syncGearEffects;
+const fxHolder=actorEffects.fxHolder;
+const fxOn=actorEffects.fxOn;
+const fxActorId=actorEffects.fxActorId;
+const addFx=actorEffects.addFx;
+const syncActorSpells=actorEffects.syncActorSpells;
+const fxSave=actorEffects.fxSave;
+const fxSrc=actorEffects.fxSrc;
+const FX_DEF=actorEffects.FX_DEF;
+const fxLeft=actorEffects.fxLeft;
+const effectsOf=actorEffects.effectsOf;
+const effectsCount=actorEffects.effectsCount;
+const fxRec=actorEffects.fxRec;
+const fxToggle=actorEffects.fxToggle;
+const fxDrop=actorEffects.fxDrop;
+const fxSetMins=actorEffects.fxSetMins;
+const fxBody=actorEffects.fxBody;
+const fxBind=actorEffects.fxBind;
+// End EF20 adapter
 function spellLights() {
   const L = [];
   if (!CUR) return L;
@@ -2878,7 +2806,6 @@ var SPELL_REF = {
   "magic-user|dispel magic": ["3 seg", "120 ft", "30 ft cube", "none", "instantaneous", "V, S", "Your spells there end; others\u2019 on d100: 50% \xB1 by level. Casting there is cut off.", 215],
   "*|lightning bolt": ["3 seg", "40 ft + 10/level", "5\xD780 ft or 10\xD740 ft", "half", "instantaneous", "V, S, M", "1d6 damage a level along the line away from you; rebounds from a wall. Catches your own side.", 218]
 };
-var FX_SPELL = { invis: "invisibility", mirror: "mirror image", str: "strength", haste: "haste", bless: "bless", pfe: "protection from evil", shield: "shield", light: "light", rfire: "resist fire" };
 function spellRefByKey(cls, k) {
   const r = SPELL_REF[cls + "|" + k] || SPELL_REF["*|" + k] || Object.keys(SPELL_REF).filter((x) => x.split("|")[1] === k).map((x) => SPELL_REF[x])[0];
   return r ? { t: r[0], r: r[1], tg: r[2], sv: r[3], d: r[4], c: r[5], does: r[6], pg: r[7], osric: true } : null;
@@ -3182,41 +3109,6 @@ function charWin(tab) {
     else if (CW_TAB === "spells") spellsBind(SW);
     else if (WHO) whoBind(WHO);
   }
-}
-var FX_UI = { open: { temp: true, passive: true, off: false, supp: true }, edit: "", add: false, card: "" };
-function effectContext(w){
-  const actor=fxHolder(w),target=fxActorId(w),owner=w.personalPC?target:String(CUR._id);
-  const spells=Object.fromEntries(Object.keys(FX_SPELL).filter(k=>FX_DEF[k]).map(k=>[k,FX_DEF[k][0]]));
-  return {win,actor,target,owner,minute:nowAbs(),gm:isGM(),isGM,ui:FX_UI,esc:ESC,date:dateText,
-    name:actor?.characterName||w.name||'Character',rows:effectsOf(w),spells,
-    hasCard:k=>FX_SPELL[k]&&spellRefByKey('',FX_SPELL[k]),
-    current:()=>effectContext(w),refresh:()=>charWin('fx'),redraw:()=>{hud();draw();},
-    add:(k,n,src,extra)=>addFx(w,k,n,src,extra),toggle:k=>fxToggle(w,k),
-    retime:(k,n)=>fxSetMins(w,k,n),drop:k=>fxDrop(w,k,'GM removed'),
-    resolve:id=>{if(GHHealth.resolve(actor,id)){if(w===ME0)saveChar(CUR);else saveRet();}}};
-}
-function fxBody(w){
-  const c=effectContext(w),actor=c.actor;
-  if(FX_UI.actor!==actor)Object.assign(FX_UI,{actor,edit:'',add:false,card:''});
-  let card='',equipment='';
-  const k=FX_SPELL[FX_UI.card],ref=k&&spellRefByKey('',k);
-  if(ref)card=spellCard({name:k.replace(/(^|\s)\S/g,x=>x.toUpperCase()),cls:'',lv:0,meta:null},ref);
-  if(actor?.items?.length){
-    const weapon=w===ME0?curWeapon():hWeapon(w);
-    const up=w===ME0?shieldUp():!(weapon.twoHand||actor.shieldSlung);
-    equipment=ADNDProtection.panel(actor,{minute:c.minute,weapon,shieldUp:up,target:CB?.target,magicOf,isWeapon:isWeaponRow,gm:c.gm},ESC,gName);
-  }
-  return GHEffectPanel.render(c)+equipment+card;
-}
-function fxBind(w){
-  const c=effectContext(w),actor=c.actor;
-  GHEffectPanel.bind(c);
-  win.querySelectorAll('[data-magic-item]').forEach(b=>{
-    const item=actor.items[+b.dataset.magicItem];
-    b.onclick=()=>{if(actor.items.includes(item))gearInfo(actor,item);else charWin('fx');};
-  });
-  const x=win.querySelector('#sp-card-x');if(x)x.onclick=()=>{FX_UI.card='';charWin('fx');};
-  const body=win.querySelector('.win-b');if(body)body.style.position='relative';
 }
 function sheetRevision(c) {
   const owner = CUR, scope = () => window.ADNDWhere?.camp?.() || "";

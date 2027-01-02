@@ -29,13 +29,44 @@ globalThis.GHEffectSync=(()=>{
     if(localStorage.getItem(s.memo)!==raw)throw Error('Effect sync marker unavailable');
   }
   function validate(s,d){
-    if(d?.version!==1||d.owner!==s.id||d.uid!==s.user||d.campaign!==s.camp||
+    if(!(d?.version===1&&d.pages===undefined||d?.version===2&&Array.isArray(d.pages)&&
+         d.pages.length&&d.pages.every(p=>typeof p?.id==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(p.id)&&
+           Number.isInteger(p.parts)&&p.parts>0&&p.parts<=16))||d.owner!==s.id||d.uid!==s.user||d.campaign!==s.camp||
        !Number.isSafeInteger(d.revision)||d.revision<1||!Number.isSafeInteger(d.through)||d.through<0||
        typeof d.token!=='string'||!d.token||!Number.isInteger(d.parts)||d.parts<0||d.parts>16)
       throw Error('Invalid private effect checkpoint');
     return d;
   }
   const part=(s,i)=>s.ref.collection('parts').doc(String(i));
+  // Immutable archive pages are referenced by the private head. Splitting a
+  // page also handles unusually long source notes. Changes to live records
+  // leave existing pages untouched.
+  const pageRef=(s,p,i)=>s.ref.collection('archive').doc(p.id+'-'+i);
+  async function readPage(tx,s,p){
+    const docs=await Promise.all(Array.from({length:p.parts},(_,i)=>tx.get(pageRef(s,p,i))));
+    const raw=docs.map((doc,i)=>{
+      const row=doc.data();
+      if(row?.page!==p.id||row.index!==i||typeof row.payload!=='string')
+        throw Error('Incomplete effect archive');
+      return row.payload;
+    }).join('');
+    const rows=JSON.parse(raw);
+    if(!Array.isArray(rows)||rows.length!==GHEffects.pageSize)throw Error('Invalid archive length');
+    return {raw,rows};
+  }
+  function pagesFor(s,b){
+    const pages=[],writes=[];
+    for(let i=0;i<(b.archive?.length||0);i+=GHEffects.pageSize){
+      const raw=JSON.stringify(b.archive.slice(i,i+GHEffects.pageSize));
+      const prior=s.pages?.[pages.length];
+      if(prior?.raw===raw){pages.push(prior);continue}
+      const id=GHEffects.newId(),chunks=split(raw);
+      if(chunks.length>16)throw Error('Effect archive page too large');
+      pages.push({id,parts:chunks.length,raw});
+      chunks.forEach((payload,index)=>writes.push({page:id,index,payload}));
+    }
+    return {pages,writes};
+  }
   async function fetchBook(s){
     return s.db.runTransaction(async tx=>{
       const snap=await tx.get(s.ref);
@@ -50,9 +81,18 @@ globalThis.GHEffectSync=(()=>{
           return row.payload;
         }).join('');
       }
+      let archivePages=[];
+      if(d.version===2){
+        const b=JSON.parse(raw);
+        if(b.version!==2||b.archive!==undefined)throw Error('Invalid effect archive head');
+        const data=await Promise.all(d.pages.map(p=>readPage(tx,s,p)));
+        archivePages=data.map(({raw},i)=>({...d.pages[i],raw}));
+        b.archive=data.flatMap(p=>p.rows);
+        raw=JSON.stringify(b);
+      }
       if(typeof raw!=='string'||!GHEffects.validate(s.id,raw)||JSON.parse(raw).through!==d.through)
         throw Error('Invalid private effect timeline');
-      return {...d,raw};
+      return {...d,raw,archivePages};
     });
   }
   // Keep each Firestore string under the document limit even for UTF-8 notes.
@@ -87,13 +127,21 @@ globalThis.GHEffectSync=(()=>{
     const raw=read(s);
     if(!raw)return block(s);
     GHEffects.validate(s.id,raw);
-    const b=JSON.parse(raw),chunks=split(raw),token=GHEffects.newId();
-    if(chunks.length>16||new TextEncoder().encode(raw).length>7500000)
+    const b=JSON.parse(raw),token=GHEffects.newId();
+    const {pages,writes}=pagesFor(s,b);
+    delete b.archive;
+    const hot=pages.length?JSON.stringify(b):raw,chunks=split(hot);
+    const size=t=>new TextEncoder().encode(t).length;
+    if(chunks.length>16||size(hot)+writes.reduce((n,w)=>n+size(w.payload),0)>7500000)
       throw Error('Effects exceed the private checkpoint size limit');
     if(meta(s).token!==s.token)return block(s);
     const data={version:1,uid:s.user,campaign:s.camp,owner:s.id,token,
       revision:s.revision+1,through:b.through,parts:chunks.length>1?chunks.length:0,
-      payload:chunks.length>1?'':raw};
+      payload:chunks.length>1?'':hot};
+    if(pages.length){
+      data.version=2;
+      data.pages=pages.map(({id,parts})=>({id,parts}));
+    }
     // Remember an in-flight token so navigation after commit but before ACK
     // does not strand the next page on an obsolete base revision.
     s.pending=token;
@@ -102,6 +150,10 @@ globalThis.GHEffectSync=(()=>{
       const doc=await tx.get(s.ref),prev=doc.exists?validate(s,doc.data()):null;
       if(!current(s)||s.blocked||prev?.token!==s.token||(prev?.revision||0)!==s.revision||
          b.through<(prev?.through||0))return false;
+      for(const w of writes)tx.set(pageRef(s,{id:w.page},w.index),w);
+      const kept=new Set(pages.map(p=>p.id));
+      for(const p of prev?.pages||[])if(!kept.has(p.id))
+        for(let i=0;i<p.parts;i++)tx.delete(pageRef(s,p,i));
       for(let i=0;i<data.parts;i++)tx.set(part(s,i),{token,payload:chunks[i]});
       for(let i=data.parts;i<(prev?.parts||0);i++)tx.delete(part(s,i));
       tx.set(s.ref,data);
@@ -109,6 +161,7 @@ globalThis.GHEffectSync=(()=>{
     });
     if(!current(s))return;
     if(!ok||meta(s).pending!==token)return block(s);
+    s.pages=pages;
     s.token=token;s.revision=data.revision;s.pending=null;
     s.dirty=read(s)!==raw;
     mark(s,{token,dirty:s.dirty});
@@ -171,6 +224,7 @@ globalThis.GHEffectSync=(()=>{
       GHSave.setItem(s.key,remote.raw);
       if(read(s)!==remote.raw)throw Error('Private effect restore failed');
     }
+    s.pages=remote?.archivePages||[];
     s.token=remote?.token;s.revision=remote?.revision||0;s.pending=null;
     s.dirty=read(s)!==null&&read(s)!==remote?.raw;
     mark(s,{token:s.token,dirty:s.dirty});

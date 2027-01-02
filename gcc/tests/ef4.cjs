@@ -13,12 +13,12 @@ function boot(holder){
     ADNDWhere:{clockKey:id=>'clock:'+id,scoped:(base,id)=>base+':camp:'+id,company:()=>[]},
     CUR:holder,ME0:{},saveChar(){},saveRet(){},hud(){},draw(){},line(){},ESC:s=>s,
     firstName:()=>holder.characterName,aFirst:w=>w.name,visCache:null});
-  for(const name of ['gcc-time','gcc-effects','gcc-lighting','gcc-character-spells'])
+  for(const name of ['gcc-time','gcc-effects','gcc-lighting','gcc-character-spells','gcc-actor-effects'])
     vm.runInContext(read(name+'.js'),c);
   c.nowAbs=()=>c.GHTime.latest([c.CUR._id]);
   vm.runInContext([
-    section('function fxHolder(', '// ── effects: one list'),
-    section('function fxRec(', 'function fxMark('),
+    section('// EF20 actor effects adapter', '// End EF20 adapter'),
+    'Object.assign(globalThis,actorEffects);',
     section('function breakInvis(', '// faerie fire (PG')
   ].join('\n'),c);
   return c;

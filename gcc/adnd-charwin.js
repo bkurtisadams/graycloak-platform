@@ -122,41 +122,6 @@ function charWin(tab){
   else{win.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>{GEAR.who=b.dataset.who;charWin();});if(CW_TAB==='level'){if(!WHO)levelBind(c);else if(!WHO.mount&&WHO.m.kind==='henchman'&&WHO.m.ch)levelBind(WHO.m.ch);}else if(CW_TAB==='fx')fxBind(SW);else if(CW_TAB==='spells')spellsBind(SW);else if(WHO)whoBind(WHO);}
 }
 // ── Effects tab: what is acting on this character, in the ARS groups ──
-const FX_UI={open:{temp:true,passive:true,off:false,supp:true},edit:'',add:false,card:''};
-function effectContext(w){
-  const actor=fxHolder(w),target=fxActorId(w),owner=w.personalPC?target:String(CUR._id);
-  const spells=Object.fromEntries(Object.keys(FX_SPELL).filter(k=>FX_DEF[k]).map(k=>[k,FX_DEF[k][0]]));
-  return {win,actor,target,owner,minute:nowAbs(),gm:isGM(),isGM,ui:FX_UI,esc:ESC,date:dateText,
-    name:actor?.characterName||w.name||'Character',rows:effectsOf(w),spells,
-    hasCard:k=>FX_SPELL[k]&&spellRefByKey('',FX_SPELL[k]),
-    current:()=>effectContext(w),refresh:()=>charWin('fx'),redraw:()=>{hud();draw();},
-    add:(k,n,src,extra)=>addFx(w,k,n,src,extra),toggle:k=>fxToggle(w,k),
-    retime:(k,n)=>fxSetMins(w,k,n),drop:k=>fxDrop(w,k,'GM removed'),
-    resolve:id=>{if(GHHealth.resolve(actor,id)){if(w===ME0)saveChar(CUR);else saveRet();}}};
-}
-function fxBody(w){
-  const c=effectContext(w),actor=c.actor;
-  if(FX_UI.actor!==actor)Object.assign(FX_UI,{actor,edit:'',add:false,card:''});
-  let card='',equipment='';
-  const k=FX_SPELL[FX_UI.card],ref=k&&spellRefByKey('',k);
-  if(ref)card=spellCard({name:k.replace(/(^|\s)\S/g,x=>x.toUpperCase()),cls:'',lv:0,meta:null},ref);
-  if(actor?.items?.length){
-    const weapon=w===ME0?curWeapon():hWeapon(w);
-    const up=w===ME0?shieldUp():!(weapon.twoHand||actor.shieldSlung);
-    equipment=ADNDProtection.panel(actor,{minute:c.minute,weapon,shieldUp:up,target:CB?.target,magicOf,isWeapon:isWeaponRow,gm:c.gm},ESC,gName);
-  }
-  return GHEffectPanel.render(c)+equipment+card;
-}
-function fxBind(w){
-  const c=effectContext(w),actor=c.actor;
-  GHEffectPanel.bind(c);
-  win.querySelectorAll('[data-magic-item]').forEach(b=>{
-    const item=actor.items[+b.dataset.magicItem];
-    b.onclick=()=>{if(actor.items.includes(item))gearInfo(actor,item);else charWin('fx');};
-  });
-  const x=win.querySelector('#sp-card-x');if(x)x.onclick=()=>{FX_UI.card='';charWin('fx');};
-  const body=win.querySelector('.win-b');if(body)body.style.position='relative';
-}
 function sheetRevision(c){
   const owner=CUR,scope=()=>window.ADNDWhere?.camp?.()||'';
   const cp=scope();

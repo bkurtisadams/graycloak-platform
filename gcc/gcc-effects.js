@@ -99,13 +99,70 @@ globalThis.GHEffects=(()=>{
     }catch{throw Error('Could not back up effects. Free browser storage and reload.')}
     console.warn('Original effects saved locally',k);
   }
+  // EF20. Keep the latest two pages at most in the working set. Move whole
+  // pages of ended records at once. One envelope keeps the archive atomic
+  // with the cursor, private checkpoint and travel backup.
+  const pageSize=20;
+  const columns=['id','type','name','category','sourceId','targetId','visibility',
+    'startedAt','duration','expiresAt','status','endedAt','endReason','data','modifiers','triggers'];
+  const pack=e=>[...columns.map(k=>e[k]),Object.fromEntries(
+    Object.entries(e).filter(([k])=>!columns.includes(k)))];
+  function unpack(row){
+    const extra=row?.[columns.length];
+    if(!Array.isArray(row)||row.length!==columns.length+1||!extra||typeof extra!=='object'||
+       Array.isArray(extra)||Object.keys(extra).some(k=>columns.includes(k)))
+      throw Error('Invalid effect archive row');
+    const e={...Object.fromEntries(columns.map((k,i)=>[k,row[i]])),...extra};
+    if(active(e))throw Error('Live effect in archive');
+    return shape(e);
+  }
+  const archivedBooks=new WeakMap(),recentArchives=new Map();
+  function archived(b){
+    if(!b.archive)return;
+    const known=archivedBooks.get(b);
+    if(known)return known;
+    // Compare the full packed contents, never just a revision or row count.
+    const raw=JSON.stringify(b.archive);
+    let cache=recentArchives.get(b.owner);
+    if(!cache||cache.raw!==raw){
+      const index=new Map();
+      let last=0;
+      for(const row of b.archive){
+        const e=unpack(row);
+        if(index.has(e.id))throw Error('Duplicate archived effect');
+        index.set(e.id,e);
+        last=Math.max(last,e.endedAt);
+      }
+      cache={raw,index,last};
+      if(recentArchives.size>=4)recentArchives.delete(recentArchives.keys().next().value);
+      recentArchives.set(b.owner,cache);
+    }
+    if(cache.last>b.through)throw Error('Archive exceeds effect clock');
+    archivedBooks.set(b,cache.index);
+    return cache.index;
+  }
+  function rotate(b){
+    const ended=b.records.filter(e=>!active(e));
+    const count=Math.floor(ended.length/pageSize-1)*pageSize;
+    if(count<=0)return;
+    const batch=ended.sort((a,b)=>a.endedAt-b.endedAt).slice(0,count);
+    const moved=new Set(batch);
+    b.version=2;
+    b.archive??=[];
+    for(const e of batch)b.archive.push(pack(e));
+    b.records=b.records.filter(e=>!moved.has(e));
+    archivedBooks.delete(b);
+  }
   function recover(id,k,raw){
     let b;
     try{b=JSON.parse(raw)}catch{}
-    if(b&&((b.owner!=null&&b.owner!==id)||(b.version!=null&&b.version!==1)))
+    if(b&&((b.owner!=null&&b.owner!==id)||(b.version!=null&&b.version!==1&&!(b.version===2&&Array.isArray(b.archive)))))
       throw Error('Different owner or unsupported effects version. Restore a matching backup for '+id+'.');
-    const identified=b?.owner===id&&b.version===1;
-    const rows=identified&&Array.isArray(b.records)?b.records:[];
+    const identified=b?.owner===id&&[1,2].includes(b.version);
+    const rows=identified&&Array.isArray(b.records)?b.records.slice():[];
+    if(identified&&Array.isArray(b.archive))for(const row of b.archive){
+      try{rows.push(unpack(row))}catch{rows.push(null)}
+    }
     const valid=new Map(),conflicts=new Set();
     const timed=identified&&validTick(b.through);
     let through=timed?b.through:0;
@@ -131,12 +188,12 @@ globalThis.GHEffects=(()=>{
   function decode(raw,id){
     if(raw===null)return {version:1,owner:id,through:0,records:[]};
     const b=JSON.parse(raw);
-    if(b?.version!==1||b.owner!==id||!validTick(b.through)||!Array.isArray(b.records))
+    if(!(b?.version===1&&b.archive===undefined||b?.version===2&&Array.isArray(b.archive)&&b.archive.length>0&&b.archive.length%pageSize===0)||b.owner!==id||!validTick(b.through)||!Array.isArray(b.records))
       throw Error('Invalid effects save for '+id);
-    const seen=new Set();
+    const seen=new Set(),past=archived(b);
     for(const e of b.records){
       shape(e);
-      if(seen.has(e.id)||e.startedAt>b.through||e.endedAt>b.through)throw Error('Invalid effect history');
+      if(past?.has(e.id)||seen.has(e.id)||e.startedAt>b.through||e.endedAt>b.through)throw Error('Invalid effect history');
       seen.add(e.id);
     }
     return b;
@@ -160,7 +217,7 @@ globalThis.GHEffects=(()=>{
     let issues=0;
     function match(e,id,scope,type){
       shape(e);
-      const ref=index.get(e.id);
+      const ref=index.get(e.id)||archived(book)?.get(e.id);
       if(e.targetId!==id||e.data.scope!==scope||type&&type!==e.type||
         ref&&(ref.targetId!==id||ref.type!==e.type||ref.startedAt!==e.startedAt||ref.data.scope!==scope)||
         seen.has(e.id))throw Error('Conflicting embedded effect');
@@ -251,6 +308,7 @@ globalThis.GHEffects=(()=>{
   }
   function save({k,raw,book}){
     if(GHSave.getItem(k)!==raw)throw Error('Effects changed. Reload before continuing.');
+    rotate(book);
     const next=JSON.stringify(book);
     GHSave.setItem(k,next);
     if(GHSave.getItem(k)!==next)throw Error('Effects save failed');
@@ -271,9 +329,13 @@ globalThis.GHEffects=(()=>{
       for(const owner of new Set(ids)){
         const row=load(owner),b=row.book,due=[];
         const until=Math.max(requested,b.through);
-        if(!b.records.length||until<=b.through&&!b.records.some(e=>active(e)&&(
+        if(!b.records.length)continue;
+        if(until<=b.through&&!b.records.some(e=>active(e)&&(
           e.expiresAt!==null&&e.expiresAt<=until||
-          e.category==='equipment'&&e.data.changes?.[0]?.at<=until)))continue;
+          e.category==='equipment'&&e.data.changes?.[0]?.at<=until))){
+          if(b.version===1&&b.records.filter(e=>!active(e)).length>=2*pageSize)save(row);
+          continue;
+        }
         b.through=Math.max(b.through,until);
         for(const e of b.records){
           if(active(e)&&e.category==="equipment")globalThis.GHEquipmentEffects?.advance(e,until,owner,due);
@@ -295,8 +357,12 @@ globalThis.GHEffects=(()=>{
     return row;
   }
   function list(owner,{history=false,targetId,type}={}){
-    return current(owner).book.records.filter(e=>(history||active(e))&&
-      (targetId===undefined||e.targetId===targetId)&&(type===undefined||e.type===type));
+    const b=current(owner).book;
+    const match=e=>(targetId===undefined||e.targetId===targetId)&&(type===undefined||e.type===type);
+    const rows=b.records.filter(e=>(history||active(e))&&match(e));
+    if(!history||!b.archive)return rows;
+    // Callers may edit returned projections. Never expose cached records.
+    return [...archived(b).values()].filter(match).map(copy).concat(rows);
   }
   function commit(row,e,kind){
     check(e);
@@ -337,7 +403,11 @@ globalThis.GHEffects=(()=>{
   function change(owner,id,action,details){
     writable();
     const row=current(owner),e=row.book.records.find(r=>r.id===id);
-    if(!e)throw Error('Unknown effect instance');
+    if(!e){
+      const ended=archived(row.book)?.get(id);
+      if(ended)return copy(ended);
+      throw Error('Unknown effect instance');
+    }
     if(!active(e))return e;
     switch(action){
       case 'remove':
@@ -371,7 +441,7 @@ globalThis.GHEffects=(()=>{
       const e=check(copy(source));
       if(e.data.scope!==scope||seen.has(e.id)||e.startedAt>observed||e.endedAt>observed)throw Error('Invalid effect snapshot');
       seen.add(e.id);
-      const old=b.records.find(r=>r.id===e.id);
+      const old=b.records.find(r=>r.id===e.id)||archived(b)?.get(e.id);
       if(old&&(old.data.scope!==scope||old.type!==e.type||old.startedAt!==e.startedAt))
         throw Error('Conflicting effect identity');
       // Sleep and fuel can publish completed intervals after clock settlement.
@@ -452,7 +522,7 @@ globalThis.GHEffects=(()=>{
     listeners.add(fn);
     return ()=>listeners.delete(fn);
   }
-  return Object.freeze({tick,time,newId,combatTick,migrate,repaired:h=>repaired.has(h),lastMinute,restoreSpells,define,instance,reconcile,create,list,advance,subscribe,
+  return Object.freeze({pageSize,active,tick,time,newId,combatTick,migrate,repaired:h=>repaired.has(h),lastMinute,restoreSpells,define,instance,reconcile,create,list,advance,subscribe,
     remove:(o,id,reason='removed')=>change(o,id,'remove',reason),
     suppress:(o,id)=>change(o,id,'suppress'),resume:(o,id)=>change(o,id,'resume'),
     update:(o,id,details)=>change(o,id,'update',details),

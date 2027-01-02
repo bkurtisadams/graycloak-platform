@@ -105,7 +105,27 @@ with sync_playwright() as pw:
       return await S.flush('A')&&!(await db.doc(path+'/parts/0').get()).exists;
     }""")
     print('PASS multipart history and cleanup')
-    for p in [a,b,fresh,other,elsewhere,final]:
+    assert final.evaluate("""async()=>{
+      for(let n=0;n<42;n++){const f=addFx(20);E.remove('A',f.id,'ended '+n)}
+      if(!await S.flush('A'))return false;
+      const head=await read();
+      if(head.version!==2||head.pages.length!==1||JSON.parse(head.payload).archive)return false;
+      const page=head.pages[0].id;
+      E.suppress('A',E.list('A')[0].id);
+      return await S.flush('A')&&(await read()).pages[0].id===page;
+    }""")
+    recovered=device(browser,'alice')
+    assert recovered.evaluate("""()=>{
+      const rows=E.list('A',{history:true});
+      return rows.length===44&&rows[0].status==='expired'&&E.list('A')[0].status==='suppressed'
+        &&rows.filter(e=>e.endReason?.startsWith('ended ')).length===42
+    }""")
+    assert other.evaluate("""async()=>{
+      try{await db.doc(path+'/archive/hidden-0').get({source:'server'});return false}
+      catch(e){return e.code==='permission-denied'}
+    }""")
+    print('PASS unchanged archive page, private cross-device history and suppression')
+    for p in [a,b,fresh,other,elsewhere,final,recovered]:
         p.evaluate("async()=>{S.stop();await db.terminate()}")
         p.unroute_all(behavior='wait')
     browser.close()

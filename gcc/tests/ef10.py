@@ -98,6 +98,38 @@ with sync_playwright() as pw:
     assert page.evaluate("id=>GHEffects.list('b',{history:true}).some(e=>e.id===id&&e.status==='expired')",ident)
     assert 'Guard duty' in page.text_content('.ef-history')
     print('PASS GM add, suppress, resume, retime, spell, reload, player view and expiry')
+    page.evaluate("""()=>{
+      for(let i=0;i<45;i++){
+        const f=GHEffects.create('b',{type:'gm_condition',sourceId:'gm',name:'History '+i,
+          visibility:i===0?'gm':'owner',data:{scope:'gm-conditions:b',detail:'Fixture'}});
+        GHEffects.remove('b',f.id,'Resolved');
+      }
+      charWin('fx');
+    }""")
+    def check_history(selector):
+        panel=page.locator(selector+' .ef-history')
+        panel.locator('summary').click()
+        panel.locator('[data-id=older]').click()
+        panel.locator('[data-id=older]').click()
+        assert 'History 1' in panel.inner_text(),panel.inner_text()
+        assert 'History 0' not in panel.inner_text()
+        assert not panel.locator('[data-id=older]').count()
+        panel.locator('[data-id=newer]').click()
+        assert panel.locator('[data-id=older]').count()
+    check_history('#win')
+    page.evaluate("""()=>{
+      closeWin();
+      const holder=document.createElement('div');
+      holder.id='travel-test';document.body.prepend(holder);
+      holder.style='position:fixed;inset:0;z-index:999999;overflow:auto;background:black;';
+      const root=holder.attachShadow({mode:'open'});
+      const win=document.createElement('div');win.id='win';root.append(win);
+      const runtime=GCCSheetRuntime(root,win,{changed(){},close(){},groundKey:()=> 'test-ground',canDrop:()=>false});
+      runtime.open(structuredClone(CUR),null,'',null,'fx');
+    }""")
+    check_history('#travel-test')
+    page.evaluate("document.querySelector('#travel-test').remove()")
+    print('PASS archived history paging and hidden GM rows in scene and travel sheets')
     page.goto(origin+'/adnd-game.html?campaign=town')
     page.click('#lb-list [data-id=a]')
     page.evaluate("localStorage[clockKey({_id:'a'})]=JSON.stringify({year:570,doy:99,min:1700})")

@@ -5,7 +5,7 @@ globalThis.GHEffectPanel=(()=>{
   const E=GHEffects;
   E.define('gm_condition',{name:'GM condition',category:'gm'});
   const scope=id=>'gm-conditions:'+id;
-  const active=e=>e.status==='active'||e.status==='suppressed';
+  const active=E.active;
   // Token badges read these rows on every draw. Invalidate on writes,
   // campaign time changes and cross-tab updates rather than re-reading
   // the entire effect book for every token in every frame.
@@ -60,7 +60,7 @@ globalThis.GHEffectPanel=(()=>{
     const button=(a,id,label,instance='')=>'<button type="button" data-fx="'+a+'" data-id="'+esc(id)+'" data-instance="'+esc(instance)+'">'+esc(label)+'</button>';
     const items=new Set((c.actor?.items||[]).map(r=>String(r._id)));
     const history=book.filter(e=>!active(e)&&(e.targetId===target||
-      (e.data.scope==='equipment-light'&&items.has(e.targetId)))).sort((a,b)=>b.endedAt-a.endedAt);
+      (e.data.scope==='equipment-light'&&items.has(e.targetId)))).reverse().sort((a,b)=>b.endedAt-a.endedAt);
     const seen=new Set(rows.map(r=>r.instanceId||r.id));
     for(const e of book){
       if(!active(e)||e.targetId!==target||seen.has(e.id))continue;
@@ -109,10 +109,19 @@ globalThis.GHEffectPanel=(()=>{
       '<label hidden id="fx-amount-label"><span></span> <input type="number" min="1" step="1" id="fx-amount"></label>'+
       '<div hidden id="fx-note"><label>Name <input id="fx-name" maxlength="80"></label><label>Description <input id="fx-detail" maxlength="240"></label>'+
       '<small>For GM adjudication only. Leave minutes blank for no expiry.</small></div>'+button('addgo','','Apply effect')+'</div>':'';
+    const size=E.pageSize;
+    ui.page=Math.min(ui.page||0,Math.max(0,Math.ceil(history.length/size)-1));
+    const start=ui.page*size,end=Math.min(start+size,history.length);
+    const archive=history.length?'<details class="ef-history"'+(ui.historyOpen?' open':'')+'>'+
+      '<summary>Effect history · '+(start+1)+'–'+end+' of '+history.length+'</summary>'+
+      (history.length>size?'<div class="ef-tools">'+
+        (start?button('history','newer','Newer'):'')+
+        (end<history.length?button('history','older','Older'):'')+'</div>':'')+
+      history.slice(start,end).map(e=>'<div><b>'+esc(e.name)+'</b> · '+esc(e.endReason||e.status)+
+        '<small>'+esc(time(e.startedAt))+' → '+esc(time(e.endedAt))+'</small></div>').join('')+'</details>':'';
     return '<div class="ef-panel"><header><div><b>'+esc(c.name)+'</b><small>'+esc(time(E.tick(minute)))+esc(globalThis.GHEffectSync?' · '+GHEffectSync.status(owner):'')+'</small></div>'+
       (gm?button('add','',ui.add?'Cancel':'+ Add effect'):'')+'</header>'+add+'<div role="alert"></div>'+body+
-      (history.length?'<details class="ef-history"><summary>Recent history · '+Math.min(20,history.length)+'</summary>'+
-        history.slice(0,20).map(e=>'<div><b>'+esc(e.name)+'</b> · '+esc(e.endReason||e.status)+'<small>'+esc(time(e.startedAt))+' → '+esc(time(e.endedAt))+'</small></div>').join('')+'</details>':'')+'</div>';
+      archive+'</div>';
   }
   function bind(c){
     const {win,ui}=c,$=s=>win.querySelector(s);
@@ -133,6 +142,13 @@ globalThis.GHEffectPanel=(()=>{
     win.querySelectorAll('.ef-panel [data-fx]').forEach(b=>b.onclick=()=>{
       const {fx:a,id,instance}=b.dataset,k=id.startsWith('fx:')?id.slice(3):'';
       try{
+        ui.historyOpen=!!$('.ef-history')?.open;
+        if(a==='history'){
+          ui.page=Math.max(0,(ui.page||0)+(id==='older'?1:-1));
+          c.refresh();
+          $('.ef-history')?.scrollIntoView({block:'nearest'});
+          return;
+        }
         if(a==='fold')ui.open[id]=!ui.open[id];
         else if(a==='card')ui.card=ui.card===k?'':k;
         else if(!c.isGM())return;
