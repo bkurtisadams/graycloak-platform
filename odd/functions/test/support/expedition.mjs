@@ -1,3 +1,4 @@
+import {scopedStore} from "./scoped-store.mjs";
 import {snapshot} from "../../../exploration-ui.mjs";
 // Stand-ins for Firebase transport, time and dice. Gameplay runs in the real
 // services. Only the level key is preloaded. Never prepopulate player state.
@@ -38,7 +39,7 @@ const level = {
   },
 };
 const copy = (x) => JSON.parse(JSON.stringify(x));
-export function campaign({ seed = 7, saved } = {}) {
+export function campaign({ seed = 7, saved, trace=()=>{} } = {}) {
   const docs = new Map(saved?.docs ?? [[dungeonPath(cid, lid), copy(level)]]);
   const read = (path) => (docs.has(path) ? copy(docs.get(path)) : null);
   const list = (path) =>
@@ -51,9 +52,10 @@ export function campaign({ seed = 7, saved } = {}) {
       const next = tail.then(async () => {
         const writes = new Map();
         const result = await fn({
+          ...scopedStore(docs,writes,trace),
           get: async (path) => {
             assert.equal(writes.size, 0);
-            return read(path);
+            trace({path,get:true});return read(path);
           },
           fightPage: async (path,field,cursor,size,uid) => list(path)
             .map(k=>({...read(k),fid:k.split("/").at(-1)})).filter(h=>h[field]!=null && (!uid || h.players?.includes(uid)))
@@ -61,7 +63,7 @@ export function campaign({ seed = 7, saved } = {}) {
             .filter(h=>!cursor || h[field]<cursor.time || h[field]===cursor.time && (!cursor.id || h.fid<cursor.id)).slice(cursor?.skip??0,(cursor?.skip??0)+size),
           list: async (path) => {
             assert.equal(writes.size, 0);
-            return list(path).map(read);
+            trace({path,list:true});return list(path).map(read);
           },
           set: (path, data) => writes.set(path, copy(data)),
         });

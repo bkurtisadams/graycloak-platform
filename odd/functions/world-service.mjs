@@ -1,3 +1,4 @@
+import { rosterScope } from "./read-scope.mjs";
 import { addBattle, isLive, occupiedCharacters } from "./campaign-service.mjs";
 import { disposition, negotiate, passageTerms } from "./meeting.mjs";
 import { nearby, bodyRows, transferPack } from "./aftermath.mjs";
@@ -70,7 +71,7 @@ export const worldPaths = (cid) => ({
 });
 
 /** The platform build this server code last changed in; the page names the oldest server it can work with and says so when this one is older. */
-export const SERVER_BUILD = "v1.1040.03";
+export const SERVER_BUILD = "v1.1040.04";
 export function createWorldService({ rules, store, now = () => Date.now(), rollDie = (n) => 1 + Math.floor(Math.random() * n), fights = null }) {
   const { roster, wilderness: W, westmark: WM, parties: P, menAtArms: M, retainers: RT } = rules;
   const PLACES = WM?.PLACES ?? W.WESTMARK.places;
@@ -171,16 +172,13 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       // A manual board may include a PC on either side and has no
       // exploration encounter link. Abort the entire transaction on overlap,
       // including indirect party movement, trades and companion writes.
-      const locked=await occupiedCharacters(tx,cid,camp,true);
+      const readsOnly=["map","parties","delve","fallen","companyRead","encounterDesk"].includes(op)
+        || String(op).startsWith("dungeon");
+      const locked=readsOnly?new Set():await occupiedCharacters(tx,cid,camp,true);
       if(camp.live || locked.size){
         const original=tx;
-        tx={...original,async list(path){
-          const rows=await original.list(path);
-          // The existing roster read carries automatic encounter links.
-          if(path===p.characters) for(const ch of rows??[]){
-            if(isLive(camp,ch?.encounter?.fid)) locked.add(ch.id);
-          }
-          return rows;
+        tx={...original,observeCharacter(ch){
+          if(isLive(camp,ch.encounter?.fid))locked.add(ch.id);
         },set(path,value){
           if(path.startsWith(p.characters+"/") && locked.has(path.slice(p.characters.length+1))) throw busy;
           original.set(path,value);
@@ -216,10 +214,60 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         tx.set(p.campaign,{...stored,companyLimit:data.limit});
         return {ok:true};
       }
-      const { map, known, seeded } = await loadMaps(tx, p);
-      const save = () => { if (seeded) { tx.set(p.map, clean(map)); } tx.set(p.known, clean(known)); };
-      const all = ((await tx.list(p.characters)) ?? []).filter((c) => c && ID.test(c.id ?? ""));
+      const all = await rosterScope(tx,p,{op,data,uid,ref,owns,home:{...PLACES[W.WESTMARK.home],name:W.WESTMARK.home}});
       const byId = (id) => all.find((c) => c.id === id) ?? null;
+      // Full sheets are for the atlas and referee editing. Other commands
+      // project the existing map documents, preserving old campaigns in place.
+      const atlas=["map","paint","layout"].includes(op)||(op==="gm"&&data.set?.place);
+      const terrain=["move","camp","evade","enter","companyRest","resupply","rest","rumour",
+        "seek","offer","recruits","recruit","notice","hire","dismiss","stow","fetch","shop"];
+      const discover=["move","evade","rumour"].includes(op);
+      let map={hexes:{}},known={hexes:{}},seeded=false,full=false;
+      const loaded=new Set(),before=new Map();
+      async function complete(){
+        ({map,known,seeded}=await loadMaps(tx,p));
+        full=true;
+      }
+      async function region(cells){
+        if(full)return;
+        const keys=[...new Set(cells.map(h=>W.key(h.q,h.r)))].filter(k=>!loaded.has(k));
+        if(!keys.length)return;
+        if(!tx.hexFields)return complete();
+        const [real,seen]=await Promise.all([tx.hexFields(p.map,keys),discover?tx.hexFields(p.known,keys):{}]);
+        if(real==null||seen==null)return complete(); // first use or partially seeded world
+        Object.assign(map.hexes,real);
+        Object.assign(known.hexes,seen);
+        for(const k of keys){loaded.add(k);before.set(k,JSON.stringify(seen[k]));}
+      }
+      if(atlas)await complete();
+      else if(terrain.includes(op)){
+        const first=["move","camp","evade","companyRest"].includes(op)&&Array.isArray(data.ids)
+          ?data.ids.find(id=>ID.test(id??"")):data.id;
+        const anchor=byId(first);
+        if(anchor){
+          const start=hexOf(anchor),cells=[start];
+          if(op==="move"){
+            // All legal routes, including a lost march, plus the visibility ring.
+            const radius=W.allowanceOf("foot")+1;
+            for(let q=-radius;q<=radius;q++)for(let r=-radius;r<=radius;r++){
+              const h={q:start.q+q,r:start.r+r};
+              if(W.distance(start,h)<=radius)cells.push(h);
+            }
+            if(Number.isInteger(data.to?.q)&&Number.isInteger(data.to?.r))cells.push(data.to);
+          }
+          await region(cells);
+        }
+      }else if(op==="gm"&&Number.isInteger(data.set?.hex?.q)&&Number.isInteger(data.set.hex.r))await region([data.set.hex]);
+      const save=()=>{
+        if(full){
+          if(seeded)tx.set(p.map,clean(map));
+          tx.set(p.known,clean(known));
+          return;
+        }
+        const changes=Object.fromEntries(Object.entries(known.hexes).filter(([k,v])=>before.get(k)!==JSON.stringify(v)));
+        if(Object.keys(changes).length)tx.mergeHexes(p.known,clean(changes));
+      };
+      const knowledge=()=>discover?{discovered:known.hexes}:{};
       if (["fallen","recoverPack","battleIdentify","unpackGear"].includes(op)) {
         const ch = byId(data.id);
         if (!ch || (!ref && !owns(ch,uid))) return refuse("forbidden","Choose a character you control.");
@@ -340,11 +388,12 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       }
       if (op === "parties") return { ok: true, parties: summary() };
 
+      const done = (out) => ({ ...out, parties: summary(), partialParties:true, ...knowledge() });
+
       // Kurt (6 Dec 2026): the referee's hand on a character: abilities, hit points, experience, coin, gear, alive or dead, where he stands
       if (op === "gm") {
         if (!ref) return refuse("forbidden", "only the referee does that");
         const put = (id, c) => { const next = clean({ ...c, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((x) => x.id === id); if (i >= 0) all[i] = next; };
-        const done = (out) => ({ ...out, parties: summary() });
         const ch0 = byId(data.id); if (!ch0) return refuse("not-found", "no such character");
         const set = data.set ?? {}, said = [], int = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.trunc(Number(v)) || 0));
         let ch = { ...ch0 };
@@ -394,7 +443,6 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
           put(m.id, moved);
         }
         log(tx, p, camp, `The referee changed ${ch0.name}: ${said.join(", ")}.`, [], { kind: "ruling" });
-        save();
         return done({ ok: true, character: byId(ch0.id), changed: said });
       }
 
@@ -455,7 +503,6 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
       const day0 = camp.day ?? 1;
       const loyalty = op === "recruit" || op === "offer" || op === "release" ? (await tx.get(p.loyalty)) ?? { of: {} } : null; // read before anything is written
       const put = (id, ch) => { const next = clean({ ...ch, updatedAt: now() }); tx.set(p.character(id), next); const i = all.findIndex((c) => c.id === id); if (i >= 0) all[i] = next; else all.push(next); };
-      const done = (out) => ({ ...out, parties: summary() });
       /**
        * Pay day (Book III, Men-at-Arms: so much a month): each month that has come due by `day` is paid from his gold;
        * the month he cannot pay, the men leave his service. Returns him as he is after it, and tells his player.
@@ -636,11 +683,11 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const fresh = list.map((r, i) => i).filter((i) => !heard.includes(`${place}:${i}`));
         const pick = (fresh.length ? fresh : list.map((r, i) => i))[rollDie(fresh.length || list.length) - 1];
         const r = list[pick];
-        if (r.reveals) { learn(known, map, r.reveals, { rumoured: true }); if (!r.truth && known.hexes[W.key(r.reveals.q, r.reveals.r)]) known.hexes[W.key(r.reveals.q, r.reveals.r)].rumoured = true; }
+        if (r.reveals) { await region([r.reveals]); learn(known, map, r.reveals, { rumoured: true }); if (!r.truth && known.hexes[W.key(r.reveals.q, r.reveals.r)]) known.hexes[W.key(r.reveals.q, r.reveals.r)].rumoured = true; }
         put(id, { ...ch, hex: h, coins: { ...ch.coins, gp: ch.coins.gp - cost }, heard: [...heard, `${place}:${pick}`].slice(-100) });
         save();
         log(tx, p, camp, `${ch.name} bought a round at ${placeInfo(place).inn} (${cost} gp) and heard: "${r.text}"`, [ch.owner], { rumour: { truth: r.truth } });
-        return { ok: true, cost, text: r.text };
+        return { ok: true, cost, text: r.text, ...knowledge() };
       }
 
       if (op === "heir") {
@@ -1045,7 +1092,9 @@ export function createWorldService({ rules, store, now = () => Date.now(), rollD
         const faster = monsterMove != null && enc0.partyMove != null ? monsterMove > enc0.partyMove : enc0.speed==="slower";
         for (let i = 0; i < 64; i++) {
           const dirD6=d6(), direction=W.lostDirection(dirD6);
-          const next=W.neighbour(at,direction), nh=map.hexes[W.key(next.q,next.r)];
+          const next=W.neighbour(at,direction);
+          await region([next,...W.ring(next)]);
+          const nh=map.hexes[W.key(next.q,next.r)];
           if (!nh) { log2.push("Map edge. No hex travelled."); break; }
           const st=W.pursuitStep({faster, woodsOrSwamp:["woods","swamp"].includes(nh.t),dirD6,catchD100:rollDie(100),onD6:d6()});
           at=next; learnRing(known,map,next);

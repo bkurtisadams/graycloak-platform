@@ -1,3 +1,4 @@
+import { matching } from "./read-scope.mjs";
 // odd/functions/dungeon-service.mjs — pass 16 (Nov 2026): the dungeon levels under the ruins, the referee's side.
 //
 // oddCampaigns/{cid}/dungeons/{lid}  one level: the sheet of 10' squares (cells, one string per row: # rock, . passage,
@@ -168,7 +169,7 @@ export function createDungeonOps({ rules, now, rollDie }) {
       if ((data.updatedAt ?? null) !== (L.updatedAt ?? null) || data.room !== (entry.room?.id ?? null))
         return refuse("stale","The level changed. Reload the map before clearing its entrance.");
       if (L.status === "open" && entry.monster) {
-        const active = (await tx.list("oddCampaigns/"+cid+"/characters"))
+        const active = (await matching(tx,"oddCampaigns/"+cid+"/characters",["under.lid","==",lid]))
           .some(c=>c.under?.lid===lid && c.encounter?.room===entry.room.id);
         if (active) return refuse("bad-request","Resolve the entrance encounter before clearing the room.");
       }

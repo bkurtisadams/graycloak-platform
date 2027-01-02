@@ -1,3 +1,4 @@
+import { matching } from "./read-scope.mjs";
 import { battleShares, creditShare, denominations, describeCut } from "./contracts.mjs";
 import { battlePack, drainedRecord, defendRoom } from "./aftermath.mjs";
 // ---------------------------------------------------------------------------
@@ -486,7 +487,7 @@ export function createFightService({ rules, store, now = () => Date.now(), newSe
         // The live board is speculative until settlement. Remove only the
         // encounter links to this fight, never write combat inventory or XP.
         const path="oddCampaigns/"+cid+"/characters";
-        const linked=(await tx.list(path)).filter(c=>c.encounter?.fid===fid);
+        const linked=await matching(tx,path,["encounter.fid","==",fid]);
         for(const ch of linked){
           tx.set(path+"/"+ch.id,clean({...ch,encounter:null,updatedAt:at,
             doing:ch.doing==="encounter"?(ch.under?"dungeon":"road"):ch.doing}));

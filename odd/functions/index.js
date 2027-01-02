@@ -43,6 +43,18 @@ const store = {
     get: async (path) => { const snap = await t.get(db.doc(path)); return snap.exists ? snap.data() : null; },
     set: (path, data) => { t.set(db.doc(path), data); },
     fightPage,
+    findDocs: async (path, conditions) => {
+      let q=db.collection(path);
+      for(const [field,op,value] of conditions)q=q.where(field,op,value);
+      return (await t.get(q)).docs.map(d=>d.data());
+    },
+    hexFields: async (path,keys) => {
+      const [snap]=await t.getAll(db.doc(path),{fieldMask:keys.map(k=>new FieldPath("hexes",k))});
+      return snap.exists ? snap.data()?.hexes??{} : null;
+    },
+    mergeHexes: (path,hexes) => t.set(db.doc(path),{hexes},{
+      mergeFields:Object.keys(hexes).map(k=>new FieldPath("hexes",k))
+    }),
     list: async (path) => (await t.get(db.collection(path))).docs.map((d) => d.data())
   })),
   // A fight and everything under it (state, views, feeds, actions).

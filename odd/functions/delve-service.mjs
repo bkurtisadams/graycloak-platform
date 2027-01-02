@@ -1,3 +1,4 @@
+import { rosterScope } from "./read-scope.mjs";
 import { addBattle, isLive } from "./campaign-service.mjs";
 import { divide, creditShare, describeCut } from "./contracts.mjs";
 import { chase, disposition, negotiate, passageTerms } from "./meeting.mjs";
@@ -76,7 +77,7 @@ export function createDelveOps({ rules, now, rollDie, DUNGEONS, dungeonPath, fir
     // Convert old permanent door warnings on the next saved action.
     for(const site of doc.noise)D.soundAlarm(doc,site,"Battering a door");
     doc.noise=[];
-    const all = ((await tx.list(p.characters)) ?? []).filter((c) => c && ID.test(c.id ?? ""));
+    const all = await rosterScope(tx,p,{op,data,uid,ref,lid});
     if (!L || (L.status !== "open" && !ref)) return refuse("not-found", "that level isn't open yet");
     const faces=stored.encounterRules?.faces??1;
     let mode=Object.hasOwn(D.ENCOUNTER_MODES,camp.dungeonMode) ? camp.dungeonMode : "referee";

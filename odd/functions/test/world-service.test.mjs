@@ -1,3 +1,4 @@
+import {scopedStore} from "./support/scoped-store.mjs";
 // odd/functions/test/world-service.test.mjs — pass 7: the map (oddWorld).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,6 +14,7 @@ function memoryStore() {
     async run(fn) {
       const staged = new Map(); let wrote = false;
       const tx = {
+        ...scopedStore(docs,staged),
         get: async (p) => { assert.equal(wrote, false, "Firestore: every read before any write"); return docs.has(p) ? copy(docs.get(p)) : null; },
         list: async (path) => [...docs.entries()].filter(([k]) => k.startsWith(`${path}/`) && !k.slice(path.length + 1).includes("/")).map(([, v]) => copy(v)),
         set: (p, d) => { wrote = true; assert.equal(JSON.stringify(d).includes("undefined"), false); staged.set(p, copy(d)); }
